@@ -43,12 +43,14 @@ def main():
         a.exec_command(f"Protect Work:AmiWordCraft/{exe} +rwed")
     elif op == "sh":
         print(sh(a, sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 120))
-    elif op == "key":                  # tools/ami.py pi key esc
-        a.input_key(sys.argv[3])
+    elif op == "key":                  # tools/ami.py pi key esc [qualifier, z.B. 8 = Ctrl]
+        k = sys.argv[3]
+        k = int(k, 0) if k.startswith("0x") else k
+        a.input_key(k, qualifiers=int(sys.argv[4], 0) if len(sys.argv) > 4 else 0)
     elif op == "type":                 # tools/ami.py 030 type 'Hallo'
         a.input_text(sys.argv[3])
     elif op == "click":                # tools/ami.py 030 click x y
-        a.input_click(int(sys.argv[3]), int(sys.argv[4]))
+        a.input_click(int(sys.argv[3]), int(sys.argv[4]), count=int(sys.argv[5]) if len(sys.argv) > 5 else 1)
     elif op == "shot":
         s = a.screenshot()
         out = sys.argv[3]

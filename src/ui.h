@@ -1,0 +1,40 @@
+/* ui.h - Oberflaeche, Befehle, Systemdienste */
+#ifndef UI_H
+#define UI_H
+#include "doc.h"
+
+#define N_(s) s                 /* zum Uebersetzen markiert (tools/i18n.py) */
+const char *T(const char *s);
+
+extern char  ui_file[256];
+extern BOOL  ui_quit_req;
+extern ULONG ui_t_last, ui_t_sum, ui_t_max, ui_t_n;
+
+void ui_set_lang(LONG de);      /* -1: aus den Locale-Einstellungen */
+BOOL ui_setup(void);
+void ui_free(void);
+void ui_fonts_flush(void);
+void ui_draw_all(void);
+void ui_title(void);
+void ui_status(void);
+void ui_update(void);
+const char *ui_btn_at(LONG x, LONG y);
+BOOL ui_run(const char *id);
+void ui_type(UWORD c);
+void ui_key_edit(LONG what);    /* 0 Backspace, 1 Entf, 2 Return */
+void ui_move(LONG dir, BOOL extend);
+void ui_set_sel(Pos anchor, Pos caret);
+BOOL ui_save(BOOL as);
+void ui_open_file(const char *path);
+BOOL ui_menus(struct Screen *scr);
+void ui_menus_free(void);
+void ui_menupick(UWORD code);
+
+/* sys.c */
+LONG   sys_ask(const char *body, const char *b1, const char *b2, const char *b3);
+BOOL   sys_file_req(const char *title, const char *cur, char *out, BOOL save);
+UBYTE *sys_load(const char *path, LONG *len);           /* malloc */
+BOOL   sys_save(const char *path, const UBYTE *s, LONG len);
+void   clip_write(const UBYTE *s, LONG len);
+UBYTE *clip_read(LONG *len);                            /* malloc, Text */
+#endif

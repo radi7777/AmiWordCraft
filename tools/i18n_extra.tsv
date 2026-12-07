@@ -1,0 +1,8 @@
+# eigene Texte, die craft-i18n nicht hat. Format wie upstream: <leer>TAB englisch TAB deutsch
+	Do you want to save your changes?	Möchten Sie die Änderungen speichern?
+	Open...	Öffnen...
+	Quit	Beenden
+	Save As...	Speichern unter...
+	The file could not be opened.	Die Datei konnte nicht geöffnet werden.
+	The file could not be saved.	Die Datei konnte nicht gespeichert werden.
+	{count} words	{count} Wörter

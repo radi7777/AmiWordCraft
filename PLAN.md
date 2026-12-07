@@ -174,8 +174,33 @@ Erkenntnisse:
 - Offen: Flimmer-Beurteilung am echten Monitor (F1 schaltet Deflicker), Spitzen beim
   Neuumbruch auf dem 030 weiter senken (nur sichtbaren Teil verschieben, Zeilenpuffer).
 
-Nächster Schritt: **M1** – echtes Dokumentmodell (UTF-8/Unicode statt Latin-1, Runs mit
+M1 erledigt (siehe §11). Damals geplant: **M1** – echtes Dokumentmodell (UTF-8/Unicode statt Latin-1, Runs mit
 Zeichenformat, Undo), Auswahl, Zwischenablage, TXT laden/speichern, Host-Build für Tests.
+
+## 11. M1-Ergebnisse (07.12.2026)
+
+Umgesetzt: `doc.c` (portabel: Absätze mit UTF-16 + Attribut je Zeichen, Undo/Redo als
+Bereichstausch, Zusammenfassen beim Tippen, UTF-8/Latin-1-Import/-Export), `view.c` (Umbruch,
+Ausrichtung inkl. Blocksatz, Auswahl, Unter-/Durchstreichung, Scrollen + Rollbalken, Treffertest,
+Doppel-/Dreifachklick), `ui.c` (Ribbon „Start“ mit klickbaren Knöpfen und Zustand, gruppenweises
+Neuzeichnen, Statusleiste, Amiga-Menüs, Befehle mit WordCraft-IDs), `sys.c` (ASL, EasyRequest,
+clipboard.device FTXT). Oberfläche Deutsch/Englisch automatisch (locale) aus craft-i18n
+(`tools/i18n.py`, Stand `i18n.rev`; eigene Ergänzungen `tools/i18n_extra.tsv`).
+Tests: `make test` (Mac, ASan/UBSan) + `build/test_doc030` auf dem 030 (-O3): 33/33.
+
+| Messung | 68030 ECS | PiStorm RTG |
+|---|---|---|
+| Tippen, Schnitt | 19 ms | 1,0 ms |
+| Cursor auf/ab | 29 ms (Spitzen 150 ms bei Ribbon-/Scroll-Update) | 1,6 ms |
+| Enter/Zusammenfügen | 56 ms | 4,7 ms |
+| Alles markieren + Fett | 0,27 s | 0,05 s |
+| Start bis Bild (Glyph-Cache) | 0,99 s | 0,13 s |
+
+Offen für später: Spitzen auf dem 030 (Formatvorlagen-Galerie, Scrollen) weiter senken;
+Galerie auf ECS zeigt bei deutschen Namen nur 1 Feld.
+
+Nächster Schritt: **M2** – Seiten (Umbruch in Seiten, Seitenränder, Kopf-/Fußzeilen),
+Schriftgrößen/-farben je Zeichen (Zeilenhöhe je Zeile), Tabs, Listen.
 
 ## 9. Offene Fragen an dich
 

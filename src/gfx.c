@@ -46,10 +46,14 @@ static const ULONG rtg_col[C_NUM] = {
     0xFFD1D1D1, /* C_SEP */
     0xFFC8C8C8, /* C_SHADOW */
     0xFFF3F3F3, /* C_STATUS */
+    0xFFC6DAF6, /* C_SELBG */
+    0xFF1A1A1A, /* C_SELTEXT */
+    0xFFC5D7EE, /* C_BTNON */
+    0xFFB4B4B4, /* C_THUMB */
 };
 /* ECS-Index: 0 Hellgrau, 1 Schwarz, 2 Weiss, 3 Blau */
 static const UBYTE ecs_col[C_NUM] = {
-    0, 0, 2, 1, 1, 1, 3, 3, 2, 2, 0, 0
+    0, 0, 2, 1, 1, 1, 3, 3, 2, 2, 0, 0, 3, 2, 2, 2
 };
 static const ULONG ecs_rgb[4] = { 0xB8B8B8, 0x000000, 0xFFFFFF, 0x2A5BB0 };
 
@@ -313,6 +317,11 @@ void gfx_scroll(LONG x, LONG y, LONG w, LONG h, LONG dy)
     ClipBlit(win->RPort, x, dy > 0 ? y : y + ad, win->RPort, x, dy > 0 ? y + ad : y, w, n, 0xC0);
 }
 
+struct Screen *gfx_screen(void)
+{
+    return scr;
+}
+
 const char *gfx_name(void)
 {
     if (gfx_mode == GFX_ECS)
@@ -326,14 +335,16 @@ static BOOL open_window(void)
         WA_CustomScreen, (ULONG)scr,
         WA_Left, 0, WA_Top, 0, WA_Width, SW, WA_Height, SH,
         WA_Backdrop, TRUE, WA_Borderless, TRUE,
-        WA_Activate, TRUE, WA_RMBTrap, TRUE,
-        WA_IDCMP, IDCMP_VANILLAKEY | IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS,
+        WA_Activate, TRUE, WA_ReportMouse, TRUE, WA_NewLookMenus, TRUE,
+        WA_IDCMP, IDCMP_VANILLAKEY | IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_MOUSEMOVE |
+                  IDCMP_MENUPICK | IDCMP_INTUITICKS,
         TAG_DONE);
     return win != NULL;
 }
 
 static BOOL open_ecs(void)
 {
+    static UWORD pens[] = { (UWORD)~0 };
     static ULONG pal[1 + 4 * 3 + 1];
     ULONG id = PAL_MONITOR_ID | HIRESLACE_KEY;
     LONG i, h = 512;
@@ -355,6 +366,7 @@ static BOOL open_ecs(void)
         SA_Quiet, TRUE, SA_ShowTitle, FALSE,
         SA_Type, CUSTOMSCREEN, SA_Draggable, FALSE,
         SA_Interleaved, FALSE,
+        SA_Pens, (ULONG)pens,       /* Standard-Stifte: Requester im OS-Look */
         SA_Title, (ULONG)"AmiWordCraft",
         TAG_DONE);
     if (!scr)

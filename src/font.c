@@ -73,10 +73,24 @@ static void drop_file(UBYTE *d)
  * werden deshalb je Font/Groesse/Modus neben der TTF gespeichert:
  *   fonts/SourceSans3-Regular-14.ecs1   (ECS, Deflicker an)
  *   fonts/SourceSans3-Regular-16.rgb    (RTG)
- * Format (big endian): "AWG1", LONG Anzahl, je Glyph:
- *   UBYTE c, UBYTE hat_daten, WORD w,h,xoff,yoff, LONG adv, Daten
+ * Format (big endian): "AWG2", LONG Anzahl, je Glyph:
+ *   UWORD c, UBYTE hat_daten, UBYTE 0, WORD w,h,xoff,yoff, LONG adv, Daten
  *   Daten: RTG w*h Bytes, ECS 3*(h+1) LONGs */
 static void glyph_free(Glyph *g);
+
+static Glyph *gget(Font *f, UWORD c)
+{
+    Glyph **pg = f->pg[c >> 8];
+    return pg ? pg[c & 255] : NULL;
+}
+
+static void gset(Font *f, UWORD c, Glyph *g)
+{
+    Glyph **pg = f->pg[c >> 8];
+    if (!pg && !(pg = f->pg[c >> 8] = AllocVec(256 * sizeof(Glyph *), MEMF_ANY | MEMF_CLEAR)))
+        return;
+    pg[c & 255] = g;
+}
 
 static void cache_name(Font *f, char *buf)
 {
@@ -115,20 +129,21 @@ static void cache_load(Font *f)
     if (!d)
         return;
     e = d + len;
-    if (memcmp(d, "AWG1", 4))
+    if (memcmp(d, "AWG2", 4))
         goto out;
     n = *(LONG *)(d + 4);
     p = d + 8;
-    for (i = 0; i < n && p + 14 <= e; i++) {
-        UBYTE c = p[0], has = p[1];
+    for (i = 0; i < n && p + 16 <= e; i++) {
+        UWORD c = *(UWORD *)p;
+        UBYTE has = p[2];
         Glyph *g = AllocVec(sizeof(Glyph), MEMF_ANY | MEMF_CLEAR);
         LONG sz;
         if (!g)
             break;
-        g->w = *(WORD *)(p + 2); g->h = *(WORD *)(p + 4);
-        g->xoff = *(WORD *)(p + 6); g->yoff = *(WORD *)(p + 8);
-        g->adv = *(LONG *)(p + 10);
-        p += 14;
+        g->w = *(WORD *)(p + 4); g->h = *(WORD *)(p + 6);
+        g->xoff = *(WORD *)(p + 8); g->yoff = *(WORD *)(p + 10);
+        g->adv = *(LONG *)(p + 12);
+        p += 16;
         if (!has)
             g->w = g->h = 0;
         sz = gdata(g);
@@ -152,10 +167,10 @@ static void cache_load(Font *f)
             }
             p += sz;
         }
-        if (f->g[c])
+        if (gget(f, c))
             glyph_free(g);      /* doppelt: ignorieren */
         else
-            f->g[c] = g;
+            gset(f, c, g);
     }
 out:
     FreeVec(d);
@@ -170,28 +185,29 @@ static void cache_save(Font *f)
     if (!f->dirty)
         return;
     f->dirty = FALSE;
-    for (i = 0; i < 256; i++)
-        if (f->g[i]) {
+    for (i = 0; i < 65536; i++)
+        if (gget(f, i)) {
             n++;
-            len += 14 + gdata(f->g[i]);
+            len += 16 + gdata(gget(f, i));
         }
     if (!(d = AllocVec(len, MEMF_ANY)))
         return;
-    memcpy(d, "AWG1", 4);
+    memcpy(d, "AWG2", 4);
     *(LONG *)(d + 4) = n;
     p = d + 8;
-    for (i = 0; i < 256; i++) {
-        Glyph *g = f->g[i];
+    for (i = 0; i < 65536; i++) {
+        Glyph *g = gget(f, i);
         LONG sz;
         if (!g)
             continue;
         sz = gdata(g);
-        p[0] = i;
-        p[1] = g->w ? 1 : 0;
-        *(WORD *)(p + 2) = g->w; *(WORD *)(p + 4) = g->h;
-        *(WORD *)(p + 6) = g->xoff; *(WORD *)(p + 8) = g->yoff;
-        *(LONG *)(p + 10) = g->adv;
-        p += 14;
+        *(UWORD *)p = i;
+        p[2] = g->w ? 1 : 0;
+        p[3] = 0;
+        *(WORD *)(p + 4) = g->w; *(WORD *)(p + 6) = g->h;
+        *(WORD *)(p + 8) = g->xoff; *(WORD *)(p + 10) = g->yoff;
+        *(LONG *)(p + 12) = g->adv;
+        p += 16;
         if (sz) {
             memcpy(p, gfx_mode == GFX_RTG ? (void *)g->cov : (void *)g->m_full, sz);
             p += sz;
@@ -243,11 +259,14 @@ static void glyph_free(Glyph *g)
 
 static void drop_glyphs(Font *f)
 {
-    LONG i;
-    for (i = 0; i < 256; i++) {
-        glyph_free(f->g[i]);
-        f->g[i] = NULL;
-    }
+    LONG i, j;
+    for (i = 0; i < 256; i++)
+        if (f->pg[i]) {
+            for (j = 0; j < 256; j++)
+                glyph_free(f->pg[i][j]);
+            FreeVec(f->pg[i]);
+            f->pg[i] = NULL;
+        }
 }
 
 /* Cache speichern und leeren; neu laden (z.B. nach Deflicker-Wechsel) */
@@ -310,10 +329,11 @@ static void make_masks(Glyph *g, const UBYTE *cov, LONG w, LONG h)
     }
 }
 
-Glyph *font_glyph(Font *f, UBYTE c)
+Glyph *font_glyph(Font *f, UWORD c)
 {
-    Glyph *g = f->g[c];
+    Glyph *g = gget(f, c);
     stbtt_fontinfo *fi = f->info;
+    UWORD orig = c;
     int adv, lsb, w = 0, h = 0, xo = 0, yo = 0;
     unsigned char *bm;
     float sc;
@@ -321,10 +341,12 @@ Glyph *font_glyph(Font *f, UBYTE c)
         return g;
     if (!(g = AllocVec(sizeof(Glyph), MEMF_ANY | MEMF_CLEAR)))
         return NULL;
+    if (c != ' ' && c != 0xA0 && !stbtt_FindGlyphIndex(fi, c))
+        c = '?';                    /* fehlt im Font */
     stbtt_GetCodepointHMetrics(fi, c, &adv, &lsb);
     g->adv = (adv * f->scale16 + 512) >> 10;      /* *64 / 65536 */
     sc = (float)f->scale16 / 65536.0f;
-    bm = c > ' ' ? stbtt_GetCodepointBitmap(fi, 0, sc, c, &w, &h, &xo, &yo) : NULL;
+    bm = c > ' ' && c != 0xA0 ? stbtt_GetCodepointBitmap(fi, 0, sc, c, &w, &h, &xo, &yo) : NULL;
     if (bm && w > 0 && h > 0) {
         g->w = w; g->h = h; g->xoff = xo; g->yoff = yo;
         if (gfx_mode == GFX_RTG) {
@@ -335,37 +357,56 @@ Glyph *font_glyph(Font *f, UBYTE c)
     }
     if (bm)
         stbtt_FreeBitmap(bm, NULL);
-    f->g[c] = g;
+    gset(f, orig, g);
     f->dirty = TRUE;
     return g;
 }
 
-LONG font_width(Font *f, const UBYTE *s, LONG n)
+LONG font_char(Font *f, LONG x64, LONG y, UWORD c, LONG col, LONG mid)
+{
+    Glyph *g = font_glyph(f, c);
+    LONG x;
+    if (!g)
+        return 0;
+    if (g->w) {
+        x = ((x64 + 32) >> 6) + g->xoff;
+        gfx_glyph(x, y + g->yoff, g, col, mid);
+        if (f->fakebold)
+            gfx_glyph(x + 1, y + g->yoff, g, col, mid);
+    }
+    return g->adv;
+}
+
+UWORD utf8_next(const char **s)
+{
+    const UBYTE *p = (const UBYTE *)*s;
+    UWORD c = *p++;
+    if (c >= 0xC0 && c < 0xE0 && (*p & 0xC0) == 0x80)
+        c = ((c & 0x1F) << 6) | (*p++ & 0x3F);
+    else if (c >= 0xE0 && c < 0xF0 && (p[0] & 0xC0) == 0x80 && (p[1] & 0xC0) == 0x80) {
+        c = ((c & 0x0F) << 12) | ((p[0] & 0x3F) << 6) | (p[1] & 0x3F);
+        p += 2;
+    }
+    *s = (const char *)p;
+    return c;
+}
+
+LONG font_textw(Font *f, const char *s)
 {
     LONG x = 0;
-    while (n-- > 0) {
-        Glyph *g = font_glyph(f, *s++);
+    while (*s) {
+        Glyph *g = font_glyph(f, utf8_next(&s));
         if (g)
             x += g->adv;
     }
-    return x;
+    return (x + 63) >> 6;
 }
 
-LONG font_draw(Font *f, LONG x64, LONG y, const UBYTE *s, LONG n, LONG col, LONG mid)
-{
-    while (n-- > 0) {
-        Glyph *g = font_glyph(f, *s++);
-        if (!g)
-            continue;
-        if (g->w)
-            gfx_glyph(((x64 + 32) >> 6) + g->xoff, y + g->yoff, g, col, mid);
-        x64 += g->adv;
-    }
-    return x64;
-}
-
-/* y = Oberkante der Zeile; gibt rechte Kante in Pixeln zurueck */
 LONG font_text(Font *f, LONG x, LONG y, const char *s, LONG col, LONG mid)
 {
-    return (font_draw(f, x << 6, y + f->ascent, (const UBYTE *)s, strlen(s), col, mid) + 63) >> 6;
+    LONG x64 = x << 6;
+    y += f->ascent;
+    while (*s)
+        x64 += font_char(f, x64, y, utf8_next(&s), col, mid);
+    return (x64 + 63) >> 6;
 }

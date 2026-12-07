@@ -1,0 +1,29 @@
+/* view.h - Dokumentansicht */
+#ifndef VIEW_H
+#define VIEW_H
+#include "doc.h"
+
+extern Doc *D;
+extern LONG pagex, pagew, textx, textw, vtop, vbot, sbx, sbw, caretw, hl, scrolly;
+
+enum { MV_LEFT, MV_RIGHT, MV_UP, MV_DOWN, MV_WORDLEFT, MV_WORDRIGHT, MV_HOME, MV_END,
+       MV_TOP, MV_BOTTOM, MV_PGUP, MV_PGDN };
+
+void  view_setup(LONG top, LONG bot);          /* Geometrie nach Ribbon/Statusleiste */
+Font *view_font(LONG style, LONG attr);
+void  view_draw_all(void);
+void  view_draw_scrollbar(void);
+void  view_flush(void);
+void  view_changed(Pos oc, Pos oa);            /* nach doc_* (D->chg) */
+void  view_caret_moved(Pos oc, Pos oa);        /* nach Cursor/Auswahl */
+void  view_scroll_to(LONG y);
+void  view_scroll_by(LONG d);
+void  view_ensure_caret(void);
+Pos   view_hit(LONG x, LONG y);
+Pos   view_move(LONG dir);
+void  view_word_at(Pos c, Pos *a, Pos *b);
+void  view_fonts_free(void);
+void  view_fonts_flush(void);
+LONG  view_scrollbar_hit(LONG y);              /* -1 drueber, 0 Daumen, 1 drunter */
+LONG  view_thumb_drag(LONG dy_screen);         /* Daumen ziehen: Bildschirm-dy */
+#endif

@@ -28,6 +28,10 @@ enum {
     C_SEP,          /* senkrechte Trenner */
     C_SHADOW,       /* Seitenschatten (nur RTG sichtbar) */
     C_STATUS,       /* Statusleiste */
+    C_SELBG,        /* Auswahl Hintergrund */
+    C_SELTEXT,      /* Auswahl Text */
+    C_BTNON,        /* aktiver Knopf */
+    C_THUMB,        /* Rollbalken */
     C_NUM
 };
 
@@ -71,7 +75,8 @@ typedef struct Font {
     LONG  px;               /* Pixelgroesse (em) */
     LONG  ascent, descent, lineh;   /* Pixel */
     LONG  scale16;          /* Skalierung * 65536 */
-    Glyph *g[256];          /* Latin-1 (M0) */
+    Glyph **pg[256];        /* Unicode-BMP: 256 Seiten zu 256 Glyphen */
+    BOOL  fakebold;         /* Fett nachbilden (doppelt zeichnen) */
     char  path[100];
     BOOL  dirty;            /* neue Glyphen, Cache-Datei schreiben */
 } Font;
@@ -79,12 +84,14 @@ typedef struct Font {
 Font  *font_load(const char *path, LONG px);
 void   font_flush(Font *f);          /* Cache leeren und von Disk neu laden */
 void   font_free(Font *f);
-Glyph *font_glyph(Font *f, UBYTE c);
-LONG   font_width(Font *f, const UBYTE *s, LONG n);    /* 1/64 px */
-/* zeichnet Text, gibt neue x-Position in 1/64 px zurueck.
+Glyph *font_glyph(Font *f, UWORD c);
+/* ein Zeichen an x64 (1/64 px), Grundlinie y; gibt Vorschub zurueck.
    mid: Farbe fuer Halbton-Pixel (ECS) oder -1 */
-LONG   font_draw(Font *f, LONG x64, LONG y, const UBYTE *s, LONG n, LONG col, LONG mid);
+LONG   font_char(Font *f, LONG x64, LONG y, UWORD c, LONG col, LONG mid);
+/* UI-Text in UTF-8; y = Oberkante; gibt rechte Kante (px) zurueck */
 LONG   font_text(Font *f, LONG x, LONG y, const char *s, LONG col, LONG mid);
+LONG   font_textw(Font *f, const char *s);              /* Breite in px */
+UWORD  utf8_next(const char **s);
 
 /* gfx.c, von font.c benutzt */
 void gfx_glyph(LONG x, LONG y, Glyph *g, LONG col, LONG mid);
