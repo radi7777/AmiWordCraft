@@ -71,8 +71,17 @@ static BOOL timed_key(struct IntuiMessage *m)
             ui_tab(shift);
             return TRUE;
         }
-        if (ctrl && (c == '1' || c == '2')) {
-            ui_run(c == '1' ? "para.heading1" : "para.heading2");
+        if (ctrl && c >= '1' && c <= '3') {
+            ui_run(c == '1' ? "para.heading1" : c == '2' ? "para.heading2" : "para.heading3");
+            return FALSE;
+        }
+        /* Word: Strg+# bzw. Strg+= tiefgestellt, Strg++ hochgestellt, Strg+* Formatierungszeichen */
+        if (ctrl && (c == '#' || c == '=' || c == '+')) {
+            ui_run(c == '+' ? "format.superscript" : "format.subscript");
+            return FALSE;
+        }
+        if (ctrl && c == '*') {
+            ui_run("view.formattingMarks");
             return FALSE;
         }
         switch (c) {
@@ -98,6 +107,10 @@ static BOOL timed_key(struct IntuiMessage *m)
     case 0x42: ui_tab(shift); return TRUE;     /* Shift+Tab kommt nicht als VANILLAKEY */
     case 0x7A: view_scroll_by(-3 * view_font(ST_NORMAL, 0)->lineh); return FALSE;
     case 0x7B: view_scroll_by(3 * view_font(ST_NORMAL, 0)->lineh); return FALSE;
+    case 0x52:                      /* Umschalt+F3: Gross/Klein wechseln */
+        if (shift)
+            ui_cycle_case();
+        return FALSE;
     case 0x50:                      /* F1: Deflicker (ECS) umschalten */
         font_deflicker = !font_deflicker;
         view_fonts_flush();

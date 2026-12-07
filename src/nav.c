@@ -43,7 +43,7 @@ static BOOL isw(wch c)
            (c >= 0xC0 && c != 0xD7 && c != 0xF7 && c < 0x2000);
 }
 
-static BOOL is_head(const Para *p) { return p->style == ST_HEAD1 || p->style == ST_HEAD2; }
+static BOOL is_head(const Para *p) { return ST_IS_HEAD(p->style); }
 
 /* wch -> UTF-8, hoechstens n Zeichen ab s */
 static void utf8(char *o, LONG omax, const wch *s, LONG n)
@@ -273,7 +273,7 @@ void nav_draw(void)
             if (!is_head(p))
                 continue;
             any = 1;
-            ind = p->style == ST_HEAD2 ? (ecs ? 12 : 20) : 0;
+            ind = (p->style - ST_HEAD1) * (ecs ? 12 : 20);
             f = p->style == ST_HEAD1 ? fuib : fui;
             utf8(buf, sizeof(buf), p->t, p->len < 80 ? p->len : 80);
             fit(f, buf, w - ind - 10);

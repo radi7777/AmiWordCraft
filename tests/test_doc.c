@@ -273,6 +273,48 @@ int main(void)
         CHECK(!strcmp(str(e), "xxxxx xxxxx") && e->caret.o == 11);
         doc_free(e);
     }
+    /* Gross/Klein: Satzanfang, Woerter, Umlaute; ein Undo-Schritt */
+    {
+        Doc *e = doc_new();
+        type(e, "hallo welt. \xFC" "ber ALLES|zweiter satz");
+        doc_set_caret(e, P(0, 0), 0);
+        doc_set_caret(e, P(1, 13), 1);
+        CHECK(doc_change_case(e, CASE_UPPER));
+        CHECK(!strcmp(str(e), "HALLO WELT. \xDC" "BER ALLES|ZWEITER SATZ"));
+        CHECK(doc_change_case(e, CASE_SENTENCE));
+        CHECK(!strcmp(str(e), "Hallo welt. \xDC" "ber alles|Zweiter satz"));
+        CHECK(doc_change_case(e, CASE_WORDS));
+        CHECK(!strcmp(str(e), "Hallo Welt. \xDC" "ber Alles|Zweiter Satz"));
+        CHECK(doc_change_case(e, CASE_TOGGLE));
+        CHECK(!strcmp(str(e), "hALLO wELT. \xFC" "BER aLLES|zWEITER sATZ"));
+        doc_undo(e);
+        CHECK(!strcmp(str(e), "Hallo Welt. \xDC" "ber Alles|Zweiter Satz"));
+        doc_set_caret(e, P(0, 0), 0);
+        CHECK(!doc_change_case(e, CASE_UPPER));    /* ohne Auswahl nichts */
+        doc_free(e);
+    }
+    /* hoch/tief schliessen sich aus; Formatierung loeschen */
+    {
+        Doc *e = doc_new();
+        type(e, "H2O|x");
+        doc_set_caret(e, P(0, 1), 0);
+        doc_set_caret(e, P(0, 2), 1);
+        doc_toggle_attr(e, A_SUB);
+        doc_toggle_attr(e, A_BOLD);
+        doc_set_hilite(e, HL_YELLOW);
+        CHECK(FL(e, 0, 1) == (A_SUB | A_BOLD) && fmt_get(e->p[0]->a[1])->hilite == HL_YELLOW);
+        doc_toggle_attr(e, A_SUP);
+        CHECK(FL(e, 0, 1) == (A_SUP | A_BOLD));
+        doc_set_style(e, ST_HEAD3);
+        doc_set_align(e, AL_CENTER);
+        doc_set_caret(e, P(0, 0), 0);
+        doc_set_caret(e, P(0, 3), 1);
+        CHECK(doc_clear_format(e));
+        CHECK(e->p[0]->a[1] == 0 && e->p[0]->style == ST_NORMAL && e->p[0]->align == AL_LEFT);
+        doc_undo(e);
+        CHECK(FL(e, 0, 1) == (A_SUP | A_BOLD) && e->p[0]->style == ST_HEAD3);
+        doc_free(e);
+    }
     printf("doc: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

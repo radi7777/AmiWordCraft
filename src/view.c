@@ -79,7 +79,7 @@ static Font *get_font(LONG fam, LONG var, LONG px)
     return f;
 }
 
-static BOOL heading(LONG s) { return s == ST_HEAD1 || s == ST_HEAD2; }
+static BOOL heading(LONG s) { return ST_IS_HEAD(s); }
 
 /* Pixel fuer 11 pt; die Anzeige ist bewusst groesser als 1:1, damit
    der Text auf 640x512 und 1080p gut lesbar bleibt */
@@ -110,10 +110,32 @@ Font *view_font(LONG s, LONG a)
     it = (fm->flags & A_ITALIC) != 0;
     var = it ? (b ? 3 : heading(s) ? 5 : 2) : b ? 1 : heading(s) ? 4 : 0;
     px = view_pt_px(fm->size ? fm->size : doc_style_pt(s));
+    if (fm->flags & (A_SUB | A_SUP))            /* hoch/tief: zwei Drittel wie Word */
+        px = px * 2 / 3 > 4 ? px * 2 / 3 : 4;
     if (px > 250) px = 250;
     memo_s = s;
     memo_a = a;
     return memo_f = get_font(fm->face ? fontdb_for_face(fm->face) : 0, var, px);
+}
+
+/* Grundlinienversatz fuer hoch-/tiefgestellte Zeichen (px, negativ = nach oben) */
+static LONG vshift(LONG s, LONG a)
+{
+    const Fmt *fm = fmt_get(a);
+    LONG px;
+    if (!(fm->flags & (A_SUB | A_SUP)))
+        return 0;
+    px = view_pt_px(fm->size ? fm->size : doc_style_pt(s));
+    return fm->flags & A_SUP ? -px / 3 : px / 6;
+}
+
+BOOL view_show_marks;               /* Formatierungszeichen anzeigen */
+
+static BOOL dark_hilite(LONG a)
+{
+    UBYTE h = fmt_get(a)->hilite;
+    ULONG c = hl_rgb[h];
+    return h && gfx_mode == GFX_RTG && ((c >> 16 & 255) + (c >> 8 & 255) + (c & 255)) < 384;
 }
 
 static LONG scol(LONG s, LONG a)
@@ -121,6 +143,8 @@ static LONG scol(LONG s, LONG a)
     const Fmt *fm = fmt_get(a);
     if (fm->color)
         return GFX_RGB(fm->color & 0xFFFFFF);
+    if (dark_hilite(a))
+        return C_PAPER;                     /* automatische Farbe auf dunklem Marker: weiss */
     return heading(s) ? C_HEADING : C_TEXT;
 }
 static LONG smid(LONG s, LONG a)
@@ -209,9 +233,10 @@ static void line_metrics(Para *p, LONG l)
         desc = f->lineh - f->ascent;
     }
     for (i = s; i < e; i++) {
+        LONG v = vshift(p->style, p->a[i]);
         f = view_font(p->style, p->a[i]);
-        if (f->ascent > asc) asc = f->ascent;
-        if (f->lineh - f->ascent > desc) desc = f->lineh - f->ascent;
+        if (f->ascent - v > asc) asc = f->ascent - v;
+        if (f->lineh - f->ascent + v > desc) desc = f->lineh - f->ascent + v;
     }
     p->la[l] = asc;
     desc += asc;
@@ -279,7 +304,7 @@ static LONG last_bottom(Para *p)
 
 /* Zeilen auf Seiten verteilen, ab Absatz from */
 /* Ueberschriften bleiben mit dem naechsten Absatz zusammen (wie Word) */
-static BOOL keepnext(const Para *p) { return p->style == ST_HEAD1 || p->style == ST_HEAD2; }
+static BOOL keepnext(const Para *p) { return ST_IS_HEAD(p->style); }
 
 static void tops(LONG from)
 {
@@ -500,6 +525,15 @@ static void draw_line(LONG pi, LONG l)
         }
     }
     line_geom(p, l, &g);
+    /* 0. Textmarker (ECS: Grau) */
+    x = g.x0;
+    for (i = p->ls[l], k = 0; i < p->ls[l + 1]; i++) {
+        LONG w = step(p, i, x, &g, &k), h = fmt_get(p->a[i])->hilite;
+        if (h && !(i >= s0 && i < s1) && (i < g.end || p->t[i] != ' '))
+            gfx_fill(textx + (x >> 6), y, ((x + w) >> 6) - (x >> 6), lh,
+                     gfx_mode == GFX_RTG ? GFX_RGB(hl_rgb[h]) : C_CHROME);
+        x += w;
+    }
     /* 1. Auswahl-Hintergrund */
     if (s1 > s0 || eol) {
         x = g.x0;
@@ -522,9 +556,16 @@ static void draw_line(LONG pi, LONG l)
         BOOL sel = i >= s0 && i < s1;
         LONG w = step(p, i, x, &g, &k), fl = fmt_get(at)->flags;
         Font *f = view_font(p->style, at);
-        LONG col = sel ? C_SELTEXT : scol(p->style, at);
+        LONG col = sel ? C_SELTEXT : scol(p->style, at), bs = base + vshift(p->style, at);
+        LONG mid = sel || fmt_get(at)->hilite ? -1 : smid(p->style, at);
         if (p->t[i] != '\t' && p->t[i] != ' ')
-            font_char(f, (textx << 6) + x, base, p->t[i], col, sel ? -1 : smid(p->style, at));
+            font_char(f, (textx << 6) + x, bs, p->t[i], col, mid);
+        else if (view_show_marks) {             /* Leerzeichen als Punkt, Tab als Pfeil */
+            UWORD mc = p->t[i] == ' ' ? 0xB7 : 0x2192;
+            Glyph *mg = font_glyph(f, mc);
+            LONG mx = p->t[i] == ' ' && mg ? x + (w - mg->adv) / 2 : x;
+            font_char(f, (textx << 6) + mx, base, mc, C_UIDIM, -1);
+        }
         if (fl & (A_UNDER | A_STRIKE)) {
             LONG x0 = textx + (x >> 6), ww = ((x + w) >> 6) - (x >> 6);
             if (fl & A_UNDER)
@@ -533,6 +574,11 @@ static void draw_line(LONG pi, LONG l)
                 gfx_fill(x0, base - f->ascent * 3 / 10, ww, hl, col);
         }
         x += w;
+    }
+    /* Absatzmarke am Ende der letzten Zeile */
+    if (view_show_marks && l == p->lnl - 1) {
+        UWORD al = p->len ? p->a[p->len - 1] : 0;
+        font_char(view_font(p->style, al), (textx << 6) + x, base, 0xB6, C_UIDIM, -1);
     }
     /* 4. Schreibmarke */
     if (!printing && !doc_has_sel(D) && pi == D->caret.p && line_of(p, D->caret.o) == l)

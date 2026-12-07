@@ -40,7 +40,8 @@ static int same_fmt(const Para *a, const Para *b)
     int32_t i;
     for (i = 0; i < a->len && i < b->len; i++) {
         const Fmt *x = fmt_get(a->a[i]), *y = fmt_get(b->a[i]);
-        if (x->flags != y->flags || x->size != y->size || x->color != y->color || x->face != y->face)
+        if (x->flags != y->flags || x->size != y->size || x->color != y->color || x->face != y->face ||
+            x->hilite != y->hilite)
             return 0;
     }
     return 1;
@@ -79,6 +80,8 @@ int main(int argc, char **argv)
     sel(d, 1, 24, 30); doc_toggle_attr(d, A_ITALIC); doc_toggle_attr(d, A_UNDER);
     sel(d, 1, 0, 10); doc_set_size(d, 16); doc_set_color(d, 0x01C00000);
     sel(d, 1, 3, 12); doc_set_face(d, doc_face_id("Times & \"Co\" <New>"));
+    sel(d, 1, 31, 33); doc_toggle_attr(d, A_SUP); doc_set_hilite(d, HL_DKGREEN);
+    sel(d, 1, 34, 36); doc_toggle_attr(d, A_SUB);
     doc_set_caret(d, P(2, 0), 0); doc_set_caret(d, P(4, 0), 1); doc_set_list(d, LI_BULLET);
     doc_set_caret(d, P(4, 0), 0); doc_list_level(d, 1);
     doc_set_caret(d, P(5, 0), 0); doc_set_caret(d, P(6, 0), 1); doc_set_list(d, LI_NUMBER);
@@ -87,6 +90,7 @@ int main(int argc, char **argv)
     doc_set_pf(d, PF_SB, 240); doc_set_pf(d, PF_SA, 0); doc_set_pf(d, PF_LSP, 150);
     doc_set_caret(d, P(9, 0), 0); doc_set_style(d, ST_HEAD1); doc_set_pf(d, PF_PBB, 1);
     doc_set_caret(d, P(10, 0), 0); doc_set_style(d, ST_HEAD2);
+    doc_set_caret(d, P(7, 0), 0); doc_set_style(d, ST_HEAD3);
     doc_set_caret(d, P(10, 11), 0);
     for (i = 0; i < 5; i++) doc_type(d, umlaut[i]);
     d->pagenum = 1;

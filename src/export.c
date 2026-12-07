@@ -102,6 +102,7 @@ uint8_t *export_md(Doc *d, int32_t *len)
         prev_list = p->list != LI_NONE;
         if (p->style == ST_TITLE || p->style == ST_HEAD1) sb_s(&s, "# ");
         else if (p->style == ST_HEAD2) sb_s(&s, "## ");
+        else if (p->style == ST_HEAD3) sb_s(&s, "### ");
         if (p->list) {
             for (j = 0; j < p->level; j++) sb_s(&s, "   ");
             if (p->list == LI_BULLET) sb_s(&s, "- ");
@@ -169,17 +170,32 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
     SB s;
     int32_t i, j, cnt[LI_LEVELS], num;
     static const int hcol = 0x0F4761;
+    static uint8_t used[FACE_MAX];
     memset(&s, 0, sizeof(s));
     memset(cnt, 0, sizeof(cnt));
     /* Farbtabelle: Ueberschriftenblau und alle Textfarben */
     ncol = 0;
     col_idx(hcol);
+    memset(used, 0, sizeof(used));
     for (i = 0; i < d->n; i++)
         for (j = 0; j < d->p[i]->len; j++) {
-            uint32_t c = fmt_get(d->p[i]->a[j])->color;
-            if (c) col_idx(c & 0xFFFFFF);
+            const Fmt *f = fmt_get(d->p[i]->a[j]);
+            if (f->color) col_idx(f->color & 0xFFFFFF);
+            if (f->hilite) col_idx(hl_rgb[f->hilite]);
+            used[f->face] = 1;
         }
-    sb_s(&s, "{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1{\\fonttbl{\\f0\\fswiss Aptos;}{\\f1\\fswiss Aptos Display;}}\r\n{\\colortbl;");
+    /* Schrifttabelle: f0/f1 wie die Vorlagen, f2.. die Schriften der Zeichen (nur ASCII-Namen) */
+    sb_s(&s, "{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1{\\fonttbl{\\f0\\fswiss Aptos;}{\\f1\\fswiss Aptos Display;}");
+    for (i = 1; i < FACE_MAX; i++)
+        if (used[i] && doc_face_name(i)) {
+            const char *n = doc_face_name(i);
+            sb_i(&s, "{\\f%ld\\fnil ", (long)i + 1);
+            for (; *n; n++)
+                if (*n >= 32 && *n < 127 && *n != ';' && *n != '{' && *n != '}' && *n != '\\')
+                    sb_n(&s, n, 1);
+            sb_s(&s, ";}");
+        }
+    sb_s(&s, "}\r\n{\\colortbl;");
     for (i = 0; i < ncol; i++) {
         sb_i(&s, "\\red%ld", (long)(cols[i] >> 16 & 255));
         sb_i(&s, "\\green%ld", (long)(cols[i] >> 8 & 255));
@@ -196,7 +212,7 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
     sb_s(&s, "\\deftab709\r\n");
     for (i = 0; i < d->n; i++) {
         const Para *p = d->p[i];
-        int st = p->style, pt = doc_style_pt(st), head = st == ST_HEAD1 || st == ST_HEAD2;
+        int st = p->style, pt = doc_style_pt(st), head = ST_IS_HEAD(st);
         int sb = p->sb >= 0 ? p->sb : doc_style_sb(st), sa = p->sa >= 0 ? p->sa : doc_style_sa(st);
         int li = p->lind > 0 ? p->lind : 0, fi = p->find != -1 ? p->find : 0;
         count(p, cnt, &num);
@@ -236,13 +252,17 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
         while (j < p->len) {
             uint16_t a = p->a[j];
             const Fmt *f = fmt_get(a);
-            int grp = f->flags || f->size || f->color;
+            int grp = f->flags || f->size || f->color || f->face || f->hilite;
             if (grp) {
                 sb_s(&s, "{");
                 if (f->flags & A_BOLD) sb_s(&s, "\\b");
                 if (f->flags & A_ITALIC) sb_s(&s, "\\i");
                 if (f->flags & A_UNDER) sb_s(&s, "\\ul");
                 if (f->flags & A_STRIKE) sb_s(&s, "\\strike");
+                if (f->flags & A_SUP) sb_s(&s, "\\super");
+                if (f->flags & A_SUB) sb_s(&s, "\\sub");
+                if (f->face && doc_face_name(f->face)) sb_i(&s, "\\f%ld", (long)f->face + 1);
+                if (f->hilite) sb_i(&s, "\\highlight%ld", (long)col_idx(hl_rgb[f->hilite]));
                 if (f->size) sb_i(&s, "\\fs%ld", f->size * 2L);
                 if (f->color) sb_i(&s, "\\cf%ld", (long)col_idx(f->color & 0xFFFFFF));
                 sb_s(&s, " ");

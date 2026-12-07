@@ -175,7 +175,7 @@ static void cur_state(State *s)
 {
     Pos a, b;
     LONG i, j, sz = -1, fc = -1;
-    UWORD all = A_BOLD | A_ITALIC | A_UNDER | A_STRIKE;
+    UWORD all = A_BOLD | A_ITALIC | A_UNDER | A_STRIKE | A_SUB | A_SUP;
     Para *p = D->p[D->caret.p];
     memset(s, 0, sizeof(*s));
     s->style = p->style;
@@ -287,6 +287,15 @@ static LONG text_btn(Font *f, LONG x, LONG y, const char *s, const char *cmd, BO
     return x + w;
 }
 
+/* Formatierung loeschen: "A" mit Radierer */
+static LONG clear_btn(LONG x, LONG y)
+{
+    LONG i = text_btn(fui, x, y, "A ", "format.clear", FALSE, FALSE), u = fui->lineh;
+    rfill(i - 10, y + u - 6, 7, 5, C_UITEXT);
+    rfill(i - 9, y + u - 5, 5, 3, gfx_mode == GFX_ECS ? C_PAPER : GFX_RGB(0xF4A6C0));
+    return i;
+}
+
 static const char *const tabs[] = { N_("File"), N_("Home"), N_("Insert"), N_("Draw"), N_("Design"),
     N_("Layout"), N_("References"), N_("Mailings"), N_("Review"), N_("View"), N_("Help") };
 
@@ -310,6 +319,8 @@ void ui_title(void)
 }
 
 static LONG size_x, size_y, color_x, color_y, font_x, font_y;     /* Klapplisten-Anker */
+static LONG hil_x, case_x, case_y, style_x, style_y;
+static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
 static LONG margins_x, linesp_x, linesp_y;
 
 /* ---------- Reiter Einfuegen, Layout, Ansicht ---------- */
@@ -441,10 +452,11 @@ static void draw_ribbon(LONG mask)
         { N_("No Spacing"), ST_NOSPACING, "para.noSpacing" },
         { N_("Heading 1"), ST_HEAD1, "para.heading1" },
         { N_("Heading 2"), ST_HEAD2, "para.heading2" },
+        { N_("Heading 3"), ST_HEAD3, "para.heading3" },
         { N_("Title"), ST_TITLE, "para.title" },
     };
     static const char *const acmd[4] = { "para.alignLeft", "para.alignCenter", "para.alignRight", "para.justify" };
-    LONG u = fui->lineh, x, i, gx, r1, r2, rl, w, gw, gi;
+    LONG u = fui->lineh, x, i, gx, r1, r2, rl, w, gw, gi, rl_end;
     BOOL ecs = gfx_mode == GFX_ECS;
     State st;
     char nb[8];
@@ -539,6 +551,18 @@ static void draw_ribbon(LONG mask)
     radd(x + w + 4, r1, 26, u + 2, "format.size");
     i = pm_btn(x + w + 32, r1, "A", TRUE, "format.growFont");
     i = pm_btn(i, r1, "A", FALSE, "format.shrinkFont");
+    /* Gross/Klein: "Aa" mit Pfeil; Formatierung loeschen: "A" mit Radierer */
+    case_x = i + 2;
+    case_y = r1 + u + 2;
+    if (!ecs) {                         /* ECS: zu schmal, Menue und Umschalt+F3 reichen */
+        gi = text_btn(fui, i + 2, r1, "Aa", "format.changeCase", FALSE, FALSE);
+        rfill(gi, r1 + u / 2, 5, 1, C_UITEXT);
+        rfill(gi + 1, r1 + u / 2 + 1, 3, 1, C_UITEXT);
+        rfill(gi + 2, r1 + u / 2 + 2, 1, 1, C_UITEXT);
+        radd(gi, r1, 8, u + 2, "format.changeCase");
+        i = clear_btn(gi + 10, r1);
+    }
+    rl_end = i;
     size_x = x + w + 4;
     size_y = r1 + u + 2;
     i = text_btn(fuib, x, r2, "B", "format.bold", (st.attr & A_BOLD) != 0, FALSE);
@@ -548,6 +572,20 @@ static void draw_ribbon(LONG mask)
     i = gw;
     gw = text_btn(fui, i + 2, r2, "ab", "format.strikethrough", (st.attr & A_STRIKE) != 0, FALSE);
     rfill(i + 6, r2 + u / 2 + 1, gw - i - 8, hl, C_UITEXT);
+    if (!ecs) {                         /* ECS: zu schmal, Menue und Strg+#/+ reichen */
+        i = text_btn(fui, gw + 2, r2, "x\xE2\x82\x82", "format.subscript", (st.attr & A_SUB) != 0, FALSE);
+        gw = text_btn(fui, i + 2, r2, "x\xC2\xB2", "format.superscript", (st.attr & A_SUP) != 0, FALSE);
+    }
+    /* Textmarker: "ab" mit Farbbalken und Pfeil */
+    i = gw + 4;
+    gw = text_btn(fui, i, r2, "ab", "format.highlight", FALSE, FALSE);
+    rfill(i + 3, r2 + u - 2, gw - i - 6, 3, ecs ? C_CHROME : GFX_RGB(hl_rgb[last_hilite]));
+    rfill(gw + 1, r2 + u / 2 - 1, 5, 1, C_UITEXT);
+    rfill(gw + 2, r2 + u / 2, 3, 1, C_UITEXT);
+    rfill(gw + 3, r2 + u / 2 + 1, 1, 1, C_UITEXT);
+    radd(gw, r2, 8, u + 2, "format.highlightPicker");
+    hil_x = i;
+    gw += 8;
     /* Schriftfarbe: "A" mit Farbbalken, daneben Pfeil fuer die Palette */
     i = gw + 4;
     gw = text_btn(fuib, i, r2, "A", "format.color", FALSE, FALSE);
@@ -559,9 +597,9 @@ static void draw_ribbon(LONG mask)
     color_x = i;
     color_y = r2 + u + 2;
     gw += 8;
-    x = x + w + 30 > gw ? x + w + 30 : gw;
-    if (x < size_x + 26 + 2 * font_textw(fui, "A+") + 20)
-        x = size_x + 26 + 2 * font_textw(fui, "A+") + 20;
+    if (ecs)
+        gw = clear_btn(gw + 2, r2);
+    x = rl_end > gw ? rl_end : gw;
     GROUP_END(N_("Font"));
 
     /* Absatz */
@@ -575,6 +613,10 @@ static void draw_ribbon(LONG mask)
             list_icon(bx, r1 + (u - 12) / 2 + 1, i);
             radd(bx - 3, r1 - 1, 22, u + 2, lcmd[i]);
         }
+        if (view_show_marks)
+            rfill(x + 4 * 22 - 3, r1 - 1, 22, u + 2, C_BTNON);
+        rtext(fui, x + 4 * 22 + 2, r1 + 1, "\xC2\xB6", C_UITEXT, view_show_marks ? C_CHROME : -1);
+        radd(x + 4 * 22 - 3, r1 - 1, 22, u + 2, "view.formattingMarks");
     }
     for (i = 0; i < 4; i++) {
         LONG bx = x + i * 22;
@@ -602,10 +644,10 @@ static void draw_ribbon(LONG mask)
     GROUP_BEGIN();
     {
         LONG bw = ecs ? 66 : 100, bh = rl - r1 - 3;
-        for (i = 0; i < 5; i++) {
+        for (i = 0; i < (LONG)(sizeof(gal) / sizeof(gal[0])); i++) {
             LONG bx = x + i * (bw + 4);
             const char *n = T(gal[i].n);
-            Font *pf = gal[i].st == ST_HEAD1 || gal[i].st == ST_HEAD2 ? fuib : fui;
+            Font *pf = ST_IS_HEAD(gal[i].st) ? fuib : fui;
             if (bx + bw > SW - 6 * gapx - (ecs ? 60 : 90))
                 break;
             if (rd) {
@@ -618,12 +660,35 @@ static void draw_ribbon(LONG mask)
                 }
                 gfx_clip(bx + 2, r1, bx + bw - 2, r1 + bh);
                 font_text(pf, bx + 4, r1 + 3, gal[i].st == ST_TITLE ? "AaBb" : "AaBbCcDd",
-                          gal[i].st == ST_HEAD1 || gal[i].st == ST_HEAD2 ? C_HEADING : C_UITEXT,
-                          gal[i].st == ST_HEAD1 || gal[i].st == ST_HEAD2 ? -1 : C_CHROME);
+                          ST_IS_HEAD(gal[i].st) ? C_HEADING : C_UITEXT,
+                          ST_IS_HEAD(gal[i].st) ? -1 : C_CHROME);
                 font_text(fui, bx + (bw - font_textw(fui, n)) / 2, r1 + bh - u - 2, n, C_UITEXT, C_CHROME);
                 gfx_noclip();
             }
             radd(bx, r1, bw, bh, gal[i].cmd);
+        }
+        if (i == 0) {                   /* kein Feld passt: Klappliste mit der aktuellen Vorlage */
+            LONG k, fw = SW - 6 * gapx - (ecs ? 60 : 90) - x;
+            const char *n = "";
+            if (fw > 90) fw = 90;
+            if (fw < 50) fw = 50;
+            for (k = 0; k < (LONG)(sizeof(gal) / sizeof(gal[0])); k++)
+                if (gal[k].st == st.style)
+                    n = T(gal[k].n);
+            rfill(x, r1, fw, u + 2, C_FIELD);
+            if (rd) {
+                gfx_clip(x, r1, x + fw - 10, r1 + u + 2);
+                font_text(fui, x + 3, r1 + 1, n, C_UITEXT, C_CHROME);
+                gfx_noclip();
+            }
+            rfill(x + fw - 8, r1 + u / 2, 5, 1, C_UITEXT);
+            rfill(x + fw - 7, r1 + u / 2 + 1, 3, 1, C_UITEXT);
+            rfill(x + fw - 6, r1 + u / 2 + 2, 1, 1, C_UITEXT);
+            radd(x, r1, fw, u + 2, "para.stylePicker");
+            style_x = x;
+            style_y = r1 + u + 2;
+            i = 1;
+            bw = fw;
         }
         x += i * (bw + 4) - 4;
     }
@@ -960,6 +1025,7 @@ static int st_normal(Doc *d)   { return doc_set_style(d, ST_NORMAL); }
 static int st_nosp(Doc *d)     { return doc_set_style(d, ST_NOSPACING); }
 static int st_h1(Doc *d)       { return doc_set_style(d, ST_HEAD1); }
 static int st_h2(Doc *d)       { return doc_set_style(d, ST_HEAD2); }
+static int st_h3(Doc *d)       { return doc_set_style(d, ST_HEAD3); }
 static int st_title(Doc *d)    { return doc_set_style(d, ST_TITLE); }
 static int al_l(Doc *d)        { return doc_set_align(d, AL_LEFT); }
 static int al_c(Doc *d)        { return doc_set_align(d, AL_CENTER); }
@@ -1025,6 +1091,17 @@ static void cmd_bold(void)   { toggle(A_BOLD); }
 static void cmd_italic(void) { toggle(A_ITALIC); }
 static void cmd_under(void)  { toggle(A_UNDER); }
 static void cmd_strike(void) { toggle(A_STRIKE); }
+static void cmd_sub(void)    { toggle(A_SUB); }
+static void cmd_sup(void)    { toggle(A_SUP); }
+static void cmd_h3(void)     { edit(st_h3); }
+static int f_clear(Doc *d)   { return doc_clear_format(d); }
+static void cmd_clear(void)  { edit(f_clear); }
+static void cmd_marks(void)
+{
+    view_show_marks = !view_show_marks;
+    view_draw_all();
+    ui_update();
+}
 static void cmd_normal(void) { edit(st_normal); }
 static void cmd_nosp(void)   { edit(st_nosp); }
 static void cmd_h1(void)     { edit(st_h1); }
@@ -1054,6 +1131,12 @@ static void set_color(ULONG c)
     after_edit(oc, oa, doc_set_color(D, c));
 }
 static void cmd_color(void) { set_color(last_color); }
+static void set_hilite(LONG h)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    after_edit(oc, oa, doc_set_hilite(D, h));
+}
+static void cmd_hilite(void) { set_hilite(last_hilite); }
 
 static void cmd_pagenum(void)
 {
@@ -1228,6 +1311,127 @@ static void cmd_colorpick(void)
     gfx_flush(rx0, y_rib, rx1 - rx0, y_rib1 - y_rib);
 }
 
+/* einfache Textliste als Klappliste */
+static const char *ptxt[12];
+static void text_item(LONG i, LONG x, LONG y, LONG w, LONG h, BOOL hot)
+{
+    font_text(fui, x + 6, y + 2, ptxt[i], hot ? C_SELTEXT : C_UITEXT, hot ? -1 : C_CHROME);
+    (void)w; (void)h;
+}
+static LONG popup_text(LONG x, LONG y, LONG n, LONG cur)
+{
+    LONG i, w = 40;
+    for (i = 0; i < n; i++)
+        if (font_textw(fui, ptxt[i]) + 20 > w)
+            w = font_textw(fui, ptxt[i]) + 20;
+    return popup(x, y, w, n, cur, text_item);
+}
+
+/* Textmarker: Farben wie Word, 0 = kein Marker */
+static const char *const hl_label[HL_NUM] = { N_("No Color"), N_("Yellow"), N_("Bright Green"), N_("Turquoise"),
+    N_("Pink"), N_("Blue"), N_("Red"), N_("Dark Blue"), N_("Teal"), N_("Green"), N_("Violet"), N_("Dark Red"),
+    N_("Dark Yellow"), N_("Gray 50%"), N_("Gray 25%"), N_("Black") };
+
+static void hil_item(LONG i, LONG x, LONG y, LONG w, LONG h, BOOL hot)
+{
+    LONG sw = h - 6;
+    gfx_fill(x + 4, y + 3, sw, sw, C_UIDIM);
+    gfx_fill(x + 5, y + 4, sw - 2, sw - 2, i ? GFX_RGB(hl_rgb[i]) : C_PAPER);
+    font_text(fui, x + sw + 10, y + 2, T(hl_label[i]), hot ? C_SELTEXT : C_UITEXT, hot ? -1 : C_CHROME);
+    (void)w;
+}
+
+static void cmd_hilitepick(void)
+{
+    LONG i, w = 0, r, n = gfx_mode == GFX_ECS ? 2 : HL_NUM;   /* ECS: nur ein Grau */
+    for (i = 0; i < n; i++)
+        if (font_textw(fui, T(hl_label[i])) > w)
+            w = font_textw(fui, T(hl_label[i]));
+    r = popup(hil_x, color_y, w + fui->lineh + 20, n, -1, hil_item);
+    if (r < 0)
+        return;
+    if (r > 0)
+        last_hilite = r;
+    set_hilite(r);
+    draw_ribbon(2);
+    gfx_flush(rx0, y_rib, rx1 - rx0, y_rib1 - y_rib);
+}
+
+/* Formatvorlage aus der Klappliste (schmales Menueband) */
+static void cmd_stylepick(void)
+{
+    static const UBYTE sts[6] = { ST_NORMAL, ST_NOSPACING, ST_HEAD1, ST_HEAD2, ST_HEAD3, ST_TITLE };
+    static const char *const cmds[6] = { "para.normal", "para.noSpacing", "para.heading1", "para.heading2",
+                                         "para.heading3", "para.title" };
+    LONG k, cur = -1, r;
+    ptxt[0] = T("Normal");
+    ptxt[1] = T("No Spacing");
+    ptxt[2] = T("Heading 1");
+    ptxt[3] = T("Heading 2");
+    ptxt[4] = T("Heading 3");
+    ptxt[5] = T("Title");
+    for (k = 0; k < 6; k++)
+        if (sts[k] == D->p[D->caret.p]->style)
+            cur = k;
+    r = popup_text(style_x, style_y, 6, cur);
+    if (r >= 0)
+        ui_run(cmds[r]);
+}
+
+/* Gross-/Kleinschreibung wie Word */
+static LONG case_mode;
+static int f_case(Doc *d) { return doc_change_case(d, case_mode); }
+static void cmd_case(void)
+{
+    LONG r;
+    ptxt[0] = T("Sentence case.");
+    ptxt[1] = T("lowercase");
+    ptxt[2] = T("UPPERCASE");
+    ptxt[3] = T("Capitalize Each Word");
+    ptxt[4] = T("tOGGLE cASE");
+    r = popup_text(case_x, case_y, 5, -1);
+    if (r < 0)
+        return;
+    case_mode = r;
+    if (!doc_has_sel(D)) {              /* ohne Auswahl: das Wort an der Schreibmarke */
+        Pos a, b;
+        view_word_at(D->caret, &a, &b);
+        if (a.o == b.o)
+            return;
+        D->anchor = a;
+        D->caret = b;
+    }
+    edit(f_case);
+}
+
+/* Umschalt+F3: Klein -> GROSS -> Wortanfaenge gross, wie Word */
+void ui_cycle_case(void)
+{
+    Pos a, b;
+    LONG i, up = 0, low = 0;
+    if (!doc_has_sel(D)) {
+        view_word_at(D->caret, &a, &b);
+        if (a.o == b.o)
+            return;
+        D->anchor = a;
+        D->caret = b;
+    }
+    doc_sel(D, &a, &b);
+    for (i = a.p; i <= b.p; i++) {
+        Para *p = D->p[i];
+        LONG j;
+        for (j = i == a.p ? a.o : 0; j < (i == b.p ? b.o : p->len); j++) {
+            wch c = p->t[j];
+            if ((c >= 'a' && c <= 'z') || (c >= 0xE0 && c <= 0xFE)) low++;
+            if ((c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE)) up++;
+        }
+    }
+    if (!low && !up)
+        return;
+    case_mode = !up ? CASE_UPPER : !low ? CASE_WORDS : CASE_LOWER;   /* klein -> GROSS -> Wort -> klein */
+    edit(f_case);
+}
+
 /* ---------- Reiter-Befehle ---------- */
 static const char *ui_arg = "";
 
@@ -1292,21 +1496,6 @@ static void cmd_datetime(void)
     }
 }
 
-/* einfache Textliste als Klappliste */
-static const char *ptxt[12];
-static void text_item(LONG i, LONG x, LONG y, LONG w, LONG h, BOOL hot)
-{
-    font_text(fui, x + 6, y + 2, ptxt[i], hot ? C_SELTEXT : C_UITEXT, hot ? -1 : C_CHROME);
-    (void)w; (void)h;
-}
-static LONG popup_text(LONG x, LONG y, LONG n, LONG cur)
-{
-    LONG i, w = 40;
-    for (i = 0; i < n; i++)
-        if (font_textw(fui, ptxt[i]) + 20 > w)
-            w = font_textw(fui, ptxt[i]) + 20;
-    return popup(x, y, w, n, cur, text_item);
-}
 
 static void page_changed(void)
 {
@@ -1693,6 +1882,9 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "select.all", cmd_selall },
     { "format.bold", cmd_bold }, { "format.italic", cmd_italic },
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
+    { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
+    { "format.highlight", cmd_hilite }, { "format.highlightPicker", cmd_hilitepick },
+    { "format.changeCase", cmd_case }, { "para.stylePicker", cmd_stylepick }, { "para.heading3", cmd_h3 }, { "view.formattingMarks", cmd_marks },
     { "para.normal", cmd_normal }, { "para.noSpacing", cmd_nosp },
     { "para.heading1", cmd_h1 }, { "para.heading2", cmd_h2 }, { "para.title", cmd_title },
     { "para.alignLeft", cmd_al }, { "para.alignCenter", cmd_ac },
@@ -1786,6 +1978,11 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Italic")), "I", "format.italic");
     nmadd(NM_ITEM, L1(T("Underline")), "U", "format.underline");
     nmadd(NM_ITEM, L1(T("Strikethrough")), 0, "format.strikethrough");
+    nmadd(NM_ITEM, L1(T("Subscript")), 0, "format.subscript");
+    nmadd(NM_ITEM, L1(T("Superscript")), 0, "format.superscript");
+    nmadd(NM_ITEM, L1(T("Text Highlight Color")), 0, "format.highlightPicker");
+    nmadd(NM_ITEM, L1(T("Change Case")), 0, "format.changeCase");
+    nmadd(NM_ITEM, L1(T("Clear All Formatting")), 0, "format.clear");
     nmadd(NM_ITEM, L1(T("Grow Font")), ">", "format.growFont");
     nmadd(NM_ITEM, L1(T("Shrink Font")), "<", "format.shrinkFont");
     nmadd(NM_ITEM, L1(T("Font Color")), 0, "format.colorPicker");
@@ -1793,6 +1990,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Normal")), 0, "para.normal");
     nmadd(NM_ITEM, L1(T("Heading 1")), "1", "para.heading1");
     nmadd(NM_ITEM, L1(T("Heading 2")), "2", "para.heading2");
+    nmadd(NM_ITEM, L1(T("Heading 3")), "3", "para.heading3");
     nmadd(NM_ITEM, L1(T("Title")), 0, "para.title");
     nmadd(NM_ITEM, 0, 0, 0);
     nmadd(NM_ITEM, L1(T("Align Left")), "L", "para.alignLeft");
@@ -1807,6 +2005,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_TITLE, L1(T("View")), 0, 0);
     nmadd(NM_ITEM, L1(T("Ruler")), 0, "view.ruler");
     nmadd(NM_ITEM, L1(T("Navigation Pane")), 0, "view.navigationPane");
+    nmadd(NM_ITEM, L1(T("Formatting Marks")), "*", "view.formattingMarks");
     if (gfx_mode == GFX_RTG)
         nmadd(NM_ITEM, L1(T("High Contrast")), 0, "view.contrast");
     nmadd(NM_ITEM, L1(T("Screen Mode...")), 0, "view.screenMode");

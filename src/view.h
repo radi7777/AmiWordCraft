@@ -15,6 +15,7 @@ void  view_area(LONG top, LONG bot);           /* Lineal ein/aus */             
 LONG  view_tw(LONG twips);                     /* Twips -> Pixel */
 LONG  view_px2tw(LONG px);
 Font *view_font(LONG style, LONG attr);
+extern BOOL view_show_marks;         /* Formatierungszeichen anzeigen */
 LONG  view_pt_px(LONG pt);
 void  view_page(LONG *cur, LONG *tot);         /* Seite der Schreibmarke, Seitenzahl */
 void  view_draw_all(void);

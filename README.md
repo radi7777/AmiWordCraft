@@ -18,7 +18,7 @@ command ids and translations.
 ## What works
 
 - Typing, selection, clipboard, undo/redo
-- Character formats (font, bold, italic, underline, strikethrough, size, colour), styles, alignment, indents, spacing, line spacing
+- Character formats (font, bold, italic, underline, strikethrough, sub-/superscript, size, colour, highlight), clear formatting, change case, styles (Normal, No Spacing, Heading 1–3, Title), alignment, indents, spacing, line spacing, formatting marks
 - Fonts: Source Sans 3, Source Serif 4 and JetBrains Mono are included; TrueType/OpenType fonts in `FONTS:` are listed too
 - Bullets and numbering up to nine levels, tabs, page breaks, pages with margins and page numbers (A4 by default; other sizes and landscape come from opened documents)
 - Navigation pane with outline, find and replace (Ctrl+F, Ctrl+H)

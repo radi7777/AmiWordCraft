@@ -191,7 +191,8 @@ static int style_from_name(const char *nm)
     if (ieq(nm, "No Spacing")) return ST_NOSPACING;
     if (ieq(nm, "Title")) return ST_TITLE;
     if (ieq(nm, "heading 1")) return ST_HEAD1;
-    if (!strncmp(nm, "heading ", 8) || !strncmp(nm, "Heading ", 8)) return ST_HEAD2;
+    if (ieq(nm, "heading 2")) return ST_HEAD2;
+    if (!strncmp(nm, "heading ", 8) || !strncmp(nm, "Heading ", 8)) return ST_HEAD3;
     return -1;
 }
 
@@ -275,7 +276,8 @@ static int style_ours(R *r, StyleDef *s)
     for (k = 0; s && k < 12; k++) {
         if (s->ours >= 0) return s->ours;
         if (s->outline == 0) return ST_HEAD1;
-        if (s->outline > 0 && s->outline < 9) return ST_HEAD2;
+        if (s->outline == 1) return ST_HEAD2;
+        if (s->outline > 1 && s->outline < 9) return ST_HEAD3;
         s = style_by_id(r, s->based);
     }
     return ST_NORMAL;
@@ -405,7 +407,7 @@ static void finish_para(R *r, PP *pp)
 }
 
 /* Laufformat -> Attribut-Index */
-typedef struct RP { int flags, sz, color, vanish, face; } RP;
+typedef struct RP { int flags, sz, color, vanish, face, hilite; } RP;
 
 static uint16_t attr_of(const RP *rp, const PP *pp)
 {
@@ -419,6 +421,7 @@ static uint16_t attr_of(const RP *rp, const PP *pp)
     }
     f.color = rp->color;
     f.face = rp->face;
+    f.hilite = rp->hilite;
     return fmt_id(&f);
 }
 
@@ -610,7 +613,18 @@ static void read_body(R *r, char *s, int32_t len)
                 else if (xml_is(n, wp, "strike") || xml_is(n, wp, "dstrike"))
                     rp.flags = onoff(&t, wp) ? rp.flags | A_STRIKE : rp.flags & ~A_STRIKE;
                 else if (xml_is(n, wp, "sz")) rp.sz = ival(&t, wp, "val", 0);
-                else if (xml_is(n, wp, "rFonts")) {
+                else if (xml_is(n, wp, "vertAlign")) {
+                    const char *v = wval(&t, wp, "val");
+                    rp.flags &= ~(A_SUB | A_SUP);
+                    if (v && !strcmp(v, "superscript")) rp.flags |= A_SUP;
+                    else if (v && !strcmp(v, "subscript")) rp.flags |= A_SUB;
+                } else if (xml_is(n, wp, "highlight")) {
+                    const char *v = wval(&t, wp, "val");
+                    int k;
+                    rp.hilite = 0;
+                    for (k = 1; v && k < HL_NUM; k++)
+                        if (!strcmp(v, hl_name[k])) rp.hilite = k;
+                } else if (xml_is(n, wp, "rFonts")) {
                     const char *v = wval(&t, wp, "ascii");
                     if (!v) v = wval(&t, wp, "hAnsi");
                     if (v && !ieq(v, r->deffont)) rp.face = doc_face_id(v);
@@ -817,7 +831,7 @@ static void sb_attr(SB *s, const char *v)
 static void w_rpr(SB *s, uint16_t a)
 {
     const Fmt *f = fmt_get(a);
-    if (!a || (!f->flags && !f->size && !f->color && !f->face))
+    if (!a || (!f->flags && !f->size && !f->color && !f->face && !f->hilite))
         return;
     sb_s(s, "<w:rPr>");
     if (doc_face_name(f->face)) {
@@ -841,7 +855,14 @@ static void w_rpr(SB *s, uint16_t a)
         sb_i(s, "<w:sz w:val=\"%ld\"/>", f->size * 2L);
         sb_i(s, "<w:szCs w:val=\"%ld\"/>", f->size * 2L);
     }
+    if (f->hilite && f->hilite < HL_NUM) {
+        sb_s(s, "<w:highlight w:val=\"");
+        sb_s(s, hl_name[f->hilite]);
+        sb_s(s, "\"/>");
+    }
     if (f->flags & A_UNDER) sb_s(s, "<w:u w:val=\"single\"/>");
+    if (f->flags & A_SUP) sb_s(s, "<w:vertAlign w:val=\"superscript\"/>");
+    if (f->flags & A_SUB) sb_s(s, "<w:vertAlign w:val=\"subscript\"/>");
     sb_s(s, "</w:rPr>");
 }
 
@@ -867,7 +888,7 @@ static void w_runs(SB *s, const Para *p)
     }
 }
 
-static const char *const style_id[ST_NUM] = { "Normal", "NoSpacing", "Title", "Heading1", "Heading2" };
+static const char *const style_id[ST_NUM] = { "Normal", "NoSpacing", "Title", "Heading1", "Heading2", "Heading3" };
 
 static void w_document(SB *s, Doc *d, int *nnum)
 {
@@ -948,13 +969,13 @@ static void w_style(SB *s, int st, const char *name)
     if (st >= ST_TITLE) sb_s(s, "<w:next w:val=\"Normal\"/>");
     sb_i(s, "<w:uiPriority w:val=\"%ld\"/><w:qFormat/>", st == ST_NORMAL ? 0L : st == ST_NOSPACING ? 1L : st == ST_TITLE ? 10L : 9L + st - ST_HEAD1 + 1);
     sb_s(s, "<w:pPr>");
-    if (st == ST_HEAD1 || st == ST_HEAD2) sb_s(s, "<w:keepNext/><w:keepLines/>");
+    if (ST_IS_HEAD(st)) sb_s(s, "<w:keepNext/><w:keepLines/>");
     sb_i(s, "<w:spacing w:before=\"%ld\"", (long)sb);
     sb_i(s, " w:after=\"%ld\"/>", (long)sa);
-    if (st == ST_HEAD1 || st == ST_HEAD2) sb_i(s, "<w:outlineLvl w:val=\"%ld\"/>", (long)(st - ST_HEAD1));
+    if (ST_IS_HEAD(st)) sb_i(s, "<w:outlineLvl w:val=\"%ld\"/>", (long)(st - ST_HEAD1));
     sb_s(s, "</w:pPr><w:rPr>");
     if (st >= ST_TITLE) sb_s(s, "<w:rFonts w:asciiTheme=\"majorHAnsi\" w:hAnsiTheme=\"majorHAnsi\" w:ascii=\"Aptos Display\" w:hAnsi=\"Aptos Display\"/>");
-    if (st == ST_HEAD1 || st == ST_HEAD2) sb_s(s, "<w:color w:val=\"0F4761\"/>");
+    if (ST_IS_HEAD(st)) sb_s(s, "<w:color w:val=\"0F4761\"/>");
     sb_i(s, "<w:sz w:val=\"%ld\"/>", pt * 2L);
     sb_i(s, "<w:szCs w:val=\"%ld\"/>", pt * 2L);
     sb_s(s, "</w:rPr></w:style>");
@@ -972,6 +993,7 @@ static void w_styles(SB *s)
     w_style(s, ST_TITLE, "Title");
     w_style(s, ST_HEAD1, "heading 1");
     w_style(s, ST_HEAD2, "heading 2");
+    w_style(s, ST_HEAD3, "heading 3");
     sb_s(s, "</w:styles>");
 }
 

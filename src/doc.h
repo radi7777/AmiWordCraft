@@ -19,13 +19,19 @@ typedef uint16_t wch;
 
 /* Zeichenformat: Attribut je Zeichen = Index in eine globale Formattabelle.
  * Index 0 = Standard (nichts gesetzt, Groesse/Farbe aus der Vorlage). */
-enum { A_BOLD = 1, A_ITALIC = 2, A_UNDER = 4, A_STRIKE = 8 };
+enum { A_BOLD = 1, A_ITALIC = 2, A_UNDER = 4, A_STRIKE = 8, A_SUB = 16, A_SUP = 32 };
 typedef struct Fmt {
     uint8_t  flags;         /* A_* */
     uint8_t  size;          /* Punkt, 0 = aus der Formatvorlage */
     uint32_t color;         /* 0 = automatisch, sonst 0x01RRGGBB */
     uint8_t  face;          /* Schriftart (doc_face_name), 0 = aus der Formatvorlage */
+    uint8_t  hilite;        /* Textmarker 1..HL_NUM-1 (Word-Farben), 0 = keiner */
 } Fmt;
+/* Textmarkerfarben wie Word (w:highlight) */
+enum { HL_NONE, HL_YELLOW, HL_GREEN, HL_CYAN, HL_MAGENTA, HL_BLUE, HL_RED, HL_DKBLUE, HL_DKCYAN,
+       HL_DKGREEN, HL_DKMAGENTA, HL_DKRED, HL_DKYELLOW, HL_DKGRAY, HL_LTGRAY, HL_BLACK, HL_NUM };
+extern const char *const hl_name[HL_NUM];   /* DOCX-Namen */
+extern const uint32_t hl_rgb[HL_NUM];
 /* Schriftnamen: einmal vergeben, gelten fuer alle Dokumente */
 #define FACE_MAX 96
 int         doc_face_id(const char *name);  /* 0 bei leerem Namen oder voller Tabelle */
@@ -38,7 +44,8 @@ enum { LI_NONE, LI_BULLET, LI_NUMBER };
 #define LI_LEVELS 9
 
 /* Formatvorlagen (Namen wie in WordCraft) */
-enum { ST_NORMAL, ST_NOSPACING, ST_TITLE, ST_HEAD1, ST_HEAD2, ST_NUM };
+enum { ST_NORMAL, ST_NOSPACING, ST_TITLE, ST_HEAD1, ST_HEAD2, ST_HEAD3, ST_NUM };
+#define ST_IS_HEAD(s) ((s) >= ST_HEAD1 && (s) <= ST_HEAD3)
 /* Ausrichtung */
 enum { AL_LEFT, AL_CENTER, AL_RIGHT, AL_JUSTIFY };
 
@@ -141,6 +148,10 @@ int   doc_style_sb(int style);                   /* Abstand vor/nach der Vorlage
 int   doc_style_sa(int style);
 int   doc_grow(Doc *d, int dir);                 /* naechste Groesse aus der Liste */
 int   doc_set_color(Doc *d, uint32_t rgb);       /* 0 = automatisch */
+int   doc_set_hilite(Doc *d, int hl);            /* HL_*, 0 = keiner */
+int   doc_clear_format(Doc *d);                  /* Zeichen- und Absatzformat auf Standard */
+enum { CASE_SENTENCE, CASE_LOWER, CASE_UPPER, CASE_WORDS, CASE_TOGGLE };
+int   doc_change_case(Doc *d, int mode);         /* nur mit Auswahl */
 uint16_t doc_attr_at_caret(Doc *d);
 int   doc_set_list(Doc *d, int type);            /* umschalten fuer die Auswahl */
 int   doc_list_level(Doc *d, int delta);

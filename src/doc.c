@@ -21,13 +21,18 @@ uint16_t fmt_id(const Fmt *f)
     int i;
     for (i = 0; i < fmt_n; i++)
         if (fmt_tab[i].flags == f->flags && fmt_tab[i].size == f->size && fmt_tab[i].color == f->color &&
-            fmt_tab[i].face == f->face)
+            fmt_tab[i].face == f->face && fmt_tab[i].hilite == f->hilite)
             return i;
     if (fmt_n == FMT_MAX)
         return 0;
     fmt_tab[fmt_n] = *f;
     return fmt_n++;
 }
+
+const char *const hl_name[HL_NUM] = { "none", "yellow", "green", "cyan", "magenta", "blue", "red",
+    "darkBlue", "darkCyan", "darkGreen", "darkMagenta", "darkRed", "darkYellow", "darkGray", "lightGray", "black" };
+const uint32_t hl_rgb[HL_NUM] = { 0, 0xFFFF00, 0x00FF00, 0x00FFFF, 0xFF00FF, 0x0000FF, 0xFF0000,
+    0x000080, 0x008080, 0x008000, 0x800080, 0x800000, 0x808000, 0x808080, 0xC0C0C0, 0x000000 };
 
 static char face_tab[FACE_MAX][48];
 static int face_n = 1;
@@ -702,7 +707,7 @@ static void para_range_end(Doc *d, Pos a, Pos b)
 }
 
 /* Format aendern: Auswahl oder (ohne Auswahl) Tipp-Attribut */
-enum { FO_SETFLAG, FO_CLRFLAG, FO_SIZE, FO_GROW, FO_COLOR, FO_FACE };
+enum { FO_SETFLAG, FO_CLRFLAG, FO_SIZE, FO_GROW, FO_COLOR, FO_FACE, FO_HILITE };
 static const uint8_t sizes[] = { 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72 };
 
 static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt)
@@ -710,7 +715,12 @@ static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt)
     Fmt f = *fmt_get(id);
     int i, cur;
     switch (op) {
-    case FO_SETFLAG: f.flags |= arg; break;
+    case FO_SETFLAG:
+        f.flags |= arg;
+        if (arg & A_SUB) f.flags &= ~A_SUP;     /* hoch und tief schliessen sich aus */
+        if (arg & A_SUP) f.flags &= ~A_SUB;
+        break;
+    case FO_HILITE:  f.hilite = arg < HL_NUM ? arg : 0; break;
     case FO_CLRFLAG: f.flags &= ~arg; break;
     case FO_SIZE:    f.size = arg; break;
     case FO_COLOR:   f.color = arg; break;
@@ -734,19 +744,19 @@ static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt)
 /* Abstand vor/nach der Vorlage in Twips (wie Word 2016: Standard 0/8 pt) */
 int doc_style_sb(int style)
 {
-    static const int16_t sb[ST_NUM] = { 0, 0, 0, 360, 160 };
+    static const int16_t sb[ST_NUM] = { 0, 0, 0, 360, 160, 160 };
     return sb[style < ST_NUM ? style : 0];
 }
 
 int doc_style_sa(int style)
 {
-    static const int16_t sa[ST_NUM] = { 160, 0, 160, 80, 40 };
+    static const int16_t sa[ST_NUM] = { 160, 0, 160, 80, 40, 40 };
     return sa[style < ST_NUM ? style : 0];
 }
 
 int doc_style_pt(int style)
 {
-    static const uint8_t pt[ST_NUM] = { 11, 11, 28, 16, 13 };
+    static const uint8_t pt[ST_NUM] = { 11, 11, 28, 16, 13, 12 };
     return pt[style < ST_NUM ? style : 0];
 }
 
@@ -792,6 +802,87 @@ int doc_set_size(Doc *d, int pt)      { return fmt_change(d, FO_SIZE, pt); }
 int doc_grow(Doc *d, int dir)         { return fmt_change(d, FO_GROW, (uint32_t)dir); }
 int doc_set_color(Doc *d, uint32_t c) { return fmt_change(d, FO_COLOR, c); }
 int doc_set_face(Doc *d, int face)    { return fmt_change(d, FO_FACE, face); }
+int doc_set_hilite(Doc *d, int hl)    { return fmt_change(d, FO_HILITE, hl); }
+
+/* Formatierung loeschen wie Word: Zeichenformat und Absatz zurueck auf "Standard".
+   Ohne Auswahl: der aktuelle Absatz und das Tipp-Attribut */
+int doc_clear_format(Doc *d)
+{
+    Pos a, b;
+    int32_t i, j;
+    int sel = doc_has_sel(d);
+    if (!para_range_begin(d, &a, &b))
+        return 0;
+    for (i = a.p; i <= b.p; i++) {
+        Para *p = d->p[i];
+        if (sel)
+            for (j = i == a.p ? a.o : 0; j < (i == b.p ? b.o : p->len); j++)
+                p->a[j] = 0;
+        p->style = ST_NORMAL;
+        p->align = AL_LEFT;
+        p->list = LI_NONE;
+        p->level = 0;
+        p->lind = p->rind = p->find = 0;
+        p->sb = p->sa = -1;
+        p->lsp = 0;
+    }
+    if (!sel) {
+        d->pend = 0;
+        d->pend_valid = 1;
+    }
+    para_range_end(d, a, b);
+    return 1;
+}
+
+/* Gross-/Kleinschreibung (ASCII und Latin-1; ß bleibt) */
+static wch up1(wch c)
+{
+    if ((c >= 'a' && c <= 'z') || (c >= 0xE0 && c <= 0xFE && c != 0xF7))
+        return c - 32;
+    if (c == 0xFF) return 0x178;
+    return c;
+}
+static wch low1(wch c)
+{
+    if ((c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7))
+        return c + 32;
+    if (c == 0x178) return 0xFF;
+    return c;
+}
+static int is_letter(wch c) { return up1(c) != c || low1(c) != c || c == 0xDF; }
+
+int doc_change_case(Doc *d, int mode)
+{
+    Pos a, b;
+    int32_t i, j;
+    int start = 1, word = 1;           /* Satzanfang / Wortanfang */
+    if (!doc_has_sel(d) || !para_range_begin(d, &a, &b))
+        return 0;
+    for (i = a.p; i <= b.p; i++) {
+        Para *p = d->p[i];
+        start = word = 1;               /* jeder Absatz beginnt einen Satz */
+        for (j = i == a.p ? a.o : 0; j < (i == b.p ? b.o : p->len); j++) {
+            wch c = p->t[j];
+            switch (mode) {
+            case CASE_LOWER:  c = low1(c); break;
+            case CASE_UPPER:  c = up1(c); break;
+            case CASE_TOGGLE: c = up1(c) != c ? up1(c) : low1(c); break;
+            case CASE_WORDS:  c = word ? up1(c) : low1(c); break;
+            case CASE_SENTENCE:
+                c = start && is_letter(c) ? up1(c) : low1(c);
+                break;
+            }
+            p->t[j] = c;
+            word = !is_letter(c) && c != '\'' && c != 0x2019;
+            if (is_letter(c) || (c >= '0' && c <= '9'))
+                start = 0;
+            else if (c == '.' || c == '!' || c == '?')
+                start = 1;
+        }
+    }
+    para_range_end(d, a, b);
+    return 1;
+}
 
 /* Liste fuer alle Absaetze der Auswahl umschalten */
 int doc_set_list(Doc *d, int type)
