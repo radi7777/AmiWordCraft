@@ -16,6 +16,7 @@
 #include "doc.h"
 #include "view.h"
 #include "ui.h"
+#include "print.h"
 
 #define NREC 8
 static char recent[NREC][256];
@@ -79,7 +80,10 @@ void bs_recent_add(const char *path)
 }
 
 /* ---------- Zeichnen ---------- */
-enum { PG_HOME, PG_NEW, PG_ABOUT, PG_EXPORT };
+enum { PG_HOME, PG_NEW, PG_ABOUT, PG_EXPORT, PG_PRINT };
+static LONG copies = 1;
+static char prn[40], pstat[120];
+static BOOL prn_ok;
 enum { IT_HOME, IT_NEW, IT_OPEN, IT_SAVE, IT_SAVEAS, IT_PRINT, IT_EXPORT, IT_OPTIONS, IT_ABOUT, IT_N };
 static const char *const itn[IT_N] = {
     N_("Home"), N_("New"), N_("Open"), N_("Save"), N_("Save As"), N_("Print"), N_("Export"),
@@ -168,7 +172,7 @@ static LONG draw_bs(LONG page, LONG sel)
     hit(0, 0, sw, 40, 99);
     y = ecs ? 44 : 64;
     for (i = 0; i < IT_N; i++) {
-        BOOL dis = i == IT_PRINT || i == IT_OPTIONS;
+        BOOL dis = i == IT_OPTIONS;
         LONG iy = i == IT_ABOUT ? SH - rh - (ecs ? 8 : 20) : y;
         if (i == sel) {
             gfx_fill(0, iy, sw, rh, C_SIDEHOT);
@@ -181,7 +185,48 @@ static LONG draw_bs(LONG page, LONG sel)
         y += rh;
     }
     y = ecs ? 16 : 40;
-    if (page == PG_EXPORT) {
+    if (page == PG_PRINT) {
+        LONG bw = ecs ? 110 : 160, bh = u * 3, cx, bx = u + (ecs ? 6 : 10);
+        font_text(fbig, x0, y, T("Print"), C_UITEXT, -1);
+        y += fbig->lineh + u;
+        /* Knopf Drucken */
+        gfx_fill(x0, y, bw, bh, prn_ok ? C_ACCENT : C_UIDIM);
+        font_text(fuib, x0 + (bw - font_textw(fuib, T("Print"))) / 2, y + (bh - u) / 2, T("Print"), C_PAPER, -1);
+        if (prn_ok)
+            hit(x0, y, bw, bh, 400);
+        /* Kopien: [-] n [+] */
+        cx = x0 + bw + (ecs ? 16 : 32);
+        font_text(fui, cx, y + (bh - u) / 2, T("Copies:"), C_UITEXT, C_CHROME);
+        cx += font_textw(fui, T("Copies:")) + 8;
+        for (i = 0; i < 3; i++) {
+            LONG w = i == 1 ? bx * 2 : bx, yy2 = y + (bh - bx) / 2;
+            gfx_fill(cx, yy2, w, bx, C_UIDIM);
+            gfx_fill(cx + 1, yy2 + 1, w - 2, bx - 2, C_FIELD);
+            if (i == 1) {
+                sprintf(buf, "%ld", (long)copies);
+                font_text(fui, cx + (w - font_textw(fui, buf)) / 2, yy2 + (bx - u) / 2, buf, C_UITEXT, C_FIELD);
+            } else {                    /* Minus/Plus als Striche (ECS: Text zu duenn) */
+                LONG l = bx / 2, t = ecs ? 2 : 1;
+                gfx_fill(cx + (w - l) / 2, yy2 + (bx - t) / 2, l, t, C_UITEXT);
+                if (i)
+                    gfx_fill(cx + (w - t) / 2, yy2 + (bx - l) / 2, t, l, C_UITEXT);
+            }
+            if (i != 1)
+                hit(cx, yy2, w, bx, i ? 402 : 401);
+            cx += w + 4;
+        }
+        y += bh + u * 2;
+        font_text(fuib, x0, y, T("Printer"), C_UITEXT, -1);
+        y += u + 6;
+        if (prn_ok)
+            strcpy(buf, prn);
+        else
+            sprintf(buf, "%s [%ld]", T("No printer is set up (Prefs/Printer)."), (long)print_err);
+        font_text(fui, x0, y, buf, prn_ok ? C_UITEXT : C_UIDIM, C_CHROME);
+        y += u * 2;
+        if (pstat[0])
+            font_text(fui, x0, y, pstat, C_UITEXT, C_CHROME);
+    } else if (page == PG_EXPORT) {
         static const char *const fm[4] = { N_("Word document (*.docx)"), N_("Plain text (*.txt)"),
                                            N_("Markdown (*.md)"), N_("Rich Text Format (*.rtf)") };
         LONG rw = ecs ? 300 : 480, rh2 = u * 2 + (ecs ? 4 : 12);
@@ -242,6 +287,45 @@ static LONG draw_bs(LONG page, LONG sel)
     return sw;
 }
 
+static LONG cur_page, cur_sel;
+
+static void subst(char *out, const char *tpl, const char *key, const char *val)
+{
+    const char *k = strstr(tpl, key);
+    if (!k) {
+        strcpy(out, tpl);
+        return;
+    }
+    memcpy(out, tpl, k - tpl);
+    strcpy(out + (k - tpl), val);
+    strcat(out, k + strlen(key));
+}
+
+static void print_progress(LONG pg, LONG pages)
+{
+    char a[16], b[16], t[120];
+    sprintf(a, "%ld", (long)pg);
+    sprintf(b, "%ld", (long)pages);
+    subst(t, T("Page {page} of {pages}"), "{page}", a);
+    subst(pstat, t, "{pages}", b);
+    strcat(pstat, " \xe2\x80\xa6");
+    draw_bs(cur_page, cur_sel);
+}
+
+static void do_print(void)
+{
+    LONG r;
+    pstat[0] = 0;
+    r = print_doc(copies, print_progress);
+    if (r == PR_OK)
+        subst(pstat, T("Sent to {printer}"), "{printer}", prn);
+    else if (r == PR_CANCEL)
+        strcpy(pstat, T("Printing was cancelled."));
+    else
+        subst(pstat, T("Print failed: {error}"), "{error}",
+              r == PR_NOMEM ? T("not enough memory") : r == PR_NODEVICE ? T("printer.device could not be opened") : T("printer error"));
+}
+
 void bs_run(void)
 {
     LONG page = PG_HOME, sel = IT_HOME, i, what;
@@ -273,9 +357,28 @@ void bs_run(void)
             case 99:
                 done = TRUE;
                 break;
-            case IT_HOME: case IT_NEW: case IT_ABOUT: case IT_EXPORT:
-                page = what == IT_HOME ? PG_HOME : what == IT_NEW ? PG_NEW : what == IT_EXPORT ? PG_EXPORT : PG_ABOUT;
+            case IT_HOME: case IT_NEW: case IT_ABOUT: case IT_EXPORT: case IT_PRINT:
+                page = what == IT_HOME ? PG_HOME : what == IT_NEW ? PG_NEW : what == IT_EXPORT ? PG_EXPORT :
+                       what == IT_PRINT ? PG_PRINT : PG_ABOUT;
                 sel = what;
+                if (page == PG_PRINT) {
+                    const char *n = print_name();
+                    prn_ok = n != NULL;
+                    strncpy(prn, n && n[0] ? n : "printer.device", sizeof(prn) - 1);
+                    pstat[0] = 0;
+                }
+                draw_bs(page, sel);
+                break;
+            case 400:
+                cur_page = page;
+                cur_sel = sel;
+                do_print();
+                draw_bs(page, sel);
+                break;
+            case 401: case 402:
+                copies += what == 402 ? 1 : -1;
+                if (copies < 1) copies = 1;
+                if (copies > 99) copies = 99;
                 draw_bs(page, sel);
                 break;
             case IT_OPEN:

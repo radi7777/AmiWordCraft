@@ -32,5 +32,9 @@ void  view_word_at(Pos c, Pos *a, Pos *b);
 void  view_fonts_free(void);
 void  view_fonts_flush(void);
 LONG  view_scrollbar_hit(LONG y);              /* -1 drueber, 0 Daumen, 1 drunter */
-LONG  view_thumb_drag(LONG dy_screen);         /* Daumen ziehen: Bildschirm-dy */
+LONG  view_thumb_drag(LONG dy_screen);
+/* Drucken: Layout fuer dpi, liefert Seitenzahl und Seitengroesse in Pixeln */
+LONG  view_print_begin(LONG dpi, LONG *w, LONG *h);
+void  view_print_band(LONG pg, LONG y0, LONG h);
+void  view_print_end(void);         /* Daumen ziehen: Bildschirm-dy */
 #endif

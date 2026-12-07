@@ -250,6 +250,30 @@ static void ecs_flush(LONG x, LONG y, LONG w, LONG h)
         }
 }
 
+/* ======================= Druckziel ======================= */
+/* Zeichnen voruebergehend in einen ARGB-Puffer w*h umleiten (NULL: zurueck).
+ * Glyphen, die dabei neu entstehen, haben das RTG-Format. */
+static ULONG *sv_bb;
+static LONG sv_sw, sv_sh, sv_mode, sv_c[4];
+static BOOL redirected;
+
+void gfx_target(ULONG *buf, LONG w, LONG h)
+{
+    if (buf) {
+        if (!redirected) {
+            sv_bb = bb; sv_sw = SW; sv_sh = SH; sv_mode = gfx_mode;
+            sv_c[0] = cx0; sv_c[1] = cy0; sv_c[2] = cx1; sv_c[3] = cy1;
+            redirected = TRUE;
+        }
+        bb = buf; SW = w; SH = h; gfx_mode = GFX_RTG;
+        gfx_noclip();
+    } else if (redirected) {
+        bb = sv_bb; SW = sv_sw; SH = sv_sh; gfx_mode = sv_mode;
+        cx0 = sv_c[0]; cy0 = sv_c[1]; cx1 = sv_c[2]; cy1 = sv_c[3];
+        redirected = FALSE;
+    }
+}
+
 /* ======================= gemeinsam ======================= */
 void gfx_clip(LONG x0, LONG y0, LONG x1, LONG y1)
 {

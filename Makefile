@@ -12,7 +12,7 @@ LD040   = -noixemul -mcpu=68020 -m68881
 LD030   = -noixemul -m68030 -msoft-float
 LDLIBS  = -lamiga -lm
 
-SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx export
+SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx export print
 ZSRCS   = adler32 crc32 deflate inffast inflate inftrees trees zutil
 ZC      = $(ZSRCS:%=third_party/zlib/%.c)
 B       = build

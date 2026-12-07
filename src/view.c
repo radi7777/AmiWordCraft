@@ -77,8 +77,12 @@ static BOOL heading(LONG s) { return s == ST_HEAD1 || s == ST_HEAD2; }
 
 /* Pixel fuer 11 pt; die Anzeige ist bewusst groesser als 1:1, damit
    der Text auf 640x512 und 1080p gut lesbar bleibt */
+static LONG pr_px11;                 /* Drucken: Pixel fuer 11 pt, sonst 0 */
+static BOOL printing;
 static LONG px11(void)
 {
+    if (pr_px11)
+        return pr_px11;
     return gfx_mode == GFX_ECS ? 14 : SH >= 1000 ? 17 : 16;
 }
 
@@ -481,7 +485,7 @@ static void draw_line(LONG pi, LONG l)
     gfx_fill(textx - 4, y, textw + 8 + caretw, lh, C_PAPER);
     dirty(y, y + lh);
     base = y + p->la[l];
-    if (doc_has_sel(D)) {
+    if (!printing && doc_has_sel(D)) {
         doc_sel(D, &a, &b);
         if (pi >= a.p && pi <= b.p) {
             s0 = pi == a.p ? a.o : 0;
@@ -525,7 +529,7 @@ static void draw_line(LONG pi, LONG l)
         x += w;
     }
     /* 4. Schreibmarke */
-    if (!doc_has_sel(D) && pi == D->caret.p && line_of(p, D->caret.o) == l)
+    if (!printing && !doc_has_sel(D) && pi == D->caret.p && line_of(p, D->caret.o) == l)
         gfx_fill(textx + ((char_x(p, l, D->caret.o) + 32) >> 6), y, caretw, lh, C_TEXT);
 }
 
@@ -553,7 +557,7 @@ static void draw_pages(LONG y0, LONG y1)
         if (pg < 0 || pg >= npages || t >= y1 || t + pageh + 2 <= y0)
             continue;
         gfx_fill(pagex, t, pagew, pageh, C_PAPER);
-        if (rtg) {
+        if (rtg && !printing) {
             gfx_fill(pagex + pagew, t + 3, 2, pageh, C_SHADOW);
             gfx_fill(pagex + 3, t + pageh, pagew - 1, 2, C_SHADOW);
         }
@@ -563,7 +567,7 @@ static void draw_pages(LONG y0, LONG y1)
             LONG fy = t + pageh - bmargin / 2 - f->lineh / 2;
             if (fy < y1 && fy + f->lineh > y0) {
                 sprintf(nb, "%ld", (long)pg + 1);
-                font_text(f, textx + (textw - font_textw(f, nb)) / 2, fy, nb, C_UIDIM, C_CHROME);
+                font_text(f, textx + (textw - font_textw(f, nb)) / 2, fy, nb, printing ? C_TEXT : C_UIDIM, C_CHROME);
             }
         }
     }
@@ -1062,4 +1066,84 @@ LONG view_thumb_drag(LONG dys)
     th = vh * vh / total;
     if (th < 16) th = 16;
     return vh - th > 0 ? dys * (total - vh) / (vh - th) : 0;
+}
+
+/* ---------- Drucken ----------
+ * Eigener Massstab (dpi), eigene Schriften; Seite pg wird in Streifen
+ * gezeichnet (Ziel per gfx_target). Danach alles fuer den Schirm zurueck. */
+static struct {
+    LONG sc_num, sc_den, gap, pagex, pagew, pageh, pstride, textx, textw, tmargin, bmargin;
+    LONG vtop, vbot, scrolly, hl, npages, doc_h, maxlh, nfc;
+    FE fc[NFC];
+} sv;
+
+static void relayout_all(void)
+{
+    LONG i;
+    memo_s = memo_a = -1;
+    memo_f = NULL;
+    for (i = 0; i < D->n; i++)
+        D->p[i]->nl = 0;
+    maxlh = 0;
+    for (i = 0; i < D->n; i++)
+        layout(D->p[i]);
+    tops(0);
+}
+
+LONG view_print_begin(LONG dpi, LONG *w, LONG *h)
+{
+    sv.sc_num = sc_num; sv.sc_den = sc_den; sv.gap = gap; sv.pagex = pagex; sv.pagew = pagew;
+    sv.pageh = pageh; sv.pstride = pstride; sv.textx = textx; sv.textw = textw;
+    sv.tmargin = tmargin; sv.bmargin = bmargin; sv.vtop = vtop; sv.vbot = vbot;
+    sv.scrolly = scrolly; sv.hl = hl; sv.npages = npages; sv.doc_h = doc_h; sv.maxlh = maxlh;
+    memcpy(sv.fc, fc, sizeof(fc));
+    sv.nfc = nfc;
+    nfc = 0;                            /* Druckschriften getrennt halten */
+    printing = TRUE;
+    pr_px11 = (11 * dpi + 36) / 72;
+    sc_num = dpi;
+    sc_den = 1440;
+    gap = 0;
+    pagex = 0;
+    pagew = view_tw(D->pg_w);
+    pageh = view_tw(D->pg_h);
+    textx = view_tw(D->m_l);
+    textw = pagew - textx - view_tw(D->m_r);
+    tmargin = view_tw(D->m_t);
+    bmargin = view_tw(D->m_b);
+    pstride = pageh;
+    hl = dpi >= 200 ? 2 : 1;
+    relayout_all();
+    *w = pagew;
+    *h = pageh;
+    return npages;
+}
+
+/* Streifen y0..y0+h der Seite pg ins aktuelle Ziel (Breite pagew) */
+void view_print_band(LONG pg, LONG y0, LONG h)
+{
+    vtop = 0;
+    vbot = h;
+    scrolly = pg * pstride + y0;
+    gfx_noclip();
+    gfx_fill(0, 0, pagew, h, C_PAPER);
+    draw_area(0, h);
+    dy0 = 0x7FFFFFFF;
+    dy1 = 0;
+}
+
+void view_print_end(void)
+{
+    LONG i;
+    for (i = 0; i < nfc; i++)
+        font_free(fc[i].f);
+    memcpy(fc, sv.fc, sizeof(fc));
+    nfc = sv.nfc;
+    printing = FALSE;
+    pr_px11 = 0;
+    sc_num = sv.sc_num; sc_den = sv.sc_den; gap = sv.gap; pagex = sv.pagex; pagew = sv.pagew;
+    pageh = sv.pageh; pstride = sv.pstride; textx = sv.textx; textw = sv.textw;
+    tmargin = sv.tmargin; bmargin = sv.bmargin; vtop = sv.vtop; vbot = sv.vbot;
+    scrolly = sv.scrolly; hl = sv.hl;
+    relayout_all();
 }
