@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 123
+#define TR_N 124
 static const char *const tr_en[TR_N] = {
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
     "About",
@@ -114,6 +114,7 @@ static const char *const tr_en[TR_N] = {
     "Text",
     "The file could not be opened.",
     "The file could not be saved.",
+    "This document contains content AmiWordCraft cannot show yet\012(tables, pictures, comments or similar).\012Saving will remove it from the file.",
     "Title",
     "Underline",
     "Undo",
@@ -239,6 +240,7 @@ static const char *const tr_de[TR_N] = {
     "Text",
     "Die Datei konnte nicht ge\303\266ffnet werden.",
     "Die Datei konnte nicht gespeichert werden.",
+    "Dieses Dokument enth\303\244lt Inhalte, die AmiWordCraft\012noch nicht darstellen kann (Tabellen, Bilder, Kommentare o. \303\204.).\012Beim Speichern gehen sie in der Datei verloren.",
     "Titel",
     "Unterstrichen",
     "R\303\274ckg\303\244ngig",

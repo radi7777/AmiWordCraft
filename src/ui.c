@@ -1353,6 +1353,8 @@ static LONG ask_save(void)
     }
 }
 
+static BOOL lossy;                      /* geladene DOCX hatte Unbekanntes */
+
 static void load_into(const char *path)
 {
     LONG len;
@@ -1377,8 +1379,10 @@ static void load_into(const char *path)
         D->pg_w = pg.pg_w; D->pg_h = pg.pg_h;
         D->m_t = pg.m_t; D->m_b = pg.m_b; D->m_l = pg.m_l; D->m_r = pg.m_r;
         D->pagenum = pg.pagenum;
+        lossy = pg.lossy;
         goto loaded;
     }
+    lossy = FALSE;
     f = len ? frag_from_bytes(s, len, ENC_AUTO, &enc) : NULL;
     free(s);
     if (!f && len) {
@@ -1441,6 +1445,11 @@ BOOL ui_save(BOOL as)
             return FALSE;
     } else
         strcpy(path, ui_file);
+    if (lossy && !stricmp(path, ui_file)) {
+        if (sys_ask(T("This document contains content AmiWordCraft cannot show yet\n(tables, pictures, comments or similar).\nSaving will remove it from the file."),
+                    T("Save"), T("Cancel"), NULL) != 1)
+            return FALSE;
+    }
     if (is_docx(path)) {
         f = NULL;
         if ((s = docx_write(D, (int32_t *)&len))) {
@@ -1460,6 +1469,7 @@ BOOL ui_save(BOOL as)
     }
     strncpy(ui_file, path, sizeof(ui_file) - 1);
     bs_recent_add(ui_file);
+    lossy = FALSE;
     D->modified = 0;
     ui_title();
     return TRUE;
@@ -1480,6 +1490,7 @@ void ui_new_from(LONG kind)
     doc_free(D);
     D = n;
     ui_file[0] = 0;
+    lossy = FALSE;
     scrolly = 0;
 }
 
@@ -1494,6 +1505,7 @@ static void cmd_new(void)
     doc_free(D);
     D = n;
     ui_file[0] = 0;
+    lossy = FALSE;
     scrolly = 0;
     ui_draw_all();
 }

@@ -6,6 +6,7 @@
 typedef struct DocxPage {
     int32_t pg_w, pg_h, m_t, m_b, m_l, m_r;     /* Twips */
     int     pagenum;                            /* Fusszeile mit Seitenzahl */
+    int     lossy;                              /* Inhalte weggelassen (Tabellen, Bilder ...) */
 } DocxPage;
 
 int      docx_sniff(const uint8_t *d, int32_t len);     /* ZIP mit word/document.xml? */

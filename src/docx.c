@@ -460,6 +460,8 @@ static void read_sect(R *r, Xml *x, const char *wp)
                 if ((v = abs(ival(&t, wp, "bottom", -1))) >= 0 && v < 8000) r->pg->m_b = v;
                 if ((v = ival(&t, wp, "left", -1)) >= 0 && v < 8000) r->pg->m_l = v;
                 if ((v = ival(&t, wp, "right", -1)) >= 0 && v < 8000) r->pg->m_r = v;
+            } else if (xml_is(t.name, wp, "headerReference")) {
+                r->pg->lossy = 1;
             } else if (xml_is(t.name, wp, "footerReference")) {
                 const Rel *rl = rel_by_id(r, xml_attr(&t, "r:id"));
                 if (rl) {
@@ -507,6 +509,9 @@ static void read_body(R *r, char *s, int32_t len)
                 xml_is(n, wp, "delText") || xml_is(n, wp, "sdtPr") || xml_is(n, wp, "txbxContent") ||
                 (strchr(n, ':') && !strcmp(strchr(n, ':') + 1, "AlternateContent")) ||
                 (strchr(n, ':') && !strncmp(strchr(n, ':') + 1, "oMath", 5))) {
+                if (!xml_is(n, wp, "instrText") && !xml_is(n, wp, "sdtPr") && !xml_is(n, wp, "del") &&
+                    !xml_is(n, wp, "delText") && !xml_is(n, wp, "moveFrom"))
+                    r->pg->lossy = 1;
                 xml_skip(&x, &t);   /* auch leere: das End-Tag kommt danach */
                 continue;
             }
@@ -520,6 +525,10 @@ static void read_body(R *r, char *s, int32_t len)
                 read_sect(r, &x, wp);       /* letzte gilt */
             } else if (xml_is(n, wp, "tbl")) {
                 tbl++;
+                r->pg->lossy = 1;
+            } else if (xml_is(n, wp, "commentReference") || xml_is(n, wp, "footnoteReference") ||
+                       xml_is(n, wp, "endnoteReference")) {
+                r->pg->lossy = 1;
             } else if (tbl == 1 && xml_is(n, wp, "tr")) {
                 row_open = 0;
                 cells = 0;
@@ -675,6 +684,7 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     pg->pg_w = 11906; pg->pg_h = 16838;
     pg->m_t = pg->m_b = pg->m_l = pg->m_r = 1440;
     pg->pagenum = 0;
+    pg->lossy = 0;
     if (!r)
         return NULL;
     r->pg = pg;

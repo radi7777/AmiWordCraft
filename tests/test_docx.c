@@ -113,6 +113,7 @@ int main(int argc, char **argv)
             }
         }
         CHECK(pg.pg_w == 16838 && pg.pg_h == 11906 && pg.m_l == 1134 && pg.m_t == 1440 && pg.pagenum);
+        CHECK(!pg.lossy);           /* eigene Dateien verlieren nichts */
     }
     if (f) frag_free(f);
     free(bytes);
@@ -130,8 +131,21 @@ int main(int argc, char **argv)
         Frag *g = b ? docx_read(b, len, &pg) : NULL;
         int32_t chars = 0, k;
         for (k = 0; g && k < g->n; k++) chars += g->p[k]->len;
-        printf("  %s: %s, %ld Absaetze, %ld Zeichen\n", argv[i], g ? "ok" : "nicht lesbar",
-               g ? (long)g->n : 0L, (long)chars);
+        printf("  %s: %s, %ld Absaetze, %ld Zeichen%s\n", argv[i], g ? "ok" : "nicht lesbar",
+               g ? (long)g->n : 0L, (long)chars, g && pg.lossy ? ", Inhalte weggelassen" : "");
+        if (g && getenv("DOCX_DUMP"))
+            for (k = 0; k < g->n; k++) {
+                int32_t j;
+                printf("    [st%d al%d li%d/%d pbb%d] ", g->p[k]->style, g->p[k]->align, g->p[k]->list, g->p[k]->level, g->p[k]->pbb);
+                for (j = 0; j < g->p[k]->len; j++) {
+                    wch c = g->p[k]->t[j];
+                    if (c == '\t') printf("\\t");
+                    else if (c < 0x80) putchar(c);
+                    else if (c < 0x800) { putchar(0xC0 | (c >> 6)); putchar(0x80 | (c & 63)); }
+                    else { putchar(0xE0 | (c >> 12)); putchar(0x80 | ((c >> 6) & 63)); putchar(0x80 | (c & 63)); }
+                }
+                putchar('\n');
+            }
         if (g) frag_free(g);
         free(b);
     }
