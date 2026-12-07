@@ -43,6 +43,13 @@ def main():
         a.exec_command(f"Protect Work:AmiWordCraft/{exe} +rwed")
     elif op == "sh":
         print(sh(a, sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 120))
+    elif op == "drag":                 # tools/ami.py pi drag x0 y0 x1 y1
+        x0, y0, x1, y1 = (int(v) for v in sys.argv[3:7])
+        a.input_move(x0, y0)
+        a.input_button("left", True)
+        for k in range(1, 9):
+            a.input_move(x0 + (x1 - x0) * k // 8, y0 + (y1 - y0) * k // 8)
+        a.input_button("left", False)
     elif op == "key":                  # tools/ami.py pi key esc [qualifier, z.B. 8 = Ctrl]
         k = sys.argv[3]
         k = int(k, 0) if k.startswith("0x") else k

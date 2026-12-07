@@ -43,6 +43,12 @@ typedef struct Para {
     int32_t  len, cap;
     uint8_t  style, align;
     uint8_t  list, level;   /* LI_*, Ebene 0..8 */
+    /* Absatzformat in Twips (1/1440 Zoll, wie DOCX); -1 = aus der Vorlage */
+    int16_t  lind, rind;    /* Einzug links/rechts */
+    int16_t  find;          /* Erstzeile relativ zu lind (negativ = haengend) */
+    int16_t  sb, sa;        /* Abstand vor/nach, -1 = Vorlage */
+    uint8_t  lsp;           /* Zeilenabstand in %, 0 = einfach */
+    uint8_t  pbb;           /* Seitenumbruch davor */
     /* Umbruch-Cache, gehoert der Ansicht (view.c); nl == 0: neu setzen */
     int32_t  *ls;           /* Zeilenanfaenge, ls[nl] = len */
     int32_t  *ly;           /* Oberkante je Zeile (Dokument-y, mit Seiten) */
@@ -94,6 +100,8 @@ typedef struct Doc {
     int      modified;
     int      enc;               /* Textkodierung beim Laden/Speichern */
     int      pagenum;           /* Seitenzahlen in der Fusszeile */
+    int32_t  pg_w, pg_h;        /* Seite in Twips (A4 hoch: 11906 x 16838) */
+    int32_t  m_t, m_b, m_l, m_r;/* Raender in Twips */
 } Doc;
 
 enum { ENC_LATIN1, ENC_UTF8, ENC_AUTO = -1 };
@@ -123,6 +131,8 @@ int   doc_insert_frag(Doc *d, const Frag *f);
 int   doc_toggle_attr(Doc *d, uint16_t flag);    /* Auswahl oder Tipp-Attribut */
 int   doc_set_size(Doc *d, int pt);              /* 0 = Vorlage */
 int   doc_style_pt(int style);                   /* Standardgroesse der Vorlage */
+int   doc_style_sb(int style);                   /* Abstand vor/nach der Vorlage (Twips) */
+int   doc_style_sa(int style);
 int   doc_grow(Doc *d, int dir);                 /* naechste Groesse aus der Liste */
 int   doc_set_color(Doc *d, uint32_t rgb);       /* 0 = automatisch */
 uint16_t doc_attr_at_caret(Doc *d);
@@ -131,6 +141,13 @@ int   doc_list_level(Doc *d, int delta);
 int   doc_autolist(Doc *d);                      /* nach Leerzeichen aufrufen */
 int   doc_set_style(Doc *d, int style);          /* Absaetze der Auswahl */
 int   doc_set_align(Doc *d, int align);
+/* Absatzeigenschaft fuer alle Absaetze der Auswahl setzen */
+enum { PF_LIND, PF_RIND, PF_FIND, PF_SB, PF_SA, PF_LSP, PF_PBB };
+int   doc_set_pf(Doc *d, int field, int value);
+int   doc_indent(Doc *d, int delta_tw);
+int   doc_set_indents(Doc *d, int l, int f, int r);  /* ein Schritt (Lineal) */          /* Liste: Ebene, sonst Einzug links */
+int   doc_page_break(Doc *d);                    /* Absatz teilen, neuer beginnt neue Seite */
+void  para_copy_fmt(Para *dst, const Para *src); /* ohne Vorlage und Seitenumbruch */
 int   doc_undo(Doc *d);
 int   doc_redo(Doc *d);
 

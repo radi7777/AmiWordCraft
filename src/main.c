@@ -187,7 +187,7 @@ static BOOL timed_key(struct IntuiMessage *m)
 }
 
 /* ---------- Maus ---------- */
-static enum { DR_NONE, DR_TEXT, DR_THUMB } drag;
+static enum { DR_NONE, DR_TEXT, DR_THUMB, DR_RULER } drag;
 static LONG drag_y0, drag_s0, mx, my;
 static ULONG last_s, last_m;
 static LONG clicks;
@@ -230,6 +230,10 @@ static void mouse_down(struct IntuiMessage *m)
         drag = DR_TEXT;
         return;
     }
+    if (ui_ruler_down(x, y)) {
+        drag = DR_RULER;
+        return;
+    }
     {
         const char *cmd = ui_btn_at(x, y);
         if (cmd)
@@ -241,6 +245,8 @@ static void mouse_drag(void)
 {
     if (drag == DR_THUMB)
         view_scroll_to(drag_s0 + view_thumb_drag(my - drag_y0));
+    else if (drag == DR_RULER)
+        ui_ruler_drag(mx);
     else if (drag == DR_TEXT && clicks == 1) {
         LONG y = my;
         if (y < vtop) { view_scroll_by(y - vtop); y = vtop; }
@@ -365,8 +371,11 @@ static int app_main(int argc, char **argv)
                     mx = m.MouseX;
                     my = m.MouseY;
                     mouse_down(&m);
-                } else if (m.Code == SELECTUP)
+                } else if (m.Code == SELECTUP) {
+                    if (drag == DR_RULER)
+                        ui_ruler_up();
                     drag = DR_NONE;
+                }
                 break;
             case IDCMP_MOUSEMOVE:
                 mx = m.MouseX;

@@ -128,7 +128,14 @@ static void add_btn(LONG x, LONG y, LONG w, LONG h, const char *cmd)
 }
 
 /* Zustand, der im Ribbon angezeigt wird */
-typedef struct State { UWORD attr; UBYTE style, align, list, size; ULONG color; } State;
+typedef struct State {
+    UWORD attr; UBYTE style, align, list, size; ULONG color;
+    WORD lind, rind, sb, sa; UBYTE lsp, pagenum;     /* Layout-/Einfuegen-Reiter */
+} State;
+enum { TAB_FILE, TAB_HOME, TAB_INSERT, TAB_DRAW, TAB_DESIGN, TAB_LAYOUT, TAB_REFS,
+       TAB_MAIL, TAB_REVIEW, TAB_VIEW, TAB_HELP };
+static LONG cur_tab = TAB_HOME;
+BOOL ui_show_ruler = TRUE;
 static State shown;
 static ULONG last_color = 0x01C00000;   /* Schriftfarbe-Knopf: zuletzt gewaehlt (Rot wie Word) */
 
@@ -148,6 +155,12 @@ static void cur_state(State *s)
     s->style = p->style;
     s->align = p->align;
     s->list = p->list;
+    s->lind = p->lind;
+    s->rind = p->rind;
+    s->sb = p->sb >= 0 ? p->sb : doc_style_sb(p->style);
+    s->sa = p->sa >= 0 ? p->sa : doc_style_sa(p->style);
+    s->lsp = p->lsp;
+    s->pagenum = D->pagenum;
     if (!doc_has_sel(D)) {
         UWORD at = doc_attr_at_caret(D);
         s->attr = fmt_get(at)->flags & all;
@@ -268,6 +281,118 @@ void ui_title(void)
 }
 
 static LONG size_x, size_y, color_x, color_y;     /* Klapplisten-Anker */
+static LONG margins_x, linesp_x, linesp_y;
+
+/* ---------- Reiter Einfuegen, Layout, Ansicht ---------- */
+static LONG grp_x, grp_rl;
+
+static void grp_end(LONG *x, const char *name)
+{
+    const char *gn = T(name);
+    LONG lw = font_textw(fui, gn), gapx = gfx_mode == GFX_ECS ? 6 : 10;
+    if (*x - grp_x < lw)
+        *x = grp_x + lw;
+    font_text(fui, grp_x + (*x - grp_x - lw) / 2, grp_rl, gn, C_UIDIM, -1);
+    *x += gapx;
+    gfx_fill(*x, y_rib + 4, 1, y_rib1 - y_rib - 8, C_SEP);
+    *x += gapx;
+    grp_x = *x;
+}
+
+/* Laenge in Twips als cm ("1,27 cm") bzw. Punkte ("6 pt") */
+static void fmt_len(char *b, LONG tw, BOOL pt)
+{
+    if (pt)
+        sprintf(b, lang_de ? "%ld Pt." : "%ld pt", (long)(tw / 20));
+    else {
+        LONG h = (tw * 100 + (tw < 0 ? -283 : 283)) / 567;
+        sprintf(b, "%s%ld%s%02ld cm", h < 0 ? "-" : "", (long)(h < 0 ? -h : h) / 100,
+                lang_de ? "," : ".", (long)(h < 0 ? -h : h) % 100);
+    }
+}
+
+/* Knopf mit gezeichnetem Plus/Minus (Schrift-"+" ist auf ECS zu duenn) */
+static LONG pm_btn(LONG x, LONG y, const char *pre, BOOL plus, const char *cmd)
+{
+    LONG u = fui->lineh, w = (pre ? font_textw(fui, pre) + 2 : 0) + 7 + 8, cy = y + u / 2;
+    if (pre)
+        rtext(fui, x + 4, y + 1, pre, C_UITEXT, C_CHROME);
+    x += w - 11;
+    rfill(x, cy, 8, 2, C_UITEXT);         /* 8x8, Mitte bei (x+4, cy+1) */
+    if (plus)
+        rfill(x + 3, cy - 3, 2, 8, C_UITEXT);
+    radd(x - (w - 11), y, w, u + 2, cmd);
+    return x + 11;
+}
+
+/* Beschriftung, Wertfeld, Knoepfe - und + */
+static LONG spin(LONG x, LONG y, LONG lw, const char *label, const char *val, const char *dec, const char *inc)
+{
+    LONG u = fui->lineh, fw = gfx_mode == GFX_ECS ? 54 : 70;
+    font_text(fui, x, y + 1, label, C_UITEXT, C_CHROME);
+    x += lw;
+    gfx_fill(x, y, fw, u + 2, C_FIELD);
+    font_text(fui, x + 4, y + 1, val, C_UITEXT, C_CHROME);
+    x += fw + 2;
+    x = pm_btn(x, y, NULL, FALSE, dec);
+    return pm_btn(x, y, NULL, TRUE, inc);
+}
+
+static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
+{
+    LONG i, w, gw, lw;
+    char nb[24];
+    grp_x = x;
+    grp_rl = rl;
+    rd = TRUE;
+    switch (cur_tab) {
+    case TAB_INSERT:
+        w = text_btn(fui, x, r1, T("Blank Page"), "insert.blankPage", FALSE, FALSE);
+        i = text_btn(fui, x, r2, T("Page Break"), "insert.pageBreak", FALSE, FALSE);
+        x = w > i ? w : i;
+        grp_end(&x, N_("Pages"));
+        x = text_btn(fui, x, r1, T("Page Number"), "insert.pageNumber", st->pagenum, FALSE);
+        grp_end(&x, N_("Header & Footer"));
+        x = text_btn(fui, x, r1, T("Date & Time"), "insert.dateTime", FALSE, FALSE);
+        grp_end(&x, N_("Text"));
+        break;
+    case TAB_LAYOUT:
+        w = text_btn(fui, x, r1, T("Margins"), "layout.margins", FALSE, FALSE);
+        gw = text_btn(fui, x, r2, T("Orientation"), "layout.orientation", FALSE, FALSE);
+        w = w > gw ? w : gw;
+        x = text_btn(fui, w + 4, r1, T("Size"), "layout.size", FALSE, FALSE);
+        margins_x = grp_x;
+        grp_end(&x, N_("Page Setup"));
+        lw = font_textw(fui, T("Right:"));
+        if (font_textw(fui, T("Left:")) > lw) lw = font_textw(fui, T("Left:"));
+        lw += 6;
+        fmt_len(nb, st->lind, FALSE);
+        w = spin(x, r1, lw, T("Left:"), nb, "para.indents?l-", "para.indents?l+");
+        fmt_len(nb, st->rind, FALSE);
+        spin(x, r2, lw, T("Right:"), nb, "para.indents?r-", "para.indents?r+");
+        x = w + 12;
+        lw = font_textw(fui, T("Before:"));
+        if (font_textw(fui, T("After:")) > lw) lw = font_textw(fui, T("After:"));
+        lw += 6;
+        fmt_len(nb, st->sb, TRUE);
+        w = spin(x, r1, lw, T("Before:"), nb, "para.spacing?b-", "para.spacing?b+");
+        fmt_len(nb, st->sa, TRUE);
+        spin(x, r2, lw, T("After:"), nb, "para.spacing?a-", "para.spacing?a+");
+        x = w;
+        grp_end(&x, N_("Paragraph"));
+        break;
+    case TAB_VIEW:
+        x = text_btn(fui, x, r1, T("Print Layout"), "view.printLayout", TRUE, FALSE);
+        grp_end(&x, N_("Views"));
+        w = text_btn(fui, x, r1, T("Ruler"), "view.ruler", ui_show_ruler, FALSE);
+        gw = text_btn(fui, x, r2, T("Navigation Pane"), "view.navigationPane", navw > 0, FALSE);
+        x = w > gw ? w : gw;
+        grp_end(&x, N_("Show"));
+        break;
+    default:
+        font_text(fui, x, r1 + 2, T("Not available in this version yet."), C_UIDIM, -1);
+    }
+}
 
 /* Gruppen: Bit 0 Zwischenablage, 1 Schriftart, 2 Absatz, 3 Formatvorlagen, 4 Bearbeitung */
 #define RB_ALL 0xFF
@@ -301,13 +426,17 @@ static void draw_ribbon(LONG mask)
         gfx_fill(0, y_tabs, SW, y_rib - y_tabs, C_CHROME);
     x = gapx;
     for (i = 0; i < 11 && rfull; i++) {
+        static const char *const tcmd[11] = { "file.backstage", "ui.tab?1", "ui.tab?2", "ui.tab?3", "ui.tab?4",
+            "ui.tab?5", "ui.tab?6", "ui.tab?7", "ui.tab?8", "ui.tab?9", "ui.tab?10" };
         const char *t = T(tabs[i]);
-        LONG tw = font_textw(i == 1 ? fuib : fui, t);
+        BOOL on = i == cur_tab;
+        LONG tw = font_textw(on ? fuib : fui, t);
         if (x + tw > SW - gapx)
             break;
-        font_text(i == 1 ? fuib : fui, x, y_tabs + 2, t, i == 1 ? C_ACCENT : C_UITEXT, -1);
-        if (i == 1)
+        font_text(on ? fuib : fui, x, y_tabs + 2, t, on ? C_ACCENT : C_UITEXT, -1);
+        if (on)
             gfx_fill(x, y_tabs + 3 + u, tw, ecs ? 2 : 3, C_ACCENT);
+        add_btn(x - 3, y_tabs, tw + 6, y_rib - y_tabs, tcmd[i]);
         x += tw + gapx * (ecs ? 1 : 2) + (ecs ? 2 : 0);
     }
 
@@ -331,6 +460,10 @@ static void draw_ribbon(LONG mask)
         x += gapx; if (rfull) vline(x, y_rib + 4, y_rib1 - y_rib - 8, C_SEP); \
         gx = x += gapx; gi++; gxs[gi] = x; } while (0)
 
+    if (cur_tab != TAB_HOME) {
+        draw_other_tab(&st, x, r1, r2, rl);
+        goto out;
+    }
     /* Zwischenablage */
     GROUP_BEGIN();
     w = text_btn(fui, x, r1 + u / 2, T("Paste"), "edit.paste", FALSE, FALSE);
@@ -351,8 +484,8 @@ static void draw_ribbon(LONG mask)
         nb[0] = 0;
     rtext(fui, x + w + 8, r1 + 1, nb, C_UITEXT, C_CHROME);
     radd(x + w + 4, r1, 26, u + 2, "format.size");
-    i = text_btn(fui, x + w + 32, r1 - 1, "A+", "format.growFont", FALSE, FALSE);
-    i = text_btn(fui, i, r1 - 1, "A-", "format.shrinkFont", FALSE, FALSE);
+    i = pm_btn(x + w + 32, r1, "A", TRUE, "format.growFont");
+    i = pm_btn(i, r1, "A", FALSE, "format.shrinkFont");
     size_x = x + w + 4;
     size_y = r1 + u + 2;
     i = text_btn(fuib, x, r2, "B", "format.bold", (st.attr & A_BOLD) != 0, FALSE);
@@ -397,7 +530,19 @@ static void draw_ribbon(LONG mask)
         align_icon(bx, r2 + 2, i);
         radd(bx - 3, r2 - 1, 20, u + 2, acmd[i]);
     }
-    x += 4 * 22 - 6;
+    /* Zeilenabstand: Symbol mit Doppelpfeil */
+    {
+        LONG bx = x + 4 * 22, by = r2 + 1, k;
+        for (k = 0; k < 4; k++)
+            rfill(bx + 6, by + 1 + k * 4, 9, 2, C_UITEXT);
+        rfill(bx + 1, by, 1, u - 2, C_ACCENT);
+        rfill(bx, by + 1, 3, 1, C_ACCENT);
+        rfill(bx, by + u - 4, 3, 1, C_ACCENT);
+        radd(bx - 3, r2 - 1, 22, u + 2, "para.lineSpacing");
+        linesp_x = bx - 3;
+        linesp_y = r2 + u + 2;
+    }
+    x += 5 * 22 - 6;
     GROUP_END(N_("Paragraph"));
 
     /* Formatvorlagen */
@@ -439,6 +584,7 @@ static void draw_ribbon(LONG mask)
         x = gw > i ? gw : i;
         GROUP_END(N_("Editing"));
     }
+out:
 #undef GROUP_END
 #undef GROUP_BEGIN
     if (rfull)
@@ -446,24 +592,115 @@ static void draw_ribbon(LONG mask)
     rd = TRUE;
 }
 
+/* ---------- Lineal ----------
+ * Wie Word: Raender grau, Textbereich weiss, Zaehlung in cm ab dem linken Rand.
+ * Marken: Erstzeile (Dreieck oben), haengend (Dreieck unten), Kasten (beides),
+ * rechter Einzug (Dreieck unten rechts). */
+static LONG rul_l, rul_f, rul_r;        /* angezeigte Einzuege in Twips */
+static LONG rul_drag;                   /* 0 keine, 1 Erstzeile, 2 haengend, 3 Kasten, 4 rechts */
+
+static void eff_indents(LONG *l, LONG *f, LONG *r)
+{
+    Para *p = D->p[D->caret.p];
+    *l = p->lind + (p->list ? 720 * p->level + 360 : 0);
+    *f = p->list ? -360 : p->find;
+    *r = p->rind;
+}
+
+static void tri(LONG x, LONG y, BOOL down)
+{
+    LONG i;
+    for (i = 0; i < 4; i++)
+        gfx_fill(x - (down ? 4 - i : i), y + i, down ? 9 - 2 * i : 1 + 2 * i, 1, C_UIDIM);
+}
+
 static void draw_ruler(void)
 {
-    LONG rh = fui->lineh, cm, m = textx - pagex;
+    LONG rh = fui->lineh, cm = view_tw(567), x0 = textx, i, y = y_ruler;
+    LONG xr = textx + textw - view_tw(rul_r), xl = textx + view_tw(rul_l), xf = textx + view_tw(rul_l + rul_f);
     gfx_noclip();
     gfx_fill(0, y_rib1, SW, vtop - y_rib1, C_CANVAS);
-    gfx_fill(pagex, y_ruler, pagew, rh, C_CHROME);
-    gfx_fill(textx, y_ruler, textw, rh, C_FIELD);
-    for (cm = 1; cm * pagew / 21 < pagew; cm++) {
-        LONG tx = pagex + cm * pagew / 21, hx = tx - pagew / 42;
-        char nb[12];
-        vline(hx, y_ruler + rh / 2 - 1, 3, C_UIDIM);
-        if (tx - pagex > m && tx < textx + textw) {
-            sprintf(nb, "%ld", (long)(cm - (m * 21 + pagew / 2) / pagew));
-            if (nb[0] != '0' && nb[0] != '-')
-                font_text(fui, tx - font_textw(fui, nb) / 2, y_ruler, nb, C_UIDIM, C_CHROME);
-        } else
-            vline(tx, y_ruler + rh / 2 - 2, 5, C_UIDIM);
+    gfx_fill(pagex, y, pagew, rh, C_CHROME);
+    gfx_fill(textx, y, textw, rh, C_FIELD);
+    gfx_clip(pagex, y, pagex + pagew, y + rh);
+    for (i = -(textx - pagex) * 4 / cm; x0 + i * cm / 4 < pagex + pagew; i++) {
+        LONG tx = x0 + i * cm / 4;
+        if (i == 0)
+            continue;
+        if (i % 4 == 0) {
+            char nb[12];
+            sprintf(nb, "%ld", (long)(i < 0 ? -i / 4 : i / 4));
+            font_text(fui, tx - font_textw(fui, nb) / 2, y, nb, C_UIDIM, tx >= textx && tx < textx + textw ? C_CHROME : -1);
+        } else if (i % 2 == 0)
+            gfx_fill(tx, y + rh / 2 - 2, 1, 5, C_UIDIM);
+        else
+            gfx_fill(tx, y + rh / 2, 1, 1, C_UIDIM);
     }
+    /* Einzugsmarken */
+    tri(xf, y, TRUE);
+    tri(xl, y + rh - 8, FALSE);
+    gfx_fill(xl - 4, y + rh - 4, 9, 3, C_UIDIM);
+    tri(xr, y + rh - 8, FALSE);
+    gfx_noclip();
+}
+
+static void ruler_update(BOOL force)
+{
+    LONG l, f, r;
+    eff_indents(&l, &f, &r);
+    if (!force && l == rul_l && f == rul_f && r == rul_r)
+        return;
+    rul_l = l; rul_f = f; rul_r = r;
+    draw_ruler();
+    gfx_flush(0, y_ruler, SW, fui->lineh);
+}
+
+/* Lineal-Ziehen: TRUE, wenn eine Marke getroffen wurde */
+BOOL ui_ruler_down(LONG x, LONG y)
+{
+    LONG rh = fui->lineh, xl = textx + view_tw(rul_l), xf = textx + view_tw(rul_l + rul_f);
+    LONG xr = textx + textw - view_tw(rul_r);
+    if (y < y_ruler || y >= y_ruler + rh || D->p[D->caret.p]->list)
+        return FALSE;
+    rul_drag = 0;
+    if (x >= xf - 5 && x <= xf + 5 && y < y_ruler + rh / 2)
+        rul_drag = 1;
+    else if (x >= xl - 5 && x <= xl + 5)
+        rul_drag = y >= y_ruler + rh - 4 ? 3 : 2;
+    else if (x >= xr - 5 && x <= xr + 5)
+        rul_drag = 4;
+    return rul_drag != 0;
+}
+
+void ui_ruler_drag(LONG x)
+{
+    LONG tw = view_px2tw(x - textx), full = D->pg_w - D->m_l - D->m_r, ol = rul_l;
+    tw = (tw + (tw < 0 ? -71 : 71)) / 142 * 142;          /* auf 0,25 cm rasten */
+    switch (rul_drag) {
+    case 1: rul_f = tw - rul_l; break;
+    case 2: rul_l = tw; rul_f = ol + rul_f - tw; break;
+    case 3: rul_l = tw; break;
+    case 4: rul_r = full - tw; break;
+    default: return;
+    }
+    if (rul_l < 0) { rul_f += rul_l; rul_l = 0; }
+    if (rul_l + rul_f < 0) rul_f = -rul_l;
+    if (rul_r < 0) rul_r = 0;
+    if (rul_l + 1440 > full - rul_r) rul_l = full - rul_r - 1440;
+    draw_ruler();
+    gfx_flush(0, y_ruler, SW, fui->lineh);
+}
+
+static void after_edit(Pos oc, Pos oa, BOOL ok);
+void ui_ruler_up(void)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    Para *p = D->p[D->caret.p];
+    if (!rul_drag)
+        return;
+    rul_drag = 0;
+    if (rul_l != p->lind || rul_f != p->find || rul_r != p->rind)
+        after_edit(oc, oa, doc_set_indents(D, rul_l, rul_f, rul_r));
 }
 
 void ui_status(void)
@@ -494,10 +731,12 @@ void ui_status(void)
 
 void ui_draw_all(void)
 {
+    view_geom();
     gfx_noclip();
     gfx_fill(0, 0, SW, SH, C_CANVAS);
     draw_title();
     draw_ribbon(RB_ALL);
+    eff_indents(&rul_l, &rul_f, &rul_r);
     draw_ruler();
     gfx_flush(0, 0, SW, vtop);
     view_draw_all();
@@ -515,11 +754,23 @@ void ui_update(void)
     BOOL sel = doc_has_sel(D);
     LONG mask = 0;
     cur_state(&st);
+    if (cur_tab != TAB_HOME) {
+        if (memcmp(&st, &shown, sizeof(st))) {
+            draw_ribbon(RB_ALL);
+            gfx_flush(0, y_rib, SW, y_rib1 - y_rib);
+        }
+        last_sel = sel;
+        if (!rul_drag)
+            ruler_update(FALSE);
+        return;
+    }
     if (sel != last_sel) mask |= 1 | 2;     /* Ausschneiden/Kopieren, Schriftknoepfe */
     if (st.attr != shown.attr || st.size != shown.size || st.color != shown.color) mask |= 2;
     if (st.style != shown.style) mask |= 2 | 8;
     if (st.align != shown.align || st.list != shown.list) mask |= 4;
     last_sel = sel;
+    if (!rul_drag)
+        ruler_update(FALSE);
     if (mask) {
         draw_ribbon(mask);
         if (rx1 > rx0)
@@ -855,6 +1106,201 @@ static void cmd_colorpick(void)
     gfx_flush(rx0, y_rib, rx1 - rx0, y_rib1 - y_rib);
 }
 
+/* ---------- Reiter-Befehle ---------- */
+static const char *ui_arg = "";
+
+static void ribbon_redraw(void)
+{
+    draw_ribbon(RB_ALL);
+    gfx_noclip();
+    gfx_flush(0, y_tabs, SW, y_rib1 - y_tabs);
+}
+
+static void cmd_tab(void)
+{
+    cur_tab = atol(ui_arg);
+    ribbon_redraw();
+}
+
+static int pbreak(Doc *d) { return doc_page_break(d); }
+static void cmd_pagebreak(void) { edit(pbreak); }
+
+static int blankpage(Doc *d)
+{
+    if (!doc_page_break(d))
+        return 0;
+    doc_break_undo(d);
+    return doc_page_break(d);
+}
+static void cmd_blankpage(void)
+{
+    if (!blankpage(D))
+        return;
+    view_draw_all();                    /* zwei Schritte: komplett neu setzen */
+    view_ensure_caret();
+    view_flush();
+    ui_update();
+    ui_title();
+}
+
+static void cmd_datetime(void)
+{
+    struct DateStamp ds;
+    struct DateTime dt;
+    char day[16], date[24], *s;
+    DateStamp(&ds);
+    memset(&dt, 0, sizeof(dt));
+    dt.dat_Stamp = ds;
+    dt.dat_Format = lang_de ? FORMAT_CDN : FORMAT_USA;     /* TT-MM-JJ bzw. MM-TT-JJ */
+    dt.dat_StrDate = (STRPTR)date;
+    dt.dat_StrDay = (STRPTR)day;
+    if (!DateToStr(&dt) || strlen(date) < 8)
+        return;
+    /* "TT-MM-JJ" / "MM-TT-JJ" -> "TT.MM.JJJJ" bzw. "M/T/JJJJ" wie Word */
+    {
+        char out[40];
+        LONG a = atol(date), b = atol(date + 3), y = atol(date + 6);
+        y += y < 78 ? 2000 : 1900;
+        if (lang_de)
+            sprintf(out, "%02ld.%02ld.%ld", (long)a, (long)b, (long)y);
+        else
+            sprintf(out, "%ld/%ld/%ld", (long)a, (long)b, (long)y);
+        for (s = out; *s; s++)
+            ui_type((UBYTE)*s);
+    }
+}
+
+/* einfache Textliste als Klappliste */
+static const char *ptxt[12];
+static void text_item(LONG i, LONG x, LONG y, LONG w, LONG h, BOOL hot)
+{
+    font_text(fui, x + 6, y + 2, ptxt[i], hot ? C_SELTEXT : C_UITEXT, hot ? -1 : C_CHROME);
+    (void)w; (void)h;
+}
+static LONG popup_text(LONG x, LONG y, LONG n, LONG cur)
+{
+    LONG i, w = 40;
+    for (i = 0; i < n; i++)
+        if (font_textw(fui, ptxt[i]) + 20 > w)
+            w = font_textw(fui, ptxt[i]) + 20;
+    return popup(x, y, w, n, cur, text_item);
+}
+
+static void page_changed(void)
+{
+    D->modified = 1;
+    ui_title();
+    ui_draw_all();
+}
+
+static void cmd_margins(void)
+{
+    static const WORD m[5][4] = {           /* oben, unten, links, rechts (Twips) */
+        { 1440, 1440, 1440, 1440 }, { 720, 720, 720, 720 }, { 1440, 1440, 1080, 1080 },
+        { 1440, 1440, 2880, 2880 }, { 1440, 1440, 1800, 1800 } };
+    static char b0[40], b1[40];
+    char len[16];
+    LONG i, cur = -1, r;
+    BOOL land = D->pg_w > D->pg_h;
+    fmt_len(len, 1440, FALSE);
+    sprintf(b0, "%s  %s", T("Normal"), len);
+    fmt_len(len, 720, FALSE);
+    sprintf(b1, "%s  %s", T("Narrow"), len);
+    ptxt[0] = b0; ptxt[1] = b1; ptxt[2] = T("Moderate"); ptxt[3] = T("Wide"); ptxt[4] = T("Office 2003 Default");
+    for (i = 0; i < 5; i++)
+        if (m[i][0] == (land ? D->m_l : D->m_t) && m[i][2] == (land ? D->m_t : D->m_l))
+            cur = i;
+    r = popup_text(margins_x, y_rib1 - 4, 5, cur);
+    if (r < 0)
+        return;
+    D->m_t = m[r][land ? 2 : 0]; D->m_b = m[r][land ? 3 : 1];
+    D->m_l = m[r][land ? 0 : 2]; D->m_r = m[r][land ? 1 : 3];
+    page_changed();
+}
+
+static void cmd_orientation(void)
+{
+    LONG r, t;
+    BOOL land = D->pg_w > D->pg_h;
+    ptxt[0] = T("Portrait");
+    ptxt[1] = T("Landscape");
+    r = popup_text(margins_x, y_rib1 - 4, 2, land);
+    if (r < 0 || r == land)
+        return;
+    t = D->pg_w; D->pg_w = D->pg_h; D->pg_h = t;        /* Raender mitdrehen */
+    t = D->m_t; D->m_t = D->m_l; D->m_l = D->m_b; D->m_b = D->m_r; D->m_r = t;
+    page_changed();
+}
+
+static void cmd_pagesize(void)
+{
+    static const LONG sz[4][2] = { { 11906, 16838 }, { 12240, 15840 }, { 8391, 11906 }, { 12240, 20160 } };
+    LONG i, r, cur = -1;
+    BOOL land = D->pg_w > D->pg_h;
+    ptxt[0] = "A4  21 x 29,7 cm"; ptxt[1] = "Letter  21,59 x 27,94 cm";
+    ptxt[2] = "A5  14,8 x 21 cm"; ptxt[3] = "Legal  21,59 x 35,56 cm";
+    for (i = 0; i < 4; i++)
+        if (sz[i][0] == (land ? D->pg_h : D->pg_w) && sz[i][1] == (land ? D->pg_w : D->pg_h))
+            cur = i;
+    r = popup_text(margins_x, y_rib1 - 4, 4, cur);
+    if (r < 0)
+        return;
+    D->pg_w = sz[r][land]; D->pg_h = sz[r][!land];
+    page_changed();
+}
+
+/* para.indents?l+ / l- / r+ / r-, para.spacing?b+ / b- / a+ / a- */
+static void cmd_indents(void)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    Para *p = D->p[D->caret.p];
+    LONG v = ui_arg[0] == 'r' ? p->rind : p->lind;
+    v += ui_arg[1] == '+' ? 142 : -142;
+    if (v < 0) v = 0;
+    after_edit(oc, oa, doc_set_pf(D, ui_arg[0] == 'r' ? PF_RIND : PF_LIND, v));
+}
+
+static void cmd_spacing(void)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    Para *p = D->p[D->caret.p];
+    BOOL b = ui_arg[0] == 'b';
+    LONG v = b ? (p->sb >= 0 ? p->sb : doc_style_sb(p->style)) : (p->sa >= 0 ? p->sa : doc_style_sa(p->style));
+    v = (v + (ui_arg[1] == '+' ? 120 : -1)) / 120 * 120;    /* 6-pt-Schritte wie Word */
+    if (ui_arg[1] == '-' && v > 0 && v % 120 == 0 && v == (b ? p->sb : p->sa)) v -= 120;
+    if (v < 0) v = 0;
+    after_edit(oc, oa, doc_set_pf(D, b ? PF_SB : PF_SA, v));
+}
+
+static void cmd_linesp(void)
+{
+    static const UBYTE l[6] = { 100, 115, 150, 200, 250, 0 };
+    Pos oc = D->caret, oa = D->anchor;
+    LONG r, i, cur = 0;
+    ptxt[0] = "1,0"; ptxt[1] = "1,15"; ptxt[2] = "1,5"; ptxt[3] = "2,0"; ptxt[4] = "2,5";
+    if (!lang_de) { ptxt[0] = "1.0"; ptxt[1] = "1.15"; ptxt[2] = "1.5"; ptxt[3] = "2.0"; ptxt[4] = "2.5"; }
+    for (i = 0; i < 5; i++)
+        if (l[i] == (D->p[D->caret.p]->lsp ? D->p[D->caret.p]->lsp : 100))
+            cur = i;
+    r = popup_text(linesp_x, linesp_y, 5, cur);
+    if (r >= 0)
+        after_edit(oc, oa, doc_set_pf(D, PF_LSP, l[r] == 100 ? 0 : l[r]));
+}
+
+static void ui_layout(void)
+{
+    view_area(ui_show_ruler ? y_ruler + fui->lineh + 2 : y_rib1 + 2, y_stat);
+}
+
+static void cmd_ruler(void)
+{
+    ui_show_ruler = !ui_show_ruler;
+    ui_layout();
+    ui_draw_all();
+}
+
+static void cmd_nothing(void) { }
+
 /* ---------- Dateien ---------- */
 BOOL ui_quit_req;
 
@@ -981,13 +1427,22 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "para.bullets", cmd_bullets }, { "para.numbering", cmd_numbering },
     { "para.indent", cmd_indent }, { "para.outdent", cmd_outdent },
     { "insert.pageNumber", cmd_pagenum },
+    { "ui.tab", cmd_tab }, { "insert.pageBreak", cmd_pagebreak }, { "insert.blankPage", cmd_blankpage },
+    { "insert.dateTime", cmd_datetime }, { "layout.margins", cmd_margins },
+    { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
+    { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
+    { "view.ruler", cmd_ruler }, { "view.printLayout", cmd_nothing },
 };
 
+/* "id?arg": Parameter landet in ui_arg (wie die JSON-Parameter upstream) */
 BOOL ui_run(const char *id)
 {
-    LONG i;
+    LONG i, n;
+    const char *q = strchr(id, '?');
+    n = q ? q - id : (LONG)strlen(id);
+    ui_arg = q ? q + 1 : "";
     for (i = 0; i < (LONG)(sizeof(cmds) / sizeof(cmds[0])); i++)
-        if (!strcmp(cmds[i].id, id)) {
+        if (!strncmp(cmds[i].id, id, n) && !cmds[i].id[n]) {
             cmds[i].fn();
             return TRUE;
         }

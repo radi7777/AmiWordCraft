@@ -20,7 +20,16 @@ Doc *D;
 LONG pagex, pagew, textx, textw, vtop, vbot, sbx, sbw, caretw, hl;
 LONG scrolly;
 static LONG gap, tmargin, bmargin, doc_h;
+static void geom(void);
+LONG navw;                           /* Breite des Navigationsbereichs links (0 = aus) */
 static LONG pageh, pstride;         /* Seitenhoehe, Seitenabstand (Seite + Luecke) */
+static LONG sc_num = 1, sc_den = 1;  /* Bildschirmpixel je Twip = sc_num / sc_den */
+static LONG basew;                   /* Seitenbreite in Pixeln fuer A4 hoch */
+
+/* Twips -> Pixel bzw. 1/64 Pixel (Seitenmasse: Raender, Einzuege, Tabs) */
+LONG view_tw(LONG t)   { return t * sc_num / sc_den; }
+static LONG tw64(LONG t) { return (t * sc_num << 6) / sc_den; }
+LONG view_px2tw(LONG px) { return px * sc_den / sc_num; }
 static LONG npages = 1, maxlh;
 static LONG goalx = -1;
 static BOOL keep_goal;
@@ -109,35 +118,41 @@ static LONG smid(LONG s, LONG a)
     return heading(s) || fmt_get(a)->color ? -1 : C_CHROME;
 }
 static LONG nlh(void) { return view_font(ST_NORMAL, 0)->lineh; }
+/* Abstaende in Twips wie Schriftgroessen skalieren (20 Twips = 1 pt) */
+static LONG sp_px(LONG t) { return (t * px11() + 110) / 220; }
+
 static LONG before(Para *p)
 {
-    LONG b = nlh();
-    return p->style == ST_HEAD1 ? b : p->style == ST_HEAD2 ? b / 2 : 0;
+    return sp_px(p->sb >= 0 ? p->sb : doc_style_sb(p->style));
 }
 static LONG after(Para *p)
 {
-    LONG b = nlh();
-    switch (p->style) {
-    case ST_NORMAL: return b / 2;
-    case ST_NOSPACING: return 0;
-    default: return b / 4;
-    }
+    return sp_px(p->sa >= 0 ? p->sa : doc_style_sa(p->style));
 }
 
 /* Leinwand-y: 0 = Oberkante der ersten Seite */
 static inline LONG sy(LONG cy) { return vtop + gap + cy - scrolly; }
 
 /* ---------- Umbruch ---------- */
-static LONG tabw64(void) { return (textw << 6) / 128 * 10; }    /* 1,25 cm von 16 cm */
+static LONG tabw64(void) { return tw64(709); }    /* 1,25 cm */
 
-/* Einzug links (1/64 px): Listen nach Ebene, wie Word 0,63 cm + 1,27 cm je Ebene */
-static LONG pind(Para *p)
+/* Einzug links fuer Zeile l (1/64 px relativ zu textx): Absatzeinzug,
+   Erstzeileneinzug, Listen wie Word (Zeichen bei 1,27 cm je Ebene, Text 0,63 cm weiter) */
+static LONG pind(Para *p, LONG l)
 {
-    return p->list ? ((textw << 6) / 3200) * (254 * p->level + 127) : 0;
+    LONG t = p->lind + (p->list ? 720 * p->level + 360 : l == 0 ? p->find : 0);
+    LONG x = tw64(t > 0 ? t : 0), max = (textw - 24) << 6;
+    return x < max ? x : max;
 }
 static LONG bullet_x(Para *p)
 {
-    return ((textw << 6) / 3200) * (254 * p->level);
+    return tw64(p->lind + 720 * p->level);
+}
+/* rechte Grenze der Zeilen (1/64 px relativ zu textx) */
+static LONG pright(Para *p)
+{
+    LONG r = (textw << 6) - tw64(p->rind > 0 ? p->rind : 0);
+    return r > (48 << 6) ? r : 48 << 6;
 }
 
 /* Vorschub von Zeichen i an x (1/64 px relativ zu textx) */
@@ -189,16 +204,19 @@ static void line_metrics(Para *p, LONG l)
         if (f->lineh - f->ascent > desc) desc = f->lineh - f->ascent;
     }
     p->la[l] = asc;
-    p->lh[l] = asc + desc;
-    if (asc + desc > maxlh)
-        maxlh = asc + desc;
+    desc += asc;
+    if (p->lsp > 100)
+        desc = desc * p->lsp / 100;
+    p->lh[l] = desc;
+    if (desc > maxlh)
+        maxlh = desc;
 }
 
 static void layout(Para *p)
 {
-    LONG w64 = textw << 6, ind = pind(p), start = 0, nl = 0;
+    LONG w64 = pright(p), start = 0, nl = 0;
     do {
-        LONG x = ind, j = start, brk = -1;
+        LONG x = pind(p, nl), j = start, brk = -1;
         while (j < p->len) {
             LONG a = adv(p, j, x);
             if (p->t[j] == ' ' || p->t[j] == '\t') {
@@ -278,7 +296,7 @@ static void tops(LONG from)
             if (y < ctop_of(pg))
                 y = ctop_of(pg);
             yy = l == 0 && y != ctop_of(pg) ? y + before(p) : y;
-            if (yy + h > cbot_of(pg) && yy > ctop_of(pg)) {
+            if ((yy + h > cbot_of(pg) || (l == 0 && p->pbb && i > 0)) && yy > ctop_of(pg)) {
                 pg++;
                 yy = ctop_of(pg);
             }
@@ -319,7 +337,7 @@ typedef struct LG { LONG x0, sh, extra, rem, end; } LG;
 
 static void line_geom(Para *p, LONG l, LG *g)
 {
-    LONG s = p->ls[l], e = p->ls[l + 1], i, ind = pind(p), x = ind, ns = 0, fr;
+    LONG s = p->ls[l], e = p->ls[l + 1], i, ind = pind(p, l), x = ind, ns = 0, fr;
     while (e > s && p->t[e - 1] == ' ')
         e--;
     for (i = s; i < e; i++) {
@@ -327,7 +345,7 @@ static void line_geom(Para *p, LONG l, LG *g)
         if (p->t[i] == ' ')
             ns++;
     }
-    fr = (textw << 6) - x;
+    fr = pright(p) - x;
     g->x0 = ind;
     g->sh = g->extra = g->rem = 0;
     g->end = e;
@@ -576,6 +594,7 @@ void view_draw_scrollbar(void)
 void view_draw_all(void)
 {
     LONG i;
+    view_geom();
     maxlh = 0;
     for (i = 0; i < D->n; i++)
         if (!D->p[i]->nl)
@@ -927,16 +946,44 @@ void view_setup(LONG top, LONG bot)
     sbx = SW - sbw;
     vtop = top;
     vbot = bot;
-    pagew = ecs ? SW - 80 : (SW - 80 < 816 ? SW - 80 : 816);
-    pagex = (SW - sbw - pagew) / 2;
-    textx = pagex + pagew * 25 / 210;
-    textw = pagew - 2 * (textx - pagex);
-    pageh = pagew * 297 / 210;
+    basew = ecs ? SW - 80 : (SW - 80 < 816 ? SW - 80 : 816);
     gap = ecs ? 6 : 14;
-    pstride = pageh + gap;
-    tmargin = pagew * 25 / 210;
-    bmargin = pagew * 25 / 210;
     scrolly = 0;
+}
+
+void view_area(LONG top, LONG bot)
+{
+    vtop = top;
+    vbot = bot;
+}
+
+/* Seitengeometrie aus der Seiteneinrichtung des Dokuments */
+static void geom(void)
+{
+    LONG room = SW - sbw - navw - 16;
+    sc_num = basew;
+    sc_den = 11906;
+    if (D->pg_w * sc_num / sc_den > room) {     /* Querformat auf kleinem Schirm: einpassen */
+        sc_num = room;
+        sc_den = D->pg_w;
+    }
+    pagew = view_tw(D->pg_w);
+    pageh = view_tw(D->pg_h);
+    pagex = navw + (SW - sbw - navw - pagew) / 2;
+    textx = pagex + view_tw(D->m_l);
+    textw = pagew - view_tw(D->m_l) - view_tw(D->m_r);
+    tmargin = view_tw(D->m_t);
+    bmargin = view_tw(D->m_b);
+    pstride = pageh + gap;
+}
+
+void view_geom(void)
+{
+    LONG i, ow = textw, on = sc_num, od = sc_den;
+    geom();
+    if (ow != textw || on != sc_num || od != sc_den)
+        for (i = 0; i < D->n; i++)
+            D->p[i]->nl = 0;
 }
 
 static void reset_fonts(void)

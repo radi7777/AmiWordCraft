@@ -4,12 +4,16 @@
 #include "doc.h"
 
 extern Doc *D;
-extern LONG pagex, pagew, textx, textw, vtop, vbot, sbx, sbw, caretw, hl, scrolly;
+extern LONG pagex, pagew, textx, textw, vtop, vbot, sbx, sbw, caretw, hl, scrolly, navw;
 
 enum { MV_LEFT, MV_RIGHT, MV_UP, MV_DOWN, MV_WORDLEFT, MV_WORDRIGHT, MV_HOME, MV_END,
        MV_TOP, MV_BOTTOM, MV_PGUP, MV_PGDN };
 
 void  view_setup(LONG top, LONG bot);          /* Geometrie nach Ribbon/Statusleiste */
+void  view_geom(void);
+void  view_area(LONG top, LONG bot);           /* Lineal ein/aus */                         /* Seiteneinrichtung/Navigation geaendert: neu setzen */
+LONG  view_tw(LONG twips);                     /* Twips -> Pixel */
+LONG  view_px2tw(LONG px);
 Font *view_font(LONG style, LONG attr);
 LONG  view_pt_px(LONG pt);
 void  view_page(LONG *cur, LONG *tot);         /* Seite der Schreibmarke, Seitenzahl */

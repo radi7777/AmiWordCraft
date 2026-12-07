@@ -159,6 +159,37 @@ int main(void)
     CHECK(d->p[1]->list == LI_BULLET);
     }
 
+    /* Absatzformat, Einzug, Seitenumbruch */
+    {
+        int32_t n0 = d->n;
+        doc_set_caret(d, P(0, 0), 0);
+        CHECK(d->p[0]->sb == -1 && d->p[0]->lind == 0);
+        doc_indent(d, 720);
+        doc_indent(d, 720);
+        CHECK(d->p[0]->lind == 1440);
+        doc_indent(d, -720);
+        CHECK(d->p[0]->lind == 720);
+        doc_set_pf(d, PF_FIND, -360);
+        doc_set_pf(d, PF_SA, 240);
+        CHECK(d->p[0]->find == -360 && d->p[0]->sa == 240);
+        doc_undo(d);
+        CHECK(d->p[0]->sa == -1 && d->p[0]->find == -360);
+        doc_set_caret(d, P(0, 2), 0);
+        doc_enter(d);
+        CHECK(d->p[1]->lind == 720 && d->p[1]->find == -360);   /* Einzug wandert mit */
+        doc_undo(d);
+        doc_set_caret(d, P(0, 2), 0);
+        CHECK(doc_page_break(d) && d->n == n0 + 1 && d->p[1]->pbb && !d->p[0]->pbb);
+        doc_enter(d);
+        CHECK(!d->p[2]->pbb && d->p[1]->pbb);
+        doc_undo(d);
+        doc_undo(d);
+        CHECK(d->n == n0 && !d->p[0]->pbb && !d->p[1]->pbb);
+        doc_set_caret(d, P(0, 0), 0);
+        doc_set_pf(d, PF_LIND, 0);
+        doc_set_pf(d, PF_FIND, 0);
+    }
+
     /* Autoformat */
     {
         int32_t n0 = d->n;

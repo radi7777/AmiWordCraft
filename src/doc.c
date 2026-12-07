@@ -29,6 +29,19 @@ uint16_t fmt_id(const Fmt *f)
 }
 
 /* ================= Absatz ================= */
+void para_copy_fmt(Para *dst, const Para *src)
+{
+    dst->align = src->align;
+    dst->list = src->list;
+    dst->level = src->level;
+    dst->lind = src->lind;
+    dst->rind = src->rind;
+    dst->find = src->find;
+    dst->sb = src->sb;
+    dst->sa = src->sa;
+    dst->lsp = src->lsp;
+}
+
 static int para_room(Para *p, int32_t need)
 {
     int32_t nc;
@@ -55,6 +68,7 @@ Para *para_new(const wch *t, const uint16_t *a, int32_t n, int style)
     if (!p)
         return NULL;
     p->style = style;
+    p->sb = p->sa = -1;
     if (!para_room(p, n > 0 ? n : 1)) {
         para_free(p);
         return NULL;
@@ -74,9 +88,8 @@ Para *para_dup(const Para *s)
 {
     Para *p = para_new(s->t, s->a, s->len, s->style);
     if (p) {
-        p->align = s->align;
-        p->list = s->list;
-        p->level = s->level;
+        para_copy_fmt(p, s);
+        p->pbb = s->pbb;
     }
     return p;
 }
@@ -148,6 +161,9 @@ Doc *doc_new(void)
     d->n = 1;
     d->undo_break = 1;
     d->pagenum = 1;
+    d->pg_w = 11906;
+    d->pg_h = 16838;
+    d->m_t = d->m_b = d->m_l = d->m_r = 1440;     /* "Normal" wie Upstream: 2,54 cm */
     return d;
 }
 
@@ -418,9 +434,7 @@ static int merge_next(Doc *d, int32_t p)
     }
     if (a->len == 0) {              /* leerer Absatz uebernimmt Format des naechsten */
         m->style = b->style;
-        m->align = b->align;
-        m->list = b->list;
-        m->level = b->level;
+        para_copy_fmt(m, b);
     }
     if (!undo_push(d, p, 2, K_EDIT)) {
         para_free(m);
@@ -500,9 +514,9 @@ int doc_enter(Doc *d)
         para_free(n[1]);
         return 0;
     }
-    n[0]->align = n[1]->align = p->align;
-    n[0]->list = n[1]->list = p->list;
-    n[0]->level = n[1]->level = p->level;
+    para_copy_fmt(n[0], p);
+    para_copy_fmt(n[1], p);
+    n[0]->pbb = p->pbb;
     /* nach Ueberschrift/Titel geht es mit Standard weiter (wie Word) */
     if (p->style != ST_NORMAL && p->style != ST_NOSPACING && c.o == p->len) {
         n[1]->style = ST_NORMAL;
@@ -529,9 +543,8 @@ int doc_delete_sel(Doc *d)
     doc_sel(d, &a, &b);
     if (!(m = para_new(d->p[a.p]->t, d->p[a.p]->a, a.o, d->p[a.p]->style)))
         return 0;
-    m->align = d->p[a.p]->align;
-    m->list = d->p[a.p]->list;
-    m->level = d->p[a.p]->level;
+    para_copy_fmt(m, d->p[a.p]);
+    m->pbb = d->p[a.p]->pbb;
     if (!para_ins(m, a.o, d->p[b.p]->t + b.o, d->p[b.p]->a + b.o, d->p[b.p]->len - b.o) ||
         !undo_push(d, a.p, b.p - a.p + 1, K_EDIT)) {
         para_free(m);
@@ -561,9 +574,8 @@ int doc_insert_frag(Doc *d, const Frag *f)
     /* erster: Kopf des aktuellen + erster Teil */
     neu[0] = para_new(cur->t, cur->a, c.o, cur->style);
     if (neu[0]) {
-        neu[0]->align = cur->align;
-        neu[0]->list = cur->list;
-        neu[0]->level = cur->level;
+        para_copy_fmt(neu[0], cur);
+        neu[0]->pbb = cur->pbb;
         para_ins(neu[0], c.o, f->p[0]->t, f->p[0]->a, f->p[0]->len);
     }
     for (i = 1; i < n; i++)
@@ -636,6 +648,19 @@ static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt)
         break;
     }
     return fmt_id(&f);
+}
+
+/* Abstand vor/nach der Vorlage in Twips (wie Word 2016: Standard 0/8 pt) */
+int doc_style_sb(int style)
+{
+    static const int16_t sb[ST_NUM] = { 0, 0, 0, 360, 160 };
+    return sb[style < ST_NUM ? style : 0];
+}
+
+int doc_style_sa(int style)
+{
+    static const int16_t sa[ST_NUM] = { 160, 0, 160, 80, 40 };
+    return sa[style < ST_NUM ? style : 0];
 }
 
 int doc_style_pt(int style)
@@ -780,6 +805,78 @@ int doc_set_align(Doc *d, int align)
     return 1;
 }
 
+int doc_set_pf(Doc *d, int field, int v)
+{
+    Pos a, b;
+    int32_t i;
+    if (!para_range_begin(d, &a, &b))
+        return 0;
+    for (i = a.p; i <= b.p; i++) {
+        Para *p = d->p[i];
+        switch (field) {
+        case PF_LIND: p->lind = v; break;
+        case PF_RIND: p->rind = v; break;
+        case PF_FIND: p->find = v; break;
+        case PF_SB:   p->sb = v; break;
+        case PF_SA:   p->sa = v; break;
+        case PF_LSP:  p->lsp = v; break;
+        case PF_PBB:  p->pbb = v; break;
+        }
+    }
+    para_range_end(d, a, b);
+    return 1;
+}
+
+int doc_set_indents(Doc *d, int l, int f, int r)
+{
+    Pos a, b;
+    int32_t i;
+    if (!para_range_begin(d, &a, &b))
+        return 0;
+    for (i = a.p; i <= b.p; i++) {
+        d->p[i]->lind = l;
+        d->p[i]->find = f;
+        d->p[i]->rind = r;
+    }
+    para_range_end(d, a, b);
+    return 1;
+}
+
+/* Einzug vergroessern/verkleinern wie Word: in Listen die Ebene,
+   sonst der linke Einzug in Schritten von 1,27 cm (720 Twips) */
+int doc_indent(Doc *d, int delta)
+{
+    Pos a, b;
+    int32_t i;
+    doc_sel(d, &a, &b);
+    if (d->p[a.p]->list)
+        return doc_list_level(d, delta > 0 ? 1 : -1);
+    if (!para_range_begin(d, &a, &b))
+        return 0;
+    for (i = a.p; i <= b.p; i++) {
+        Para *p = d->p[i];
+        int l = p->lind + delta;
+        l = delta > 0 ? (l / 720) * 720 : ((p->lind - 1) / 720) * 720;
+        if (l < 0) l = 0;
+        if (l > 14400) l = 14400;
+        p->lind = l;
+    }
+    para_range_end(d, a, b);
+    return 1;
+}
+
+int doc_page_break(Doc *d)
+{
+    Para *p;
+    if (!doc_enter(d))
+        return 0;
+    /* Enter und Umbruch sind ein Schritt: direkt im neuen Absatz setzen */
+    p = d->p[d->caret.p];
+    p->pbb = 1;
+    p->nl = 0;
+    return 1;
+}
+
 /* ================= Ausschnitte / Text ================= */
 void frag_free(Frag *f)
 {
@@ -815,7 +912,7 @@ Frag *frag_copy(Doc *d, Pos a, Pos b)
             frag_free(f);
             return NULL;
         }
-        f->p[i]->align = s->align;
+        para_copy_fmt(f->p[i], s);
     }
     return f;
 }
