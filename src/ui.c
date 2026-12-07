@@ -581,7 +581,7 @@ static void draw_ribbon(LONG mask)
     /* Bearbeitung */
     GROUP_BEGIN();
     if (x + 50 < SW) {
-        gw = text_btn(fui, x, r1, T("Find"), NULL, FALSE, TRUE);
+        gw = text_btn(fui, x, r1, T("Find"), "nav.find", FALSE, FALSE);
         i = text_btn(fui, x, r2, T("Select All"), "select.all", FALSE, FALSE);
         x = gw > i ? gw : i;
         GROUP_END(N_("Editing"));
@@ -746,6 +746,7 @@ void ui_draw_all(void)
     gfx_noclip();
     gfx_flush(0, vtop, pagex, vbot - vtop);                 /* Arbeitsflaeche neben der Seite */
     gfx_flush(pagex + pagew + 2, vtop, sbx - pagex - pagew - 2, vbot - vtop);
+    nav_draw();
 }
 
 /* Ribbon nur neu, wenn sich der angezeigte Zustand geaendert hat */
@@ -756,6 +757,7 @@ void ui_update(void)
     BOOL sel = doc_has_sel(D);
     LONG mask = 0;
     cur_state(&st);
+    nav_update();
     if (cur_tab != TAB_HOME) {
         if (memcmp(&st, &shown, sizeof(st))) {
             draw_ribbon(RB_ALL);
@@ -783,6 +785,8 @@ void ui_update(void)
 const char *ui_btn_at(LONG x, LONG y)
 {
     LONG i;
+    if (y < y_tabs && x >= SW - (gfx_mode == GFX_ECS ? 150 : 300) - gapx && x < SW - gapx)
+        return "nav.find";                      /* Suchfeld in der Titelleiste */
     for (i = 0; i < nbtn; i++)
         if (x >= btn[i].x && x < btn[i].x + btn[i].w && y >= btn[i].y && y < btn[i].y + btn[i].h)
             return btn[i].cmd;
@@ -1044,6 +1048,7 @@ static LONG popup(LONG x, LONG y, LONG w, LONG n, LONG cur, PopItem fn)
         gfx_fill(0, y0, SW, y1 - y0, C_CANVAS);
         view_redraw(y0, y1);
         view_draw_scrollbar();
+        nav_draw();
     }
     gfx_noclip();
     gfx_flush(0, y < vtop ? y_tabs : y, SW, h + (y < vtop ? y - y_tabs : 0));
@@ -1294,6 +1299,8 @@ static void ui_layout(void)
     view_area(ui_show_ruler ? y_ruler + fui->lineh + 2 : y_rib1 + 2, y_stat);
 }
 
+static void cmd_navpane(void) { nav_show(!navw); }
+
 static void cmd_ruler(void)
 {
     ui_show_ruler = !ui_show_ruler;
@@ -1455,6 +1462,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
     { "view.ruler", cmd_ruler }, { "view.printLayout", cmd_nothing },
+    { "view.navigationPane", cmd_navpane }, { "nav.find", nav_find },
 };
 
 /* "id?arg": Parameter landet in ui_arg (wie die JSON-Parameter upstream) */

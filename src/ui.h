@@ -39,6 +39,16 @@ void ui_new_from(LONG kind);    /* 0 leer, 1 Beispiel, 2 Brief (ohne Neuzeichnen
 void bs_run(void);
 void bs_recent_add(const char *path);
 void bs_free(void);
+
+/* nav.c - Navigationsbereich */
+void nav_draw(void);
+void nav_update(void);
+void nav_show(BOOL on);
+void nav_find(void);
+void nav_blur(void);
+BOOL nav_has_focus(void);
+BOOL nav_click(LONG x, LONG y);
+BOOL nav_key(UWORD c, BOOL shift);
 BOOL ui_menus(struct Screen *scr);
 void ui_menus_free(void);
 void ui_menupick(UWORD code);

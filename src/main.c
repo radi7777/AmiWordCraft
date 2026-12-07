@@ -35,6 +35,12 @@ static BOOL timed_key(struct IntuiMessage *m)
     BOOL ctrl = (q & IEQUALIFIER_CONTROL) != 0;
     BOOL alt = (q & (IEQUALIFIER_LALT | IEQUALIFIER_RALT)) != 0;
     if (m->Class == IDCMP_VANILLAKEY) {
+        if (!ctrl && nav_key(c, shift))
+            return FALSE;
+        if (ctrl && c == 6) {
+            ui_run("nav.find");
+            return FALSE;
+        }
         if (ctrl && c < 32) {
             static const char *const k[27] = { 0,
                 "select.all", "format.bold", "edit.copy", 0, "para.alignCenter", 0, 0, 0,
@@ -115,6 +121,9 @@ static void mouse_down(struct IntuiMessage *m)
         }
         return;
     }
+    if (nav_click(x, y))
+        return;
+    nav_blur();
     if (y >= vtop && y < vbot && x >= pagex && x < pagex + pagew) {
         Pos p = view_hit(x, y);
         if (DoubleClick(last_s, last_m, m->Seconds, m->Micros) && !shift)
