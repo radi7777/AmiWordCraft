@@ -105,14 +105,38 @@ UBYTE *sys_load(const char *path, LONG *len)
     return d;
 }
 
+/* Erst in eine Hilfsdatei schreiben, dann austauschen: ein Schreibfehler
+   (Platte voll, Diskette raus) laesst die alte Datei unversehrt */
 BOOL sys_save(const char *path, const UBYTE *s, LONG len)
 {
-    BPTR fh = Open((STRPTR)path, MODE_NEWFILE);
+    char tmp[300];
+    BPTR fh;
     BOOL ok;
-    if (!fh)
+    if (strlen(path) > sizeof(tmp) - 8)
         return FALSE;
+    strcpy(tmp, path);
+    strcat(tmp, ".awctmp");
+    if (!(fh = Open((STRPTR)tmp, MODE_NEWFILE))) {
+        /* z. B. Name zu lang fuer das Dateisystem: direkt schreiben */
+        if (!(fh = Open((STRPTR)path, MODE_NEWFILE)))
+            return FALSE;
+        ok = Write(fh, (APTR)s, len) == len;
+        return Close(fh) && ok;
+    }
     ok = Write(fh, (APTR)s, len) == len;
-    Close(fh);
+    ok = Close(fh) && ok;
+    if (ok) {
+        BPTR l = Lock((STRPTR)path, ACCESS_READ);
+        if (l) {
+            UnLock(l);
+            if (!DeleteFile((STRPTR)path))
+                ok = FALSE;
+        }
+    }
+    if (ok && !Rename((STRPTR)tmp, (STRPTR)path))
+        ok = FALSE;
+    if (!ok)
+        DeleteFile((STRPTR)tmp);
     return ok;
 }
 
@@ -202,7 +226,7 @@ UBYTE *clip_read(LONG *len)
         res = malloc(n + 1);
         for (i = 12; res && i + 8 <= n; ) {          /* alle CHRS-Bloecke sammeln */
             LONG cl = *(LONG *)(all + i + 4);
-            if (cl < 0 || i + 8 + cl > n)
+            if (cl < 0 || cl > n - i - 8)
                 break;
             if (!memcmp(all + i, "CHRS", 4)) {
                 memcpy(res + out, all + i + 8, cl);

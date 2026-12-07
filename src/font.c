@@ -111,14 +111,15 @@ static void cache_name(Font *f, char *buf)
         n = 90;
     memcpy(buf, src, n);
     sprintf(buf + n, "-%ld.%s", (long)f->px,
-            gfx_mode == GFX_RTG ? "rgb" : font_deflicker ? "ecs1" : "ecs0");
+            f->mode == GFX_RTG ? "rgb" : font_deflicker ? "ecs1" : "ecs0");
 }
 
-static LONG gdata(Glyph *g)
+/* Format folgt dem Modus beim Laden des Fonts (Druckfonts sind immer RTG) */
+static LONG gdata(Font *f, Glyph *g)
 {
     if (!g->w)
         return 0;
-    return gfx_mode == GFX_RTG ? g->w * g->h : 3 * (g->h + 1) * 4;
+    return f->mode == GFX_RTG ? g->w * g->h : 3 * (g->h + 1) * 4;
 }
 
 static void cache_load(Font *f)
@@ -158,7 +159,7 @@ static void cache_load(Font *f)
         p += 16;
         if (!has)
             g->w = g->h = 0;
-        sz = gdata(g);
+        sz = gdata(f, g);
         if (p + sz > e) {
             FreeVec(g);
             break;
@@ -170,7 +171,7 @@ static void cache_load(Font *f)
                 break;
             }
             memcpy(m, p, sz);
-            if (gfx_mode == GFX_RTG)
+            if (f->mode == GFX_RTG)
                 g->cov = m;
             else {
                 g->m_full = (ULONG *)m;
@@ -200,7 +201,7 @@ static void cache_save(Font *f)
     for (i = 0; i < 65536; i++)
         if (gget(f, i)) {
             n++;
-            len += 16 + gdata(gget(f, i));
+            len += 16 + gdata(f, gget(f, i));
         }
     if (!(d = AllocVec(len, MEMF_ANY)))
         return;
@@ -212,7 +213,7 @@ static void cache_save(Font *f)
         LONG sz;
         if (!g)
             continue;
-        sz = gdata(g);
+        sz = gdata(f, g);
         *(UWORD *)p = i;
         p[2] = g->w ? 1 : 0;
         p[3] = 0;
@@ -221,7 +222,7 @@ static void cache_save(Font *f)
         *(LONG *)(p + 12) = g->adv;
         p += 16;
         if (sz) {
-            memcpy(p, gfx_mode == GFX_RTG ? (void *)g->cov : (void *)g->m_full, sz);
+            memcpy(p, f->mode == GFX_RTG ? (void *)g->cov : (void *)g->m_full, sz);
             p += sz;
         }
     }
@@ -255,6 +256,7 @@ Font *font_load(const char *path, LONG px)
         return NULL;
     }
     f->px = px;
+    f->mode = gfx_mode;
     sc = stbtt_ScaleForMappingEmToPixels(fi, (float)px);
     f->scale16 = (LONG)(sc * 65536.0f);
     stbtt_GetFontVMetrics(fi, &asc, &desc, &gap);
@@ -367,7 +369,7 @@ Glyph *font_glyph(Font *f, UWORD c)
     bm = c > ' ' && c != 0xA0 ? stbtt_GetCodepointBitmap(fi, 0, sc, c, &w, &h, &xo, &yo) : NULL;
     if (bm && w > 0 && h > 0) {
         g->w = w; g->h = h; g->xoff = xo; g->yoff = yo;
-        if (gfx_mode == GFX_RTG) {
+        if (f->mode == GFX_RTG) {
             if ((g->cov = AllocVec(w * h, MEMF_ANY)))
                 memcpy(g->cov, bm, w * h);
         } else

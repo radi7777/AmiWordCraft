@@ -625,8 +625,11 @@ int doc_replace_matches(Doc *d, const Pos *m, int32_t n, int32_t qlen, const wch
     free(at);
     for (i = p0; i <= p1; i++)
         d->p[i]->nl = 0;
+    /* hinter die letzte Ersetzung; fruehere im selben Absatz verschieben sie */
+    for (k = n - 1, i = 0; k >= 0 && m[k].p == m[n - 1].p; k--)
+        i++;
     d->caret.p = d->anchor.p = m[n - 1].p;
-    d->caret.o = d->anchor.o = m[n - 1].o + rlen;
+    d->caret.o = d->anchor.o = m[n - 1].o + rlen + (i - 1) * (rlen - qlen);
     if (d->caret.o > d->p[d->caret.p]->len)
         d->caret.o = d->anchor.o = d->p[d->caret.p]->len;
     set_chg(d, p0, p1 - p0 + 1, p1 - p0 + 1);

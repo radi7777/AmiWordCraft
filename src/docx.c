@@ -178,7 +178,11 @@ static const char *wval(const XTok *t, const char *wp, const char *attr)
 static int ival(const XTok *t, const char *wp, const char *attr, int def)
 {
     const char *v = wval(t, wp, attr);
-    return v && *v ? atoi(v) : def;
+    long x;
+    if (!v || !*v)
+        return def;
+    x = strtol(v, NULL, 10);
+    return x > 1000000 ? 1000000 : x < -1000000 ? -1000000 : (int)x;
 }
 
 static int style_from_name(const char *nm)
@@ -584,7 +588,7 @@ static void read_body(R *r, char *s, int32_t len)
                 pp.has_ind = 1;
                 pp.lind = ival(&t, wp, "left", ival(&t, wp, "start", 0));
                 pp.rind = ival(&t, wp, "right", ival(&t, wp, "end", 0));
-                if ((v = wval(&t, wp, "hanging")) != NULL) pp.find = -atoi(v);
+                if ((v = wval(&t, wp, "hanging")) != NULL) pp.find = -ival(&t, wp, "hanging", 0);
                 else pp.find = ival(&t, wp, "firstLine", 0);
             } else if (in_ppr && xml_is(n, wp, "spacing")) {
                 const char *rule = wval(&t, wp, "lineRule");
@@ -660,7 +664,7 @@ static void read_body(R *r, char *s, int32_t len)
                     finish_para(r, &pp);
                 }
                 row_open = 0;
-            } else if (xml_is(n, wp, "tbl"))
+            } else if (xml_is(n, wp, "tbl") && tbl > 0)
                 tbl--;
         }
     }
@@ -707,6 +711,8 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
         char *sl = strrchr(main, '/');
         if (sl) {
             int l = sl - main + 1;
+            if (l >= (int)sizeof(r->dir))
+                goto out;
             memcpy(r->dir, main, l);
             r->dir[l] = 0;
             sprintf(path, "%s_rels/%s.rels", r->dir, sl + 1);

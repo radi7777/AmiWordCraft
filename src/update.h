@@ -10,5 +10,5 @@ void  upd_tick(void);               /* Ladefortschritt (IntuiTicks) */
 void  upd_shutdown(void);
 void  upd_relaunch(const char *args);
 BOOL  upd_verify(const UBYTE *data, LONG *len, char *err);
-void  upd_verify_file(const char *path);
+void  upd_verify_file(const char *path, BOOL install);
 #endif

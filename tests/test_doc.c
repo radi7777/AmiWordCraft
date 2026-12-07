@@ -262,6 +262,17 @@ int main(void)
         CHECK(!strcmp(str(e), "Katze und Katze|noch eine Katze"));
         doc_free(e);
     }
+    /* Cursor hinter der letzten Ersetzung, auch wenn davor im Absatz laenger ersetzt wurde */
+    {
+        Doc *e = doc_new();
+        Pos m[2];
+        static const wch rw[] = { 'x', 'x', 'x', 'x', 'x' };
+        type(e, "ab ab");
+        m[0] = P(0, 0); m[1] = P(0, 3);
+        CHECK(doc_replace_matches(e, m, 2, 2, rw, 5) == 2);
+        CHECK(!strcmp(str(e), "xxxxx xxxxx") && e->caret.o == 11);
+        doc_free(e);
+    }
     printf("doc: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

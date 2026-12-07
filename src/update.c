@@ -225,7 +225,9 @@ static BOOL get_line(const UBYTE **p, const UBYTE *end, char *dst, LONG max)
 
 static BOOL safe_name(const char *n)
 {
-    if (!n[0] || n[0] == '/' || strchr(n, ':') || strstr(n, "..") || strlen(n) > 100)
+    LONG l = strlen(n);
+    /* AmigaDOS: "//" und ein fuehrendes "/" fuehren ins Elternverzeichnis */
+    if (!n[0] || n[0] == '/' || n[l - 1] == '/' || strchr(n, ':') || strstr(n, "..") || strstr(n, "//") || l > 100)
         return FALSE;
     return TRUE;
 }
@@ -276,6 +278,14 @@ BOOL upd_verify(const UBYTE *data, LONG *len, char *err)
 static BOOL is_exe(const char *n)
 {
     return !strncmp(n, "AmiWordCraft", 12) && !strchr(n, '.');
+}
+
+/* dir/name + Endung */
+static void upd_path(char *out, const char *dir, const char *name, const char *ext)
+{
+    strcpy(out, dir);
+    AddPart((STRPTR)out, (STRPTR)name, 400 - 8);
+    strcat(out, ext);
 }
 
 /* Paket pruefen und einspielen; err bei FALSE */
@@ -361,25 +371,54 @@ static BOOL install(const UBYTE *data, LONG len, char *err, BOOL dry)
     }
     if (dry)
         return nf > 0;
-    /* 2. austauschen: alt -> .old, .new -> Name */
-    for (i = 0; i < nf; i++) {
-        strcpy(path, dir);
-        AddPart((STRPTR)path, (STRPTR)names[i], sizeof(path) - 8);
-        strcpy(path2, path);
-        strcat(path2, ".old");
-        DeleteFile((STRPTR)path2);
-        Rename((STRPTR)path, (STRPTR)path2);
-        strcpy(path2, path);
-        strcat(path2, ".new");
-        if (!Rename((STRPTR)path2, (STRPTR)path)) {
-            strcpy(err, T("Cannot replace the program files"));
-            return FALSE;
+    /* 2. austauschen, mit Rueckweg: erst alle alten zu .old, dann alle .new an ihren Platz */
+    {
+        static BOOL had[UPD_MAXF];
+        LONG k;
+        for (i = 0; i < nf; i++) {
+            BPTR l;
+            upd_path(path, dir, names[i], "");
+            upd_path(path2, dir, names[i], ".old");
+            had[i] = FALSE;
+            if ((l = Lock((STRPTR)path, ACCESS_READ))) {
+                UnLock(l);
+                DeleteFile((STRPTR)path2);
+                if (!Rename((STRPTR)path, (STRPTR)path2)) {
+                    for (k = 0; k < i; k++)
+                        if (had[k]) {
+                            upd_path(path, dir, names[k], "");
+                            upd_path(path2, dir, names[k], ".old");
+                            Rename((STRPTR)path2, (STRPTR)path);
+                        }
+                    strcpy(err, T("Cannot replace the program files"));
+                    goto fail;
+                }
+                had[i] = TRUE;
+            }
         }
-        SetProtection((STRPTR)path, 0);     /* rwed */
-        if (!is_exe(names[i])) {
-            strcat(path, ".old");
-            DeleteFile((STRPTR)path);
+        for (i = 0; i < nf; i++) {
+            upd_path(path, dir, names[i], "");
+            upd_path(path2, dir, names[i], ".new");
+            if (!Rename((STRPTR)path2, (STRPTR)path)) {
+                for (k = 0; k < nf; k++) {          /* alles zurueck */
+                    upd_path(path, dir, names[k], "");
+                    if (k < i)
+                        DeleteFile((STRPTR)path);
+                    if (had[k]) {
+                        upd_path(path2, dir, names[k], ".old");
+                        Rename((STRPTR)path2, (STRPTR)path);
+                    }
+                }
+                strcpy(err, T("Cannot replace the program files"));
+                goto fail;
+            }
+            SetProtection((STRPTR)path, 0);     /* rwed */
         }
+        for (i = 0; i < nf; i++)                /* Sicherung nur fuer die Programme */
+            if (!is_exe(names[i])) {
+                upd_path(path2, dir, names[i], ".old");
+                DeleteFile((STRPTR)path2);
+            }
     }
     return TRUE;
 
@@ -541,7 +580,7 @@ void upd_shutdown(void)
 /* nach dem Beenden: die neue Fassung desselben Programms starten */
 void upd_relaunch(const char *args)
 {
-    char cmd[400], prog[108];
+    char cmd[800], prog[108];
     BPTR in, out;
     if (!upd_restart || !GetProgramDir())
         return;
@@ -552,7 +591,7 @@ void upd_relaunch(const char *args)
         return;
     AddPart((STRPTR)cmd + 1, FilePart((STRPTR)prog), sizeof(cmd) - 30);
     strcat(cmd, "\"");
-    if (args && args[0]) {
+    if (args && args[0] && strlen(cmd) + strlen(args) + 2 < sizeof(cmd)) {
         strcat(cmd, " ");
         strcat(cmd, args);
     }
@@ -564,8 +603,9 @@ void upd_relaunch(const char *args)
     }
 }
 
-/* Kommandozeile: AmiWordCraft UPDVERIFY <datei> - Signatur pruefen, Dauer messen */
-void upd_verify_file(const char *path)
+/* Kommandozeile: AmiWordCraft UPDVERIFY <datei> - Signatur pruefen, Dauer messen;
+   UPDINSTALL <datei> spielt das Paket ins Programmverzeichnis ein (Test des Updaters) */
+void upd_verify_file(const char *path, BOOL doit)
 {
     BPTR fh = Open((STRPTR)path, MODE_OLDFILE);
     LONG len;
@@ -585,8 +625,8 @@ void upd_verify_file(const char *path)
     }
     Close(fh);
     t = tmr_us();
-    if (install(buf, len, err, TRUE))
-        printf("Signature and contents OK (%lu ms)\n", (unsigned long)((tmr_us() - t) / 1000));
+    if (install(buf, len, err, !doit))
+        printf(doit ? "Installed (%lu ms)\n" : "Signature and contents OK (%lu ms)\n", (unsigned long)((tmr_us() - t) / 1000));
     else
         printf("FAILED: %s (%lu ms)\n", err, (unsigned long)((tmr_us() - t) / 1000));
     free(buf);

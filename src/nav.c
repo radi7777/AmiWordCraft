@@ -6,6 +6,7 @@
 #include <exec/types.h>
 #include <intuition/intuition.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "awc.h"
 #include "doc.h"
@@ -79,16 +80,15 @@ static void fit(Font *f, char *s, LONG w)
     }
 }
 
-static void search(void)
+/* Treffer zaehlen; buf (falls gegeben) bekommt die ersten max */
+static LONG find_all(Pos *buf, LONG max)
 {
-    LONG i, j, k;
-    nres = 0;
-    cur = -1;
+    LONG i, j, k, n = 0;
     if (!qn)
-        return;
-    for (i = 0; i < D->n && nres < RMAX; i++) {
+        return 0;
+    for (i = 0; i < D->n && (!buf || n < max); i++) {
         Para *p = D->p[i];
-        for (j = 0; j + qn <= p->len && nres < RMAX; j++) {
+        for (j = 0; j + qn <= p->len && (!buf || n < max); j++) {
             if (mcase)
                 for (k = 0; k < qn && p->t[j + k] == q[k]; k++)
                     ;
@@ -98,12 +98,22 @@ static void search(void)
             if (k == qn && whole && ((j > 0 && isw(p->t[j - 1])) || (j + qn < p->len && isw(p->t[j + qn]))))
                 k = 0;
             if (k == qn) {
-                res[nres].p = i;
-                res[nres++].o = j;
+                if (buf) {
+                    buf[n].p = i;
+                    buf[n].o = j;
+                }
+                n++;
                 j += qn - 1;
             }
         }
     }
+    return n;
+}
+
+static void search(void)
+{
+    cur = -1;
+    nres = find_all(res, RMAX);
 }
 
 /* aktuelle Ueberschrift: letzte vor dem Cursor */
@@ -394,7 +404,14 @@ static void do_replace(BOOL all)
     search();
     nrep = -1;
     if (all) {
-        n = nres ? doc_replace_matches(D, res, nres, qn, rq, rqn) : 0;
+        /* alle Treffer, auch ueber RMAX hinaus, in einem Rueckgaengig-Schritt */
+        LONG tot = nres < RMAX ? nres : find_all(NULL, 0);
+        Pos *all_m = tot > RMAX ? malloc(tot * sizeof(Pos)) : NULL;
+        if (all_m)
+            find_all(all_m, tot);
+        n = !nres ? 0 : all_m ? doc_replace_matches(D, all_m, tot, qn, rq, rqn)
+                              : doc_replace_matches(D, res, nres, qn, rq, rqn);
+        free(all_m);
         if (n)
             ui_after_edit(oc, oa, TRUE);
         search();

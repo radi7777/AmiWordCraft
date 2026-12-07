@@ -268,9 +268,9 @@ static int app_main(int argc, char **argv)
         else if (!stricmp(argv[i], "BENCH")) bm = TRUE;
         else if (!stricmp(argv[i], "DE")) lang = 1;
         else if (!stricmp(argv[i], "EN")) lang = 0;
-        else if (!stricmp(argv[i], "UPDVERIFY") && i + 1 < argc) {
+        else if ((!stricmp(argv[i], "UPDVERIFY") || !stricmp(argv[i], "UPDINSTALL")) && i + 1 < argc) {
             tmr_open();
-            upd_verify_file(argv[i + 1]);
+            upd_verify_file(argv[i + 1], !stricmp(argv[i], "UPDINSTALL"));
             tmr_close();
             return RETURN_OK;
         } else file = argv[i];

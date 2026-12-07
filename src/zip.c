@@ -87,10 +87,11 @@ uint8_t *zip_get(Zip *z, const char *name, int32_t *len)
             e = &z->e[i];
             break;
         }
-    if (!e || e->off + 30 > (uint32_t)z->len || r32(z->d + e->off) != 0x04034b50)
+    /* ohne Addition pruefen: grosse Werte aus der Datei duerfen nicht ueberlaufen */
+    if (!e || z->len < 30 || e->off > (uint32_t)z->len - 30 || r32(z->d + e->off) != 0x04034b50)
         return NULL;
     data = e->off + 30 + r16(z->d + e->off + 26) + r16(z->d + e->off + 28);
-    if (data < 0 || (uint32_t)data + e->csize > (uint32_t)z->len || e->usize > 64u * 1024 * 1024)
+    if (data < 0 || data > z->len || e->csize > (uint32_t)(z->len - data) || e->usize > 64u * 1024 * 1024)
         return NULL;
     if (!(out = malloc(e->usize + 1)))
         return NULL;

@@ -88,6 +88,7 @@ typedef struct Font {
     BOOL  fakebold;         /* Fett nachbilden (doppelt zeichnen) */
     char  path[128];
     BOOL  dirty;            /* neue Glyphen, Cache-Datei schreiben */
+    LONG  mode;             /* GFX_RTG/GFX_ECS beim Laden (Format der Glyphen) */
 } Font;
 
 Font  *font_load(const char *path, LONG px);

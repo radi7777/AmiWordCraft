@@ -133,8 +133,8 @@ static LONG dechunk(UBYTE *b, LONG n)
 {
     LONG i = 0, o = 0;
     while (i < n) {
-        LONG sz = 0;
-        while (i < n) {
+        LONG sz = 0, digits = 0;
+        while (i < n && digits++ < 7) {
             UBYTE c = b[i];
             if (c >= '0' && c <= '9') sz = sz * 16 + c - '0';
             else if (c >= 'a' && c <= 'f') sz = sz * 16 + c - 'a' + 10;
@@ -145,7 +145,7 @@ static LONG dechunk(UBYTE *b, LONG n)
         while (i < n && b[i] != '\n')
             i++;
         i++;
-        if (sz == 0 || i + sz > n)
+        if (sz <= 0 || sz > n - i)
             break;
         memmove(b + o, b + i, sz);
         o += sz;
