@@ -49,7 +49,10 @@ extern LONG gfx_mode;       /* GFX_ECS / GFX_RTG */
 extern struct Window *win;
 
 /* gfx.c */
-BOOL gfx_open(LONG want);   /* want: -1 automatisch, sonst GFX_ECS/GFX_RTG */
+BOOL gfx_open(LONG want, ULONG modeid);  /* want: -1 automatisch, sonst GFX_ECS/GFX_RTG */
+extern ULONG gfx_modeid;    /* geoeffneter Bildschirmmodus */
+BOOL  gfx_mode_ok(ULONG id);
+ULONG gfx_choose_mode(ULONG initial, const char *title, const char *ok, const char *cancel);
 void gfx_close(void);
 void gfx_clip(LONG x0, LONG y0, LONG x1, LONG y1);
 void gfx_noclip(void);

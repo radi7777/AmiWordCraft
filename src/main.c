@@ -4,6 +4,7 @@
  *   AmiWordCraft [Datei] [ECS|RTG] [DE|EN] [BENCH]
  */
 #include <exec/types.h>
+#include <graphics/modeid.h>
 #include <exec/memory.h>
 #include <exec/tasks.h>
 #include <dos/dos.h>
@@ -258,7 +259,8 @@ static void bench(void)
 static int app_main(int argc, char **argv)
 {
     LONG want = -1, lang = -1, i;
-    BOOL bm = FALSE, run = TRUE, status_dirty = FALSE;
+    BOOL bm = FALSE, run = TRUE, status_dirty = FALSE, askmode = FALSE;
+    ULONG modeid = INVALID_ID;
     const char *file = NULL;
     struct IntuiMessage *im;
     ULONG t_start;
@@ -266,6 +268,7 @@ static int app_main(int argc, char **argv)
         if (!stricmp(argv[i], "ECS")) want = GFX_ECS;
         else if (!stricmp(argv[i], "RTG")) want = GFX_RTG;
         else if (!stricmp(argv[i], "BENCH")) bm = TRUE;
+        else if (!stricmp(argv[i], "SCREENMODE")) askmode = TRUE;
         else if (!stricmp(argv[i], "DE")) lang = 1;
         else if (!stricmp(argv[i], "EN")) lang = 0;
         else if ((!stricmp(argv[i], "UPDVERIFY") || !stricmp(argv[i], "UPDINSTALL")) && i + 1 < argc) {
@@ -275,7 +278,21 @@ static int app_main(int argc, char **argv)
             return RETURN_OK;
         } else file = argv[i];
     }
-    if (!tmr_open() || !gfx_open(want)) {
+    ui_set_lang(lang);
+    if (want < 0 && !bm) {              /* gespeicherter Modus; beim ersten Start fragen */
+        char b[16];
+        LONG n = GetVar((STRPTR)"AmiWordCraft/screenmode", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY);
+        if (n > 0)
+            modeid = strtoul(b, NULL, 16);
+        if (askmode || n <= 0) {
+            ULONG m = gfx_choose_mode(modeid, T("AmiWordCraft: Screen Mode"), T("OK"), T("Automatic"));
+            ui_save_mode(m);
+            modeid = m;
+        }
+        if (modeid == 0)
+            modeid = INVALID_ID;        /* "0" = automatisch */
+    }
+    if (!tmr_open() || !gfx_open(want, modeid)) {
         printf("AmiWordCraft: cannot open screen\n");
         tmr_close();
         return RETURN_FAIL;
@@ -286,7 +303,6 @@ static int app_main(int argc, char **argv)
         if (GetVar((STRPTR)"AmiWordCraft/contrast", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY) > 0 && b[0] == '1')
             gfx_contrast(TRUE);
     }
-    ui_set_lang(lang);
     if (!(D = doc_new()) || !ui_setup() || !view_font(ST_NORMAL, 0)) {
         printf("AmiWordCraft: fonts missing (PROGDIR:fonts/) or no memory\n");
         run = FALSE;
@@ -370,8 +386,8 @@ static int app_main(int argc, char **argv)
     if (upd_restart) {                  /* neue Fassung mit denselben Einstellungen starten */
         char args[300];
         args[0] = 0;
-        if (want == GFX_ECS) strcat(args, "ECS ");
-        if (want == GFX_RTG) strcat(args, "RTG ");
+        if (want == GFX_ECS && !ui_mode_changed) strcat(args, "ECS ");
+        if (want == GFX_RTG && !ui_mode_changed) strcat(args, "RTG ");
         if (lang == 1) strcat(args, "DE ");
         if (lang == 0) strcat(args, "EN ");
         if (ui_file[0] && strlen(ui_file) < 250 && !D->modified) {

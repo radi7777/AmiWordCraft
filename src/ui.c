@@ -7,6 +7,7 @@
 #include <exec/types.h>
 #include <exec/memory.h>
 #include <intuition/intuition.h>
+#include <graphics/modeid.h>
 #include <libraries/gadtools.h>
 #include <libraries/locale.h>
 #include <proto/exec.h>
@@ -416,10 +417,13 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         gw = text_btn(fui, x, r2, T("Navigation Pane"), "view.navigationPane", navw > 0, FALSE);
         x = w > gw ? w : gw;
         grp_end(&x, N_("Show"));
+        w = text_btn(fui, x, r1, T("Screen Mode..."), "view.screenMode", FALSE, FALSE);
         if (gfx_mode == GFX_RTG) {
-            x = text_btn(fui, x, r1, T("High Contrast"), "view.contrast", gfx_hicontrast, FALSE);
-            grp_end(&x, N_("Display"));
+            gw = text_btn(fui, x, r2, T("High Contrast"), "view.contrast", gfx_hicontrast, FALSE);
+            if (gw > w) w = gw;
         }
+        x = w;
+        grp_end(&x, N_("Display"));
         break;
     default:
         font_text(fui, x, r1 + 2, T("Not available in this version yet."), C_UIDIM, -1);
@@ -1432,6 +1436,32 @@ static void cmd_contrast(void)
     ui_draw_all();
 }
 
+static LONG ask_save(void);
+
+/* Bildschirmmodus: gespeichert in ENVARC:AmiWordCraft/screenmode (hex, 0 = automatisch) */
+BOOL ui_mode_changed;
+void ui_save_mode(ULONG id)
+{
+    char b[16];
+    sprintf(b, "%lx", (unsigned long)(id == (ULONG)INVALID_ID ? 0 : id));
+    SetVar((STRPTR)"AmiWordCraft/screenmode", (STRPTR)b, -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+}
+
+static void cmd_screenmode(void)
+{
+    ULONG id = gfx_choose_mode(gfx_modeid, T("AmiWordCraft: Screen Mode"), T("OK"), T("Cancel"));
+    ui_draw_all();
+    if (id == (ULONG)INVALID_ID || id == gfx_modeid)
+        return;
+    ui_save_mode(id);
+    if (sys_ask(T("The new screen mode is used after a restart.\nRestart AmiWordCraft now?"),
+                T("Restart"), T("Later"), NULL) == 1 && ask_save()) {
+        ui_mode_changed = TRUE;
+        upd_restart = TRUE;
+        ui_quit_req = TRUE;
+    }
+}
+
 static void cmd_nothing(void) { }
 
 /* ---------- Dateien ---------- */
@@ -1676,7 +1706,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "insert.dateTime", cmd_datetime }, { "layout.margins", cmd_margins },
     { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
-    { "view.ruler", cmd_ruler }, { "view.contrast", cmd_contrast }, { "view.printLayout", cmd_nothing },
+    { "view.ruler", cmd_ruler }, { "view.screenMode", cmd_screenmode }, { "view.contrast", cmd_contrast }, { "view.printLayout", cmd_nothing },
     { "view.navigationPane", cmd_navpane }, { "nav.find", nav_find }, { "nav.replace", nav_replace },
 };
 
@@ -1774,6 +1804,12 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Numbering")), 0, "para.numbering");
     nmadd(NM_ITEM, L1(T("Increase Indent")), 0, "para.indent");
     nmadd(NM_ITEM, L1(T("Decrease Indent")), 0, "para.outdent");
+    nmadd(NM_TITLE, L1(T("View")), 0, 0);
+    nmadd(NM_ITEM, L1(T("Ruler")), 0, "view.ruler");
+    nmadd(NM_ITEM, L1(T("Navigation Pane")), 0, "view.navigationPane");
+    if (gfx_mode == GFX_RTG)
+        nmadd(NM_ITEM, L1(T("High Contrast")), 0, "view.contrast");
+    nmadd(NM_ITEM, L1(T("Screen Mode...")), 0, "view.screenMode");
     nmadd(NM_TITLE, L1(T("Help")), 0, 0);
     nmadd(NM_ITEM, L1(T("Check for Updates...")), 0, "help.checkUpdates");
     if (!(vi = GetVisualInfoA(scr, NULL)   /* Varargs-Form: 27 s beim ersten Aufruf auf dem 030 */))

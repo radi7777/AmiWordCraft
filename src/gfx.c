@@ -22,6 +22,9 @@
 #include <proto/timer.h>
 #include <proto/Picasso96.h>
 #include <proto/cybergraphics.h>
+#include <libraries/asl.h>
+#include <proto/asl.h>
+#include <clib/alib_protos.h>
 #include <string.h>
 #include "awc.h"
 
@@ -415,12 +418,121 @@ static BOOL open_window(void)
     return win != NULL;
 }
 
-static BOOL open_ecs(void)
+static BOOL wb_is_rtg(void);
+#define wb_is_rtg_any wb_is_rtg
+ULONG gfx_modeid = INVALID_ID;       /* tatsaechlich geoeffneter Modus */
+
+/* Nominale Groesse eines Modus */
+static BOOL mode_size(ULONG id, LONG *w, LONG *h)
+{
+    struct DimensionInfo di;
+    if (!GetDisplayInfoData(NULL, (UBYTE *)&di, sizeof(di), DTAG_DIMS, id))
+        return FALSE;
+    *w = di.Nominal.MaxX - di.Nominal.MinX + 1;
+    *h = di.Nominal.MaxY - di.Nominal.MinY + 1;
+    return TRUE;
+}
+
+/* Grafikkarten-Modus? Dann Tiefe in *depth */
+static BOOL mode_rtg(ULONG id, LONG *depth)
+{
+    *depth = 0;
+    if (P96Base && p96GetModeIDAttr(id, P96IDA_ISP96)) {
+        *depth = p96GetModeIDAttr(id, P96IDA_DEPTH);
+        return TRUE;
+    }
+    if (CyberGfxBase && IsCyberModeID(id)) {
+        *depth = GetCyberIDAttr(CYBRIDATTR_DEPTH, id);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void open_libs(void)
+{
+    if (!P96Base && !CyberGfxBase) {
+        P96Base = OpenLibrary("Picasso96API.library", 2);
+        if (!P96Base)
+            CyberGfxBase = OpenLibrary("cybergraphics.library", 41);
+    }
+}
+
+/* Gibt es 32-Bit-Modi? Dann die gleichen Aufloesungen in 24 Bit nicht doppelt anbieten */
+static BOOL have32(void)
+{
+    static LONG known = -1;
+    ULONG id = INVALID_ID;
+    LONG d;
+    if (known >= 0)
+        return known;
+    known = 0;
+    while ((id = NextDisplayInfo(id)) != (ULONG)INVALID_ID)
+        if (mode_rtg(id, &d) && d == 32) {
+            known = 1;
+            break;
+        }
+    return known;
+}
+
+/* Nur sinnvolle Modi: Grafikkarte mit 24/32 Bit ab 800x600,
+   ohne Grafikkarte PAL/NTSC High Res Laced (4 Farben, Interlace) */
+BOOL gfx_mode_ok(ULONG id)
+{
+    LONG w, h, d;
+    ULONG mon = id & MONITOR_ID_MASK;
+    if (id == (ULONG)INVALID_ID || ModeNotAvailable(id) || !mode_size(id, &w, &h))
+        return FALSE;
+    open_libs();
+    if (mode_rtg(id, &d))
+        return (have32() ? d == 32 : d >= 24) && w >= 800 && h >= 600 && w <= 2560 && h <= 1600;
+    if (P96Base || CyberGfxBase)
+        if (wb_is_rtg_any())
+            return FALSE;                   /* mit Grafikkarte: nur RTG anbieten */
+    return (id & ~MONITOR_ID_MASK) == HIRESLACE_KEY &&
+           (mon == PAL_MONITOR_ID || mon == NTSC_MONITOR_ID || mon == DEFAULT_MONITOR_ID);
+}
+
+static ULONG mode_filter(struct Hook *h, struct ScreenModeRequester *req, ULONG id)
+{
+    (void)h; (void)req;
+    return gfx_mode_ok(id);
+}
+
+/* asl-Requester; INVALID_ID bei Abbruch. Ohne eigenen Bildschirm auf der Workbench */
+ULONG gfx_choose_mode(ULONG initial, const char *title, const char *ok, const char *cancel)
+{
+    struct Library *AslBase = OpenLibrary("asl.library", 38);
+    struct ScreenModeRequester *rq;
+    struct Hook hook;
+    ULONG res = INVALID_ID;
+    if (!AslBase)
+        return res;
+    open_libs();
+    memset(&hook, 0, sizeof(hook));
+    hook.h_Entry = (HOOKFUNC)HookEntry;
+    hook.h_SubEntry = (HOOKFUNC)mode_filter;
+    rq = AllocAslRequestTags(ASL_ScreenModeRequest,
+        ASLSM_TitleText, (ULONG)title, ASLSM_PositiveText, (ULONG)ok, ASLSM_NegativeText, (ULONG)cancel,
+        ASLSM_InitialDisplayID, initial != (ULONG)INVALID_ID ? initial : 0,
+        ASLSM_FilterFunc, (ULONG)&hook,
+        scr ? ASLSM_Screen : TAG_IGNORE, (ULONG)scr,
+        ASLSM_InitialHeight, scr && scr->Height < 500 ? scr->Height - 40 : 360,
+        TAG_DONE);
+    if (rq) {
+        if (AslRequestTags(rq, TAG_DONE) && gfx_mode_ok(rq->sm_DisplayID))
+            res = rq->sm_DisplayID;
+        FreeAslRequest(rq);
+    }
+    CloseLibrary(AslBase);
+    return res;
+}
+
+static BOOL open_ecs(ULONG want_id)
 {
     static UWORD pens[] = { (UWORD)~0 };
     static ULONG pal[1 + 4 * 3 + 1];
     ULONG id = PAL_MONITOR_ID | HIRESLACE_KEY;
-    LONG i, h = 512;
+    LONG i, h = 512, w;
     pal[0] = 4L << 16;
     for (i = 0; i < 4; i++) {
         pal[1 + i * 3] = ((ecs_rgb[i] >> 16) & 255) * 0x01010101;
@@ -428,7 +540,9 @@ static BOOL open_ecs(void)
         pal[3 + i * 3] = (ecs_rgb[i] & 255) * 0x01010101;
     }
     pal[13] = 0;
-    if (ModeNotAvailable(id)) {
+    if (want_id != (ULONG)INVALID_ID && mode_size(want_id, &w, &h))
+        id = want_id;
+    else if (ModeNotAvailable(id)) {
         id = HIRESLACE_KEY;
         h = 400;
     }
@@ -451,15 +565,20 @@ static BOOL open_ecs(void)
         if (!(pl[i] = AllocVec(bpr * SH, MEMF_ANY | MEMF_CLEAR)))
             return FALSE;
     gfx_mode = GFX_ECS;
+    gfx_modeid = id;
     return open_window();
 }
 
-static BOOL open_rtg(void)
+static BOOL open_rtg(ULONG want_id)
 {
-    struct Screen *wb = LockPubScreen(NULL);
+    struct Screen *wb;
     struct TagItem t[5];
     ULONG id;
-    if (!wb)
+    if (want_id != (ULONG)INVALID_ID && mode_size(want_id, &SW, &SH)) {
+        id = want_id;
+        goto have;
+    }
+    if (!(wb = LockPubScreen(NULL)))
         return FALSE;
     SW = wb->Width > 1920 ? 1920 : wb->Width;
     SH = wb->Height > 1080 ? 1080 : wb->Height;
@@ -481,6 +600,7 @@ static BOOL open_rtg(void)
     }
     if (id == (ULONG)INVALID_ID)
         return FALSE;
+have:
     scr = OpenScreenTags(NULL,
         SA_DisplayID, id,
         SA_Width, SW, SA_Height, SH, SA_Depth, 24,
@@ -496,6 +616,7 @@ static BOOL open_rtg(void)
     if (!(bb = AllocVec(SW * SH * 4, MEMF_ANY)))
         return FALSE;
     gfx_mode = GFX_RTG;
+    gfx_modeid = id;
     return open_window();
 }
 
@@ -511,22 +632,25 @@ static BOOL wb_is_rtg(void)
     return r;
 }
 
-BOOL gfx_open(LONG want)
+/* want: -1 automatisch, GFX_ECS/GFX_RTG; modeid: gewaehlter Modus oder INVALID_ID */
+BOOL gfx_open(LONG want, ULONG modeid)
 {
-    P96Base = OpenLibrary("Picasso96API.library", 2);
-    if (!P96Base)
-        CyberGfxBase = OpenLibrary("cybergraphics.library", 41);
+    LONG d;
+    open_libs();
+    if (modeid != (ULONG)INVALID_ID && want < 0 && gfx_mode_ok(modeid))
+        want = mode_rtg(modeid, &d) ? GFX_RTG : GFX_ECS;
+    else
+        modeid = INVALID_ID;
     if (want < 0)
         want = (P96Base || CyberGfxBase) && wb_is_rtg() ? GFX_RTG : GFX_ECS;
     if (want == GFX_RTG && (P96Base || CyberGfxBase)) {
-        if (open_rtg())
+        if (open_rtg(modeid))
             goto ok;
         gfx_close();
-        P96Base = OpenLibrary("Picasso96API.library", 2);
-        if (!P96Base)
-            CyberGfxBase = OpenLibrary("cybergraphics.library", 41);
+        open_libs();
+        modeid = INVALID_ID;
     }
-    if (!open_ecs())
+    if (!open_ecs(want == GFX_ECS ? modeid : INVALID_ID))
         return FALSE;
 ok:
     gfx_noclip();

@@ -12,13 +12,14 @@ command ids and translations.
 | | Base | Top |
 |---|---|---|
 | CPU | 68030, no FPU needed | 68040/68060 or PiStorm (Emu68) |
-| Display | ECS, own screen 640×512 interlace, 4 colours | RTG (Picasso96 / CyberGraphX), 24/32 bit, up to 1920×1080 |
+| Display | ECS, own screen, PAL 640×512 or NTSC 640×400 interlace, 4 colours | RTG (Picasso96 / CyberGraphX), 24/32 bit, 800×600 up to 2560×1600 |
 | OS | AmigaOS 3.2 | AmigaOS 3.2 |
 
 ## What works
 
 - Typing, selection, clipboard, undo/redo
-- Character formats (bold, italic, underline, strikethrough, size, colour), styles, alignment, indents, spacing, line spacing
+- Character formats (font, bold, italic, underline, strikethrough, size, colour), styles, alignment, indents, spacing, line spacing
+- Fonts: Source Sans 3, Source Serif 4 and JetBrains Mono are included; TrueType/OpenType fonts in `FONTS:` are listed too
 - Bullets and numbering up to nine levels, tabs, page breaks, pages with margins and page numbers (A4 by default; other sizes and landscape come from opened documents)
 - Navigation pane with outline, find and replace (Ctrl+F, Ctrl+H)
 - Word documents (.docx) open and save; export to plain text, Markdown and RTF
@@ -35,6 +36,9 @@ Needs the [bebbo m68k-amigaos-gcc](https://github.com/bebbo/amiga-gcc) toolchain
 
 `make` also puts the fonts into `build/fonts`. Copy the program together with that `fonts` drawer.
 Start with `DE` or `EN` to choose the language; without it the system locale is used.
+On the first start AmiWordCraft asks for the screen mode (only modes it can use are listed);
+change it later under View > Screen Mode, or start with `SCREENMODE` to be asked again.
+`ECS` or `RTG` forces the automatic choice of that kind of screen.
 
 ## Licence
 
