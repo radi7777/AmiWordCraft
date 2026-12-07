@@ -28,6 +28,7 @@
 #include "update.h"
 #include "fontdb.h"
 #include "i18n_tab.h"
+#include "stb_image.h"
 
 /* ---------- Sprache ---------- */
 BOOL lang_de;
@@ -435,6 +436,19 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             x = gw;
         }
         grp_end(&x, N_("Tables"));
+        /* Bilder: kleines Landschaftssymbol, darunter der Name */
+        {
+            LONG gxx = x + 6;
+            gw = text_btn(fui, x, r2, T("Pictures"), "insert.picture", FALSE, FALSE);
+            rfill(gxx, r1 + 1, 18, 13, C_UITEXT);
+            rfill(gxx + 1, r1 + 2, 16, 11, C_FIELD);
+            rfill(gxx + 3, r1 + 4, 3, 3, C_ACCENT);
+            for (i = 0; i < 6; i++)             /* Berg */
+                rfill(gxx + 6 + i, r1 + 12 - i, 11 - 2 * i > 0 ? 11 - 2 * i : 1, 1, C_UITEXT);
+            radd(x, r1, gw - x, r2 - r1, "insert.picture");
+            x = gw;
+        }
+        grp_end(&x, N_("Illustrations"));
         if (st->intbl) {
             w = text_btn(fui, x, r1, T("Insert Above"), "table.insertAbove", FALSE, FALSE);
             gw = text_btn(fui, x, r2, T("Insert Below"), "table.insertBelow", FALSE, FALSE);
@@ -1716,6 +1730,43 @@ static void cmd_tab(void)
 static int pbreak(Doc *d) { return doc_page_break(d); }
 static void cmd_pagebreak(void) { edit(pbreak); }
 
+/* Einfuegen > Bilder: Datei waehlen, Groesse bei 96 dpi, hoechstens so breit wie Text/Zelle */
+static char pic_path[256];
+static int pic_id;
+static int ins_pic(Doc *d) { return doc_insert_image(d, pic_id); }
+static void cmd_picture(void)
+{
+    char path[256];
+    LONG len, w, h, maxw;
+    UBYTE *b;
+    int iw, ih, n;
+    Para *p = D->p[D->caret.p];
+    if (!sys_file_req(T("Insert Picture"), pic_path, path, FALSE))
+        return;
+    strcpy(pic_path, path);
+    if (!(b = sys_load(path, &len)))
+        return;
+    if (!img_kind(b, len) || !stbi_info_from_memory(b, len, &iw, &ih, &n) || iw <= 0 || ih <= 0) {
+        free(b);
+        ui_status_msg(T("This picture format is not supported."));
+        return;
+    }
+    w = (LONG)iw * 15;
+    h = (LONG)ih * 15;
+    maxw = p->tbl ? p->cw - 2 * 108 : D->pg_w - D->m_l - D->m_r - p->lind - p->rind;
+    if (maxw < 720) maxw = 720;
+    if (w > maxw) {
+        h = h * (maxw / 16) / (w / 16);
+        w = maxw;
+    }
+    if (h < 15) h = 15;
+    if ((pic_id = doc_img_add(b, len, w, h)) < 0) {
+        ui_status_msg(T("Not enough memory."));
+        return;
+    }
+    edit(ins_pic);
+}
+
 static int blankpage(Doc *d)
 {
     if (!doc_page_break(d))
@@ -2165,7 +2216,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "para.indent", cmd_indent }, { "para.outdent", cmd_outdent },
     { "insert.pageNumber", cmd_pagenum },
     { "file.backstage", bs_run }, { "ui.tab", cmd_tab }, { "insert.pageBreak", cmd_pagebreak }, { "insert.blankPage", cmd_blankpage },
-    { "insert.dateTime", cmd_datetime }, { "layout.margins", cmd_margins },
+    { "insert.dateTime", cmd_datetime }, { "insert.picture", cmd_picture }, { "layout.margins", cmd_margins },
     { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
     { "view.ruler", cmd_ruler }, { "view.screenMode", cmd_screenmode }, { "view.contrast", cmd_contrast }, { "view.printLayout", cmd_nothing },
@@ -2244,6 +2295,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Replace")), "H", "nav.replace");
     nmadd(NM_TITLE, L1(T("Insert")), 0, 0);
     nmadd(NM_ITEM, L1(T("Page numbering")), 0, "insert.pageNumber");
+    nmadd(NM_ITEM, L1(T("Insert Picture")), 0, "insert.picture");
     nmadd(NM_TITLE, L1(T("Table")), 0, 0);
     nmadd(NM_ITEM, L1(T("Insert Table")), 0, "insert.table");
     nmadd(NM_ITEM, 0, 0, 0);

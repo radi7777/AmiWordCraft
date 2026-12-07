@@ -108,5 +108,7 @@ UWORD  utf8_next(const char **s);
 
 /* gfx.c, von font.c benutzt */
 void gfx_glyph(LONG x, LONG y, Glyph *g, LONG col, LONG mid);
+/* Bild w*h aus ARGB-Pixeln (ECS: gerastert auf Schwarz/Grau/Weiss) */
+void gfx_image(LONG x, LONG y, LONG w, LONG h, const ULONG *px);
 
 #endif

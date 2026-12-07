@@ -39,6 +39,24 @@ const char *doc_face_name(int id);          /* NULL fuer 0 */
 const Fmt *fmt_get(uint16_t id);
 uint16_t   fmt_id(const Fmt *f);
 
+/* Bilder: ein Zeichen U+E000+id im Text (wie Words "mit Text in Zeile").
+ * Die Bilddaten (PNG/JPEG/GIF/BMP, unveraendert) liegen in einer globalen
+ * Tabelle; w/h ist die Anzeigegroesse in Twips. */
+#define IMG_MAX  256
+#define IMG_CH(id) ((wch)(0xE000 + (id)))
+#define IS_IMG(c)  ((c) >= 0xE000 && (c) < 0xE000 + IMG_MAX)
+#define IMG_ID(c)  ((c) - 0xE000)
+typedef struct Img {
+    uint8_t *data;
+    int32_t  len;
+    char     ext[5];        /* "png", "jpeg", "gif", "bmp" */
+    int32_t  w, h;          /* Twips */
+} Img;
+const char *img_kind(const uint8_t *d, int32_t len);       /* Endung aus den Magic-Bytes, NULL: unbekannt */
+int        doc_img_add(uint8_t *data, int32_t len, int32_t w, int32_t h);  /* uebernimmt data; -1 bei Fehler */
+Img       *doc_img(int id);                                  /* NULL, wenn frei */
+void       doc_img_free_all(void);
+
 /* Listen */
 enum { LI_NONE, LI_BULLET, LI_NUMBER };
 #define LI_LEVELS 9
@@ -194,4 +212,5 @@ void  frag_free(Frag *f);
 void  doc_replace_all(Doc *d, Frag *f);         /* uebernimmt f->p */
 Frag *doc_all(Doc *d);
 
+int doc_insert_image(Doc *d, int id);     /* Bild an der Schreibmarke */
 #endif

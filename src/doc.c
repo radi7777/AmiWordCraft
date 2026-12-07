@@ -34,6 +34,60 @@ const char *const hl_name[HL_NUM] = { "none", "yellow", "green", "cyan", "magent
 const uint32_t hl_rgb[HL_NUM] = { 0, 0xFFFF00, 0x00FF00, 0x00FFFF, 0xFF00FF, 0x0000FF, 0xFF0000,
     0x000080, 0x008080, 0x008000, 0x800080, 0x800000, 0x808000, 0x808080, 0xC0C0C0, 0x000000 };
 
+/* ---------- Bilder ---------- */
+static Img img_tab[IMG_MAX];
+
+const char *img_kind(const uint8_t *d, int32_t len)
+{
+    if (len >= 8 && d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') return "png";
+    if (len >= 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF) return "jpeg";
+    if (len >= 6 && d[0] == 'G' && d[1] == 'I' && d[2] == 'F' && d[3] == '8') return "gif";
+    if (len >= 26 && d[0] == 'B' && d[1] == 'M') return "bmp";
+    return NULL;
+}
+
+int doc_img_add(uint8_t *data, int32_t len, int32_t w, int32_t h)
+{
+    const char *k = data ? img_kind(data, len) : NULL;
+    int i;
+    if (!k || w <= 0 || h <= 0) {
+        free(data);
+        return -1;
+    }
+    for (i = 0; i < IMG_MAX; i++)       /* gleiche Daten: wiederverwenden (Kopieren, Rueckgaengig) */
+        if (img_tab[i].data && img_tab[i].len == len && img_tab[i].w == w && img_tab[i].h == h &&
+            !memcmp(img_tab[i].data, data, len)) {
+            free(data);
+            return i;
+        }
+    for (i = 0; i < IMG_MAX && img_tab[i].data; i++)
+        ;
+    if (i == IMG_MAX) {
+        free(data);
+        return -1;
+    }
+    img_tab[i].data = data;
+    img_tab[i].len = len;
+    strcpy(img_tab[i].ext, k);
+    img_tab[i].w = w > 32000 ? 32000 : w;
+    img_tab[i].h = h > 32000 ? 32000 : h;
+    return i;
+}
+
+Img *doc_img(int id)
+{
+    return id >= 0 && id < IMG_MAX && img_tab[id].data ? &img_tab[id] : NULL;
+}
+
+void doc_img_free_all(void)
+{
+    int i;
+    for (i = 0; i < IMG_MAX; i++) {
+        free(img_tab[i].data);
+        img_tab[i].data = NULL;
+    }
+}
+
 static char face_tab[FACE_MAX][48];
 static int face_n = 1;
 
@@ -289,7 +343,7 @@ int32_t doc_words(Doc *d)
     for (i = 0; i < d->n; i++) {
         int in = 0;
         for (j = 0; j < d->p[i]->len; j++) {
-            int w = d->p[i]->t[j] > ' ';
+            int w = d->p[i]->t[j] > ' ' && !IS_IMG(d->p[i]->t[j]);
             if (w && !in)
                 n++;
             in = w;
@@ -1083,6 +1137,18 @@ int doc_page_break(Doc *d)
 
 /* ================= Tabellen ================= */
 
+/* Bild an der Schreibmarke: ein Zeichen, Format wie beim Tippen */
+int doc_insert_image(Doc *d, int id)
+{
+    int r;
+    if (!doc_img(id))
+        return 0;
+    doc_break_undo(d);                  /* eigener Schritt, nicht Teil des Tippens */
+    r = doc_type(d, IMG_CH(id));
+    doc_break_undo(d);
+    return r;
+}
+
 int same_cell(const Para *a, const Para *b)
 {
     return a->tbl == b->tbl && (!a->tbl || (a->row == b->row && a->col == b->col));
@@ -1541,6 +1607,8 @@ uint8_t *frag_to_bytes(const Frag *f, int enc, int32_t *len)
         Para *p = f->p[i];
         for (j = 0; j < p->len; j++) {
             wch c = p->t[j];
+            if (IS_IMG(c))                  /* Bilder gibt es in Text nicht */
+                continue;
             if (enc == ENC_UTF8 && c >= 0x80) {
                 if (c < 0x800) {
                     *q++ = 0xC0 | (c >> 6);

@@ -122,6 +122,8 @@ uint8_t *export_md(Doc *d, int32_t *len)
         for (j = 0; j < p->len; j++) {
             wch c = p->t[j];
             int f = md_flags(p->a[j]);
+            if (IS_IMG(c))                  /* Markdown kann keine Bilder einbetten */
+                continue;
             if (c == ' ' || c == '\t') {
                 /* Leerzeichen: nur behalten, was das naechste Wort fortsetzt -
                  * Markdown erlaubt kein "** " vor dem Schliessen */
@@ -181,6 +183,26 @@ static int col_idx(uint32_t c)
 
 static void rtf_ch(SB *s, wch c)
 {
+    if (IS_IMG(c)) {                    /* RTF kennt PNG und JPEG */
+        Img *im = doc_img(IMG_ID(c));
+        int32_t k;
+        if (!im || (strcmp(im->ext, "png") && strcmp(im->ext, "jpeg")))
+            return;
+        sb_s(s, im->ext[0] == 'p' ? "{\\pict\\pngblip" : "{\\pict\\jpegblip");
+        sb_i(s, "\\picw%ld", (long)im->w / 15);
+        sb_i(s, "\\pich%ld", (long)im->h / 15);
+        sb_i(s, "\\picwgoal%ld", (long)im->w);
+        sb_i(s, "\\pichgoal%ld\r\n", (long)im->h);
+        for (k = 0; k < im->len; k++) {
+            static const char hx[] = "0123456789abcdef";
+            char b[2] = { hx[im->data[k] >> 4], hx[im->data[k] & 15] };
+            sb_n(s, b, 2);
+            if ((k & 63) == 63)
+                sb_s(s, "\r\n");
+        }
+        sb_s(s, "}");
+        return;
+    }
     if (c == '\\' || c == '{' || c == '}') {
         char b[3] = { '\\', (char)c, 0 };
         sb_s(s, b);

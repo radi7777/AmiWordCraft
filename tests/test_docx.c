@@ -82,6 +82,17 @@ int main(int argc, char **argv)
     sel(d, 1, 3, 12); doc_set_face(d, doc_face_id("Times & \"Co\" <New>"));
     sel(d, 1, 31, 33); doc_toggle_attr(d, A_SUP); doc_set_hilite(d, HL_DKGREEN);
     sel(d, 1, 34, 36); doc_toggle_attr(d, A_SUB);
+    {   /* Bild am Ende von Absatz 1 */
+        static const uint8_t png[] = { 137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,2,8,2,0,0,0,253,212,154,115,0,0,0,16,73,68,65,84,120,156,99,56,33,39,7,68,12,16,10,0,31,38,4,17,162,143,34,175,0,0,0,0,73,69,78,68,174,66,96,130 };
+        uint8_t *pd = malloc(sizeof(png));
+        int id;
+        memcpy(pd, png, sizeof(png));
+        id = doc_img_add(pd, sizeof(png), 1440, 720);
+        CHECK(id >= 0 && !strcmp(doc_img(id)->ext, "png"));
+        doc_set_caret(d, P(1, d->p[1]->len), 0);
+        CHECK(doc_insert_image(d, id));
+        CHECK(d->p[1]->t[d->p[1]->len - 1] == IMG_CH(id));
+    }
     doc_set_caret(d, P(2, 0), 0); doc_set_caret(d, P(4, 0), 1); doc_set_list(d, LI_BULLET);
     doc_set_caret(d, P(4, 0), 0); doc_list_level(d, 1);
     doc_set_caret(d, P(5, 0), 0); doc_set_caret(d, P(6, 0), 1); doc_set_list(d, LI_NUMBER);
@@ -149,6 +160,10 @@ int main(int argc, char **argv)
         CHECK(!pg.lossy);           /* eigene Dateien verlieren nichts */
         CHECK(fmt_get(f->p[1]->a[5])->face == doc_face_id("times & \"co\" <new>"));
         CHECK(fmt_get(f->p[1]->a[0])->face == 0);
+        {
+            wch c = f->p[1]->t[f->p[1]->len - 1];
+            CHECK(IS_IMG(c) && doc_img(IMG_ID(c)) && doc_img(IMG_ID(c))->w == 1440 && doc_img(IMG_ID(c))->h == 720);
+        }
     }
     if (f) frag_free(f);
     free(bytes);

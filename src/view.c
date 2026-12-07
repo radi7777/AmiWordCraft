@@ -16,6 +16,7 @@
 #include "doc.h"
 #include "view.h"
 #include "fontdb.h"
+#include "stb_image.h"
 
 Doc *D;
 LONG pagex, pagew, textx, textw, vtop, vbot, sbx, sbw, caretw, hl;
@@ -235,9 +236,91 @@ static LONG cell_at(LONG s, LONG e, LONG x)
 }
 
 /* Vorschub von Zeichen i an x (1/64 px relativ zu textx) */
+/* ---------- Bilder ---------- */
+/* dekodiert und auf Anzeigegroesse gebracht; wenige Eintraege, der aelteste fliegt */
+typedef struct IC { int id; LONG w, h; ULONG *px, tick; BOOL bad; } IC;
+#define NIC 6
+static IC ic[NIC];
+static ULONG ic_tick;
+
+static void img_cache_free(void)
+{
+    LONG i;
+    for (i = 0; i < NIC; i++) {
+        free(ic[i].px);
+        ic[i].px = NULL;
+        ic[i].w = 0;
+        ic[i].bad = FALSE;
+    }
+}
+
+/* ARGB w*h oder NULL (nicht dekodierbar / kein Speicher) */
+static const ULONG *img_px(int id, LONG w, LONG h)
+{
+    Img *im = doc_img(id);
+    IC *e = NULL;
+    LONG i, x, y;
+    int iw, ih, n;
+    unsigned char *src;
+    if (!im || w <= 0 || h <= 0)
+        return NULL;
+    for (i = 0; i < NIC; i++)
+        if ((ic[i].px || ic[i].bad) && ic[i].id == id && ic[i].w == w && ic[i].h == h) {
+            ic[i].tick = ++ic_tick;
+            return ic[i].px;
+        }
+    for (i = 0; i < NIC; i++) {         /* freier Platz, sonst der aelteste */
+        if (!ic[i].px && !ic[i].bad) {
+            e = &ic[i];
+            break;
+        }
+        if (!e || ic[i].tick < e->tick)
+            e = &ic[i];
+    }
+    free(e->px);
+    e->px = NULL;
+    e->id = id;
+    e->w = w;
+    e->h = h;
+    e->tick = ++ic_tick;
+    e->bad = TRUE;
+    src = stbi_load_from_memory(im->data, im->len, &iw, &ih, &n, 4);
+    if (!src)
+        return NULL;
+    if ((e->px = malloc(w * h * 4))) {
+        e->bad = FALSE;
+        for (y = 0; y < h; y++) {           /* Flaechenmittel (verkleinern) bzw. naechster (vergroessern) */
+            LONG sy0 = y * ih / h, sy1 = (y + 1) * ih / h;
+            if (sy1 <= sy0) sy1 = sy0 + 1;
+            for (x = 0; x < w; x++) {
+                LONG sx0 = x * iw / w, sx1 = (x + 1) * iw / w, sx, sy, cnt = 0;
+                ULONG r = 0, g = 0, b = 0;
+                if (sx1 <= sx0) sx1 = sx0 + 1;
+                for (sy = sy0; sy < sy1; sy++) {
+                    const unsigned char *q = src + (sy * iw + sx0) * 4;
+                    for (sx = sx0; sx < sx1; sx++, q += 4) {
+                        ULONG a = q[3];     /* auf Weiss */
+                        r += (q[0] * a + 255 * (255 - a)) / 255;
+                        g += (q[1] * a + 255 * (255 - a)) / 255;
+                        b += (q[2] * a + 255 * (255 - a)) / 255;
+                        cnt++;
+                    }
+                }
+                e->px[y * w + x] = 0xFF000000 | ((r / cnt) << 16) | ((g / cnt) << 8) | (b / cnt);
+            }
+        }
+    }
+    stbi_image_free(src);
+    return e->px;
+}
+
 static inline LONG adv(Para *p, LONG i, LONG x)
 {
     Glyph *g;
+    if (IS_IMG(p->t[i])) {
+        Img *im = doc_img(IMG_ID(p->t[i]));
+        return im ? tw64(im->w) : 0;
+    }
     if (p->t[i] == '\t') {
         LONG tw = tabw64();
         return (x / tw + 1) * tw - x;
@@ -280,6 +363,13 @@ static void line_metrics(Para *p, LONG l)
     for (i = s; i < e; i++) {
         LONG v = vshift(p->style, p->a[i]);
         f = view_font(p->style, p->a[i]);
+        if (IS_IMG(p->t[i])) {          /* Bild steht auf der Grundlinie */
+            Img *im = doc_img(IMG_ID(p->t[i]));
+            LONG ih = im ? view_tw(im->h) : 0;
+            if (ih > asc) asc = ih;
+            if (f->lineh - f->ascent > desc) desc = f->lineh - f->ascent;
+            continue;
+        }
         if (f->ascent - v > asc) asc = f->ascent - v;
         if (f->lineh - f->ascent + v > desc) desc = f->lineh - f->ascent + v;
     }
@@ -656,6 +746,28 @@ static void draw_line(LONG pi, LONG l)
         Font *f = view_font(p->style, at);
         LONG col = sel ? C_SELTEXT : scol(p->style, at), bs = base + vshift(p->style, at);
         LONG mid = sel || fmt_get(at)->hilite ? -1 : smid(p->style, at);
+        if (IS_IMG(p->t[i])) {
+            Img *im = doc_img(IMG_ID(p->t[i]));
+            LONG iw = im ? view_tw(im->w) : 0, ih = im ? view_tw(im->h) : 0;
+            LONG ix = textx + (x >> 6), iy = base - ih;
+            const ULONG *px = iy < vbot && iy + ih > vtop ? img_px(IMG_ID(p->t[i]), iw, ih) : NULL;
+            if (px)
+                gfx_image(ix, iy, iw, ih, px);
+            else if (iw > 0 && ih > 0) {    /* Platzhalter */
+                gfx_fill(ix, iy, iw, 1, C_UIDIM);
+                gfx_fill(ix, iy + ih - 1, iw, 1, C_UIDIM);
+                gfx_fill(ix, iy, 1, ih, C_UIDIM);
+                gfx_fill(ix + iw - 1, iy, 1, ih, C_UIDIM);
+            }
+            if (sel) {                      /* ausgewaehlt: Rahmen */
+                gfx_fill(ix, iy, iw, 2, C_ACCENT);
+                gfx_fill(ix, iy + ih - 2, iw, 2, C_ACCENT);
+                gfx_fill(ix, iy, 2, ih, C_ACCENT);
+                gfx_fill(ix + iw - 2, iy, 2, ih, C_ACCENT);
+            }
+            x += w;
+            continue;
+        }
         if (p->t[i] != '\t' && p->t[i] != ' ')
             font_char(f, (textx << 6) + x, bs, p->t[i], col, mid);
         else if (view_show_marks) {             /* Leerzeichen als Punkt, Tab als Pfeil */
@@ -1244,6 +1356,7 @@ void view_geom(void)
     if (ow != textw || on != sc_num || od != sc_den || oz != view_zoom_eff) {
         memo_s = memo_a = -1;               /* Schriftgroessen haengen am Zoom */
         memo_f = NULL;
+        img_cache_free();
         for (i = 0; i < D->n; i++)
             D->p[i]->nl = 0;
         if (oz != view_zoom_eff && oz > 0)   /* ungefaehr an derselben Stelle bleiben */
@@ -1281,6 +1394,7 @@ void view_fonts_flush(void)
 void view_fonts_free(void)
 {
     LONG i;
+    img_cache_free();
     for (i = nfc - 1; i >= 0; i--)
         if (first_use(i))
             font_free(fc[i].f);
@@ -1376,6 +1490,7 @@ void view_print_band(LONG pg, LONG y0, LONG h)
 void view_print_end(void)
 {
     LONG i;
+    img_cache_free();                   /* Druckgroesse: viel Speicher */
     for (i = 0; i < nfc; i++)
         if (first_use(i))
             font_free(fc[i].f);

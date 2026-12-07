@@ -217,8 +217,11 @@ uint8_t *zipw_finish(ZipW *w, int32_t *len)
         p16(w, nl); p16(w, 0); p16(w, 0); p16(w, 0); p16(w, 0); p32(w, 0); p32(w, e->off);
         put(w, e->name, nl);
     }
-    p32(w, 0x06054b50); p16(w, 0); p16(w, 0); p16(w, w->ne); p16(w, w->ne);
-    p32(w, w->n - cd); p32(w, cd); p16(w, 0);
+    {
+        uint32_t cdsize = w->n - cd;    /* vor dem Endsatz messen */
+        p32(w, 0x06054b50); p16(w, 0); p16(w, 0); p16(w, w->ne); p16(w, w->ne);
+        p32(w, cdsize); p32(w, cd); p16(w, 0);
+    }
     b = w->err ? NULL : w->b;
     if (!b)
         free(w->b);

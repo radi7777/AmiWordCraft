@@ -345,6 +345,42 @@ void gfx_glyph(LONG x, LONG y, Glyph *g, LONG col, LONG mid)
         ecs_glyph(x, y, g, ecol(col), mid >= 0 ? ecol(mid) : -1);
 }
 
+void gfx_image(LONG x, LONG y, LONG w, LONG h, const ULONG *px)
+{
+    LONG i, j, i0 = 0, j0 = 0, i1 = w, j1 = h;
+    if (x < cx0) i0 = cx0 - x;
+    if (y < cy0) j0 = cy0 - y;
+    if (x + i1 > cx1) i1 = cx1 - x;
+    if (y + j1 > cy1) j1 = cy1 - y;
+    if (i0 >= i1 || j0 >= j1)
+        return;
+    if (gfx_mode == GFX_RTG) {
+        for (j = j0; j < j1; j++)
+            memcpy(bb + (y + j) * SW + x + i0, px + j * w + i0, (i1 - i0) * 4);
+        return;
+    }
+    /* ECS: geordnetes Raster; je zwei Zeilen gleich, damit Interlace nicht flimmert */
+    {
+        static const UBYTE bay[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+        for (j = j0; j < j1; j++) {
+            const ULONG *s = px + j * w;
+            LONG yy = y + j;
+            const UBYTE *bt = bay[(yy >> 1) & 3];
+            for (i = i0; i < i1; i++) {
+                ULONG v = s[i];
+                LONG xx = x + i, t = bt[xx & 3];
+                LONG l = (((v >> 16) & 255) * 77 + ((v >> 8) & 255) * 150 + (v & 255) * 29) >> 8;
+                LONG c;
+                if (l < 184)
+                    c = (l * 16 / 184) > t ? 0 : 1;           /* Schwarz..Grau */
+                else
+                    c = ((l - 184) * 16 / 72) > t ? 2 : 0;    /* Grau..Weiss */
+                put(yy, xx >> 4, (UWORD)(0x8000 >> (xx & 15)), c);
+            }
+        }
+    }
+}
+
 void gfx_flush(LONG x, LONG y, LONG w, LONG h)
 {
     if (x < 0) { w += x; x = 0; }

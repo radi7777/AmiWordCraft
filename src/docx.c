@@ -40,7 +40,7 @@ typedef struct StyleDef {
 typedef struct R {
     Zip     *z;
     char     dir[96];                       /* Verzeichnis des Hauptteils, "word/" */
-    Rel      rel[64];
+    Rel      rel[256];
     int      nrel;
     StyleDef sty[NSTY];
     int      nsty, defsty, defsz;
@@ -115,7 +115,7 @@ static void read_rels(R *r, const char *path)
     if (!s) return;
     xml_init(&x, s, len);
     while (xml_next(&x, &t) != X_EOF)
-        if (t.type == X_START && !strcmp(t.name, "Relationship") && r->nrel < 64) {
+        if (t.type == X_START && !strcmp(t.name, "Relationship") && r->nrel < 256) {
             Rel *e = &r->rel[r->nrel];
             const char *ty = xml_attr(&t, "Type"), *slash;
             const char *mode = xml_attr(&t, "TargetMode");
@@ -368,6 +368,65 @@ typedef struct PP {             /* Absatzeigenschaften waehrend des Lesens */
     int tbl, row, col, cx, cw;  /* Tabellenzelle */
 } PP;
 
+static void put_ch(R *r, wch c, uint16_t a);
+
+static const char *lname(const char *n)
+{
+    const char *c = strchr(n, ':');
+    return c ? c + 1 : n;
+}
+
+/* w:drawing: Bild "mit Text in Zeile" als Zeichen; frei positionierte (wp:anchor)
+ * kommen auch in die Zeile, Diagramme/Formen bleiben aussen vor */
+static void read_drawing(R *r, Xml *x, uint16_t a)
+{
+    XTok t;
+    int depth = 1, anchor = 0, id = -1;
+    long cx = 0, cy = 0;
+    char rid[40] = "";
+    while (depth > 0 && xml_next(x, &t) != X_EOF) {
+        if (t.type == X_START) {
+            const char *l = lname(t.name);
+            depth++;                    /* leere Elemente liefern auch ein X_END */
+            if (!strcmp(l, "anchor"))
+                anchor = 1;
+            else if (!strcmp(l, "extent") && !cx) {
+                const char *v = xml_attr(&t, "cx"), *w = xml_attr(&t, "cy");
+                cx = v ? atol(v) : 0;
+                cy = w ? atol(w) : 0;
+            } else if (!strcmp(l, "blip") && !rid[0]) {
+                const char *v = xml_attr(&t, "r:embed");
+                if (!v && t.attrs) {            /* anderes Praefix */
+                    const char *e = strstr(t.attrs, ":embed=\"");
+                    if (e) {
+                        int k = 0;
+                        for (e += 8; *e && *e != '"' && k < (int)sizeof(rid) - 1; e++)
+                            rid[k++] = *e;
+                        rid[k] = 0;
+                    }
+                } else
+                    cpy(rid, v, sizeof(rid));
+            }
+        } else if (t.type == X_END)
+            depth--;
+    }
+    if (rid[0] && cx > 0 && cy > 0) {
+        const Rel *rl = rel_by_id(r, rid);
+        if (rl) {
+            char path[200];
+            int32_t len;
+            uint8_t *dat;
+            rel_path(r, rl->target, path, sizeof(path));
+            if ((dat = part(r, path, &len)))
+                id = doc_img_add(dat, len, (int32_t)(cx / 635), (int32_t)(cy / 635));
+        }
+    }
+    if (id >= 0)
+        put_ch(r, IMG_CH(id), a);
+    if (id < 0 || anchor)
+        r->pg->lossy = 1;
+}
+
 static void put_ch(R *r, wch c, uint16_t a)
 {
     if (r->n == r->tcap) {
@@ -536,6 +595,10 @@ static void read_body(R *r, char *s, int32_t len)
     while (!r->err && xml_next(&x, &t) != X_EOF) {
         const char *n = t.name;
         if (t.type == X_START) {
+            if (xml_is(n, wp, "drawing") && in_r && !rp.vanish && in_body) {
+                read_drawing(r, &x, attr_of(&rp, &pp));
+                continue;
+            }
             /* ganze Teilbaeume, die nicht als Text zaehlen */
             if (xml_is(n, wp, "drawing") || xml_is(n, wp, "pict") || xml_is(n, wp, "object") ||
                 xml_is(n, wp, "del") || xml_is(n, wp, "moveFrom") || xml_is(n, wp, "instrText") ||
@@ -924,6 +987,39 @@ static void w_rpr(SB *s, uint16_t a)
     sb_s(s, "</w:rPr>");
 }
 
+/* Bilder, die das Dokument benutzt (fuer word/media und die Beziehungen) */
+static uint8_t img_used[IMG_MAX];
+static int pic_no;
+
+static void w_image(SB *s, int id)
+{
+    Img *im = doc_img(id);
+    long cx, cy;
+    if (!im)
+        return;
+    img_used[id] = 1;
+    cx = (long)im->w * 635;
+    cy = (long)im->h * 635;
+    pic_no++;
+    sb_s(s, "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">");
+    sb_i(s, "<wp:extent cx=\"%ld\"", cx);
+    sb_i(s, " cy=\"%ld\"/>", cy);
+    sb_i(s, "<wp:docPr id=\"%ld\"", (long)pic_no);
+    sb_i(s, " name=\"Picture %ld\"/>", (long)pic_no);
+    sb_s(s, "<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr>"
+            "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">"
+            "<pic:pic><pic:nvPicPr>");
+    sb_i(s, "<pic:cNvPr id=\"0\" name=\"image%ld.", (long)id);
+    sb_s(s, im->ext);
+    sb_s(s, "\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>");
+    sb_i(s, "<a:blip r:embed=\"rIdImg%ld\"/>", (long)id);
+    sb_s(s, "<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/>");
+    sb_i(s, "<a:ext cx=\"%ld\"", cx);
+    sb_i(s, " cy=\"%ld\"/>", cy);
+    sb_s(s, "</a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>"
+            "</a:graphicData></a:graphic></wp:inline></w:drawing>");
+}
+
 static void w_runs(SB *s, const Para *p)
 {
     int32_t i = 0;
@@ -936,6 +1032,9 @@ static void w_runs(SB *s, const Para *p)
             if (p->t[i] == '\t') {
                 if (open) { sb_s(s, "</w:t>"); open = 0; }
                 sb_s(s, "<w:tab/>");
+            } else if (IS_IMG(p->t[i])) {
+                if (open) { sb_s(s, "</w:t>"); open = 0; }
+                w_image(s, IMG_ID(p->t[i]));
             } else {
                 if (!open) { sb_s(s, "<w:t xml:space=\"preserve\">"); open = 1; }
                 sb_wch(s, p->t[i]);
@@ -1004,7 +1103,10 @@ static void w_document(SB *s, Doc *d, int *nnum)
 {
     int32_t i, t0 = -1, t1 = -1;
     int num = 2, in_list = 0, xs[64], nx = 0;
-    sb_s(s, XHDR "<w:document xmlns:w=\"" W_NS "\" xmlns:r=\"" R_NS "\"><w:body>");
+    sb_s(s, XHDR "<w:document xmlns:w=\"" W_NS "\" xmlns:r=\"" R_NS "\""
+             " xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\""
+             " xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\""
+             " xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><w:body>");
     for (i = 0; i < d->n; i++) {
         const Para *p = d->p[i];
         if (p->tbl) {                   /* Tabelle, Zeile, Zelle oeffnen */
@@ -1170,14 +1272,33 @@ static int add_sb(ZipW *z, const char *name, SB *s)
 uint8_t *docx_write(Doc *d, int32_t *len)
 {
     ZipW *z = zipw_new();
-    SB s;
-    int nnum = 2, ok = 1;
+    SB s, doc;
+    int nnum = 2, ok = 1, i;
+    static const char *const kinds[4] = { "png", "jpeg", "gif", "bmp" };
     if (!z)
         return NULL;
     memset(&s, 0, sizeof(s));
+    memset(&doc, 0, sizeof(doc));
+    memset(img_used, 0, sizeof(img_used));
+    pic_no = 0;
+    w_document(&doc, d, &nnum);         /* zuerst: sammelt die benutzten Bilder */
     sb_s(&s, XHDR "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
              "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
-             "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+             "<Default Extension=\"xml\" ContentType=\"application/xml\"/>");
+    for (i = 0; i < 4; i++) {
+        int k, any = 0;
+        for (k = 0; k < IMG_MAX; k++)
+            if (img_used[k] && !strcmp(doc_img(k)->ext, kinds[i]))
+                any = 1;
+        if (any) {
+            sb_s(&s, "<Default Extension=\"");
+            sb_s(&s, kinds[i]);
+            sb_s(&s, "\" ContentType=\"image/");
+            sb_s(&s, kinds[i]);
+            sb_s(&s, "\"/>");
+        }
+    }
+    sb_s(&s,
              "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
              "<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>"
              "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"
@@ -1189,14 +1310,28 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     sb_s(&s, XHDR "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
              "<Relationship Id=\"rId1\" Type=\"" REL_T "officeDocument\" Target=\"word/document.xml\"/></Relationships>");
     ok &= add_sb(z, "_rels/.rels", &s);
-    w_document(&s, d, &nnum);
-    ok &= add_sb(z, "word/document.xml", &s);
+    ok &= add_sb(z, "word/document.xml", &doc);
+    for (i = 0; i < IMG_MAX; i++)
+        if (img_used[i]) {
+            Img *im = doc_img(i);
+            char nm[40];
+            sprintf(nm, "word/media/image%ld.%s", (long)i, im->ext);
+            ok &= zipw_add(z, nm, im->data, im->len);
+        }
     sb_s(&s, XHDR "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
              "<Relationship Id=\"rId1\" Type=\"" REL_T "styles\" Target=\"styles.xml\"/>"
              "<Relationship Id=\"rId2\" Type=\"" REL_T "numbering\" Target=\"numbering.xml\"/>"
              "<Relationship Id=\"rId3\" Type=\"" REL_T "settings\" Target=\"settings.xml\"/>");
     if (d->pagenum)
         sb_s(&s, "<Relationship Id=\"rId4\" Type=\"" REL_T "footer\" Target=\"footer1.xml\"/>");
+    for (i = 0; i < IMG_MAX; i++)
+        if (img_used[i]) {
+            sb_i(&s, "<Relationship Id=\"rIdImg%ld\"", (long)i);
+            sb_s(&s, " Type=\"" REL_T "image\"");
+            sb_i(&s, " Target=\"media/image%ld.", (long)i);
+            sb_s(&s, doc_img(i)->ext);
+            sb_s(&s, "\"/>");
+        }
     sb_s(&s, "</Relationships>");
     ok &= add_sb(z, "word/_rels/document.xml.rels", &s);
     w_styles(&s);
