@@ -146,7 +146,9 @@ enum { PF_LIND, PF_RIND, PF_FIND, PF_SB, PF_SA, PF_LSP, PF_PBB };
 int   doc_set_pf(Doc *d, int field, int value);
 int   doc_indent(Doc *d, int delta_tw);
 int   doc_set_indents(Doc *d, int l, int f, int r);  /* ein Schritt (Lineal) */          /* Liste: Ebene, sonst Einzug links */
-int   doc_page_break(Doc *d);                    /* Absatz teilen, neuer beginnt neue Seite */
+int   doc_page_break(Doc *d);
+/* Treffer ersetzen (ein Undo-Schritt), liefert die Anzahl */
+int   doc_replace_matches(Doc *d, const Pos *m, int32_t n, int32_t qlen, const wch *r, int32_t rlen);                    /* Absatz teilen, neuer beginnt neue Seite */
 void  para_copy_fmt(Para *dst, const Para *src); /* ohne Vorlage und Seitenumbruch */
 int   doc_undo(Doc *d);
 int   doc_redo(Doc *d);

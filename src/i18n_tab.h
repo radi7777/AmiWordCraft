@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 128
+#define TR_N 134
 static const char *const tr_en[TR_N] = {
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
     "About",
@@ -61,6 +61,7 @@ static const char *const tr_en[TR_N] = {
     "Mailings",
     "Margins",
     "Markdown (*.md)",
+    "Match case",
     "Moderate",
     "Narrow",
     "Native C port of github.com/storytold/wordcraft (MIT/Apache-2.0).",
@@ -96,6 +97,9 @@ static const char *const tr_en[TR_N] = {
     "Red",
     "Redo",
     "References",
+    "Replace",
+    "Replace All",
+    "Replace with:",
     "Results",
     "Review",
     "Rich Text Format (*.rtf)",
@@ -124,9 +128,11 @@ static const char *const tr_en[TR_N] = {
     "Version",
     "View",
     "Views",
+    "Whole words",
     "Wide",
     "Word document (*.docx)",
     "Yellow",
+    "{count} replaced",
     "{selected} of {words} words",
     "{words} words",
 };
@@ -191,6 +197,7 @@ static const char *const tr_de[TR_N] = {
     "Sendungen",
     "R\303\244nder",
     "Markdown (*.md)",
+    "Gro\303\237-/Kleinschreibung beachten",
     "Mittel",
     "Schmal",
     "Native C-Portierung von github.com/storytold/wordcraft (MIT/Apache-2.0).",
@@ -226,6 +233,9 @@ static const char *const tr_de[TR_N] = {
     "Rot",
     "Wiederholen",
     "Verweise",
+    "Ersetzen",
+    "Alle ersetzen",
+    "Ersetzen durch:",
     "Ergebnisse",
     "\303\234berpr\303\274fen",
     "Rich Text Format (*.rtf)",
@@ -254,9 +264,11 @@ static const char *const tr_de[TR_N] = {
     "Version",
     "Ansicht",
     "Ansichten",
+    "Nur ganze W\303\266rter",
     "Breit",
     "Word-Dokument (*.docx)",
     "Gelb",
+    "{count} ersetzt",
     "W\303\266rter: {words}; ausgew\303\244hlt: {selected}",
     "W\303\266rter: {words}",
 };

@@ -557,6 +557,49 @@ int doc_delete_sel(Doc *d)
     return 1;
 }
 
+/* Treffer m[0..n) (je qlen Zeichen, aufsteigend, ohne Ueberlappung) durch
+ * r[0..rlen) ersetzen - ein Undo-Schritt. Der neue Text uebernimmt das
+ * Format des ersten ersetzten Zeichens. Cursor hinter den letzten Treffer. */
+int doc_replace_matches(Doc *d, const Pos *m, int32_t n, int32_t qlen, const wch *r, int32_t rlen)
+{
+    int32_t p0, p1, k, i, done = 0;
+    uint16_t *at;
+    if (n <= 0 || qlen <= 0)
+        return 0;
+    p0 = m[0].p;
+    p1 = m[n - 1].p;
+    if (p0 < 0 || p1 >= d->n || p1 < p0)
+        return 0;
+    if (!(at = malloc((rlen > 0 ? rlen : 1) * sizeof(uint16_t))))
+        return 0;
+    if (!undo_push(d, p0, p1 - p0 + 1, K_EDIT)) {
+        free(at);
+        return 0;
+    }
+    for (k = n - 1; k >= 0; k--) {
+        Para *p = d->p[m[k].p];
+        int32_t o = m[k].o;
+        if (m[k].p < p0 || m[k].p > p1 || o < 0 || o + qlen > p->len)
+            continue;
+        for (i = 0; i < rlen; i++)
+            at[i] = p->a[o];
+        para_del(p, o, qlen);
+        if (rlen && !para_ins(p, o, r, at, rlen))
+            break;
+        done++;
+    }
+    free(at);
+    for (i = p0; i <= p1; i++)
+        d->p[i]->nl = 0;
+    d->caret.p = d->anchor.p = m[n - 1].p;
+    d->caret.o = d->anchor.o = m[n - 1].o + rlen;
+    if (d->caret.o > d->p[d->caret.p]->len)
+        d->caret.o = d->anchor.o = d->p[d->caret.p]->len;
+    set_chg(d, p0, p1 - p0 + 1, p1 - p0 + 1);
+    undo_commit(d, p1 - p0 + 1, K_EDIT);
+    return done;
+}
+
 int doc_insert_frag(Doc *d, const Frag *f)
 {
     Para *cur, **neu;

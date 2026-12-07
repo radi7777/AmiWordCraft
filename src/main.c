@@ -42,6 +42,10 @@ static BOOL timed_key(struct IntuiMessage *m)
             ui_run("nav.find");
             return FALSE;
         }
+        if (ctrl && c == 8) {
+            ui_run("nav.replace");
+            return FALSE;
+        }
         if (ctrl && c < 32) {
             static const char *const k[27] = { 0,
                 "select.all", "format.bold", "edit.copy", 0, "para.alignCenter", 0, 0, 0,

@@ -13,10 +13,15 @@
 #include "ui.h"
 
 #define QMAX 40
-#define RMAX 200
-static wch q[QMAX + 1];
-static LONG qn;
-static BOOL focus;
+#define RMAX 2000
+static wch q[QMAX + 1], rq[QMAX + 1];   /* Suchen nach / Ersetzen durch */
+static LONG qn, rqn;
+static LONG focus;                      /* 0 keins, 1 Suchfeld, 2 Ersetzenfeld */
+static BOOL rmode, mcase, whole;        /* Ersetzen sichtbar, Gross/klein, ganze Woerter */
+static LONG nrep = -1;                  /* zuletzt ersetzt (Anzeige) */
+static LONG rfx, rfy;                   /* Ersetzenfeld (Breite/Hoehe wie Suchfeld) */
+static LONG b1x, b1w, b2x, b2w, b2y, by, bh;   /* Knoepfe Ersetzen / Alle ersetzen */
+static LONG cy1, cy2, ch;               /* Optionszeilen */
 static Pos res[RMAX];
 static LONG nres, cur = -1;             /* aktuelles Ergebnis */
 static ULONG sig;                       /* Gliederung/Ergebnisse zuletzt gezeichnet */
@@ -29,6 +34,12 @@ static wch low(wch c)
     if ((c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7))
         return c + 32;
     return c;
+}
+
+static BOOL isw(wch c)
+{
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+           (c >= 0xC0 && c != 0xD7 && c != 0xF7 && c < 0x2000);
 }
 
 static BOOL is_head(const Para *p) { return p->style == ST_HEAD1 || p->style == ST_HEAD2; }
@@ -78,8 +89,14 @@ static void search(void)
     for (i = 0; i < D->n && nres < RMAX; i++) {
         Para *p = D->p[i];
         for (j = 0; j + qn <= p->len && nres < RMAX; j++) {
-            for (k = 0; k < qn && low(p->t[j + k]) == low(q[k]); k++)
-                ;
+            if (mcase)
+                for (k = 0; k < qn && p->t[j + k] == q[k]; k++)
+                    ;
+            else
+                for (k = 0; k < qn && low(p->t[j + k]) == low(q[k]); k++)
+                    ;
+            if (k == qn && whole && ((j > 0 && isw(p->t[j - 1])) || (j + qn < p->len && isw(p->t[j + qn]))))
+                k = 0;
             if (k == qn) {
                 res[nres].p = i;
                 res[nres++].o = j;
@@ -101,7 +118,7 @@ static LONG cur_head(void)
 
 static ULONG state_sig(void)
 {
-    ULONG h = 5381 + qn * 7 + (focus ? 1 : 0) + cur * 131;
+    ULONG h = 5381 + qn * 7 + focus + cur * 131 + rqn * 977 + rmode * 3 + mcase * 5 + whole * 11 + nrep * 13;
     LONG i, j;
     if (qn)
         return h ^ (nres << 16);
@@ -130,21 +147,79 @@ void nav_draw(void)
     y += u + (ecs ? 6 : 10);
     /* Suchfeld */
     fx = x; fy = y; fw = w; fh = u + (ecs ? 4 : 8);
-    gfx_fill(fx, fy, fw, fh, focus ? C_ACCENT : C_UIDIM);
+    gfx_fill(fx, fy, fw, fh, focus == 1 ? C_ACCENT : C_UIDIM);
     gfx_fill(fx + 1, fy + 1, fw - 2, fh - 2, C_FIELD);
     if (qn) {
         utf8(buf, sizeof(buf), q, qn);
         font_text(fui, fx + 5, fy + (fh - u) / 2, buf, C_UITEXT, C_FIELD);
-    } else if (!focus)
+    } else if (focus != 1)
         font_text(fui, fx + 5, fy + (fh - u) / 2, T("Search document"), C_UIDIM, C_FIELD);
-    if (focus)
+    if (focus == 1)
         gfx_fill(fx + 5 + (qn ? font_textw(fui, buf) : 0) + 1, fy + 3, 1, fh - 6, C_UITEXT);
     y += fh + (ecs ? 8 : 14);
+    if (rmode) {
+        LONG g = ecs ? 6 : 10, bw;
+        /* Ersetzen durch */
+        rfx = x; rfy = y;
+        gfx_fill(rfx, rfy, fw, fh, focus == 2 ? C_ACCENT : C_UIDIM);
+        gfx_fill(rfx + 1, rfy + 1, fw - 2, fh - 2, C_FIELD);
+        if (rqn) {
+            utf8(buf, sizeof(buf), rq, rqn);
+            font_text(fui, rfx + 5, rfy + (fh - u) / 2, buf, C_UITEXT, C_FIELD);
+        } else if (focus != 2)
+            font_text(fui, rfx + 5, rfy + (fh - u) / 2, T("Replace with:"), C_UIDIM, C_FIELD);
+        if (focus == 2)
+            gfx_fill(rfx + 5 + (rqn ? font_textw(fui, buf) : 0) + 1, rfy + 3, 1, fh - 6, C_UITEXT);
+        y += fh + g;
+        /* Knoepfe nebeneinander, sonst untereinander */
+        bh = u + (ecs ? 6 : 10);
+        b1w = font_textw(fui, T("Replace")) + (ecs ? 14 : 24);
+        b2w = font_textw(fui, T("Replace All")) + (ecs ? 14 : 24);
+        b1x = x;
+        by = y;
+        if (b1w + b2w + g <= w) { b2x = x + b1w + g; b2y = y; }
+        else { b2x = x; b2y = y + bh + g; }
+        for (bw = 0; bw < 2; bw++) {
+            LONG xx = bw ? b2x : b1x, yy = bw ? b2y : by, ww = bw ? b2w : b1w;
+            const char *t = bw ? T("Replace All") : T("Replace");
+            gfx_fill(xx, yy, ww, bh, C_UIDIM);
+            gfx_fill(xx + 1, yy + 1, ww - 2, bh - 2, C_FIELD);
+            font_text(fui, xx + (ww - font_textw(fui, t)) / 2, yy + (bh - u) / 2, t, C_UITEXT, C_FIELD);
+        }
+        y = b2y + bh + g;
+        /* Optionen */
+        ch = u + 4;
+        for (bw = 0; bw < 2; bw++) {
+            LONG bx = ecs ? 9 : 12;
+            BOOL on = bw ? whole : mcase;
+            if (bw) cy2 = y; else cy1 = y;
+            gfx_fill(x, y + (ch - bx) / 2, bx, bx, C_UIDIM);
+            gfx_fill(x + 1, y + (ch - bx) / 2 + 1, bx - 2, bx - 2, on ? C_ACCENT : C_FIELD);
+            strcpy(buf, bw ? T(N_("Whole words")) : T(N_("Match case")));
+            fit(fui, buf, w - bx - 6);
+            font_text(fui, x + bx + 6, y + 2, buf, C_UITEXT, C_CHROME);
+            y += ch + 2;
+        }
+        y += ecs ? 4 : 8;
+    }
     rowh = u + (ecs ? 4 : 8);
     nrow = 0;
     if (qn) {
         /* Ergebnisse */
-        if (nres) {
+        if (nrep >= 0) {
+            char tmp[80];
+            strcpy(tmp, T("{count} replaced"));
+            {
+                char *ph = strstr(tmp, "{count}");
+                if (ph) {
+                    char rest[80];
+                    strcpy(rest, ph + 7);
+                    sprintf(ph, "%ld", (long)nrep);
+                    strcat(tmp, rest);
+                }
+            }
+            strcpy(buf, tmp);
+        } else if (nres) {
             sprintf(buf, "%s: %ld%s", T("Results"), (long)nres, nres == RMAX ? "+" : "");
         } else
             strcpy(buf, T("No results"));
@@ -281,17 +356,71 @@ void nav_show(BOOL on)
 {
     BOOL ecs = gfx_mode == GFX_ECS;
     navw = on ? (ecs ? 168 : SH >= 1000 ? 300 : 240) : 0;
-    if (!on)
-        focus = FALSE;
+    if (!on) {
+        focus = 0;
+        rmode = FALSE;
+    }
     ui_draw_all();
 }
 
 /* Ctrl+F / Suchen: Bereich oeffnen, Suchfeld aktiv */
 void nav_find(void)
 {
-    focus = TRUE;
+    focus = 1;
     if (!navw)
         nav_show(TRUE);
+    else
+        nav_draw();
+}
+
+/* Ctrl+H / Ersetzen: wie Suchen, mit Ersetzenfeld */
+void nav_replace(void)
+{
+    rmode = TRUE;
+    focus = qn ? 2 : 1;
+    if (!navw)
+        nav_show(TRUE);
+    else
+        nav_draw();
+}
+
+/* Ersetzen: aktuellen Treffer (wenn markiert) ersetzen, dann zum naechsten */
+static void do_replace(BOOL all)
+{
+    Pos oc = D->caret, oa = D->anchor, a, b;
+    LONG i, n;
+    if (!qn)
+        return;
+    search();
+    nrep = -1;
+    if (all) {
+        n = nres ? doc_replace_matches(D, res, nres, qn, rq, rqn) : 0;
+        if (n)
+            ui_after_edit(oc, oa, TRUE);
+        search();
+        nrep = n;
+        nav_draw();
+        return;
+    }
+    if (!nres) {
+        nav_draw();
+        return;
+    }
+    doc_sel(D, &a, &b);
+    for (i = 0; i < nres; i++)
+        if (res[i].p == a.p && res[i].o == a.o && b.p == a.p && b.o == a.o + qn)
+            break;
+    if (i < nres) {
+        doc_replace_matches(D, &res[i], 1, qn, rq, rqn);
+        ui_after_edit(oc, oa, TRUE);
+        search();
+    }
+    /* naechster Treffer ab dem Cursor, sonst wieder von vorn */
+    for (i = 0; i < nres; i++)
+        if (pos_cmp(res[i], D->caret) >= 0)
+            break;
+    if (nres)
+        select_res(i < nres ? i : 0);
     else
         nav_draw();
 }
@@ -299,12 +428,12 @@ void nav_find(void)
 void nav_blur(void)
 {
     if (focus) {
-        focus = FALSE;
+        focus = 0;
         nav_draw();
     }
 }
 
-BOOL nav_has_focus(void) { return focus; }
+BOOL nav_has_focus(void) { return focus != 0; }
 
 BOOL nav_click(LONG x, LONG y)
 {
@@ -312,9 +441,16 @@ BOOL nav_click(LONG x, LONG y)
     if (!navw || x >= navw || y < vtop || y >= vbot)
         return FALSE;
     if (y >= fy && y < fy + fh) {
-        focus = TRUE;
+        focus = 1;
         nav_draw();
         return TRUE;
+    }
+    if (rmode) {
+        if (y >= rfy && y < rfy + fh) { focus = 2; nav_draw(); return TRUE; }
+        if (y >= by && y < by + bh && x >= b1x && x < b1x + b1w) { do_replace(FALSE); return TRUE; }
+        if (y >= b2y && y < b2y + bh && x >= b2x && x < b2x + b2w) { do_replace(TRUE); return TRUE; }
+        if (y >= cy1 && y < cy1 + ch) { mcase = !mcase; search(); nrep = -1; nav_draw(); return TRUE; }
+        if (y >= cy2 && y < cy2 + ch) { whole = !whole; search(); nrep = -1; nav_draw(); return TRUE; }
     }
     if (y >= ly0 - 2 && (r = (y - ly0 + 2) / rowh) < nrow) {
         if (qn)
@@ -323,7 +459,7 @@ BOOL nav_click(LONG x, LONG y)
             Pos a;
             a.p = rowp[r];
             a.o = 0;
-            focus = FALSE;
+            focus = 0;
             go(a, a, TRUE);
             nav_draw();
         }
@@ -336,15 +472,35 @@ BOOL nav_key(UWORD c, BOOL shift)
 {
     if (!focus)
         return FALSE;
+    nrep = -1;
     if (c == 27) {
-        focus = FALSE;
+        focus = 0;
         if (qn) { qn = 0; nres = 0; cur = -1; }
+        rmode = FALSE;
+        nav_draw();
+        return TRUE;
+    }
+    if (c == 9) {                       /* Tab: zwischen den Feldern */
+        if (rmode)
+            focus = focus == 1 ? 2 : 1;
         nav_draw();
         return TRUE;
     }
     if (c == 13) {
-        if (nres)
+        if (focus == 2)
+            do_replace(FALSE);
+        else if (nres)
             select_res(cur < 0 ? 0 : shift ? (cur + nres - 1) % nres : (cur + 1) % nres);
+        return TRUE;
+    }
+    if (focus == 2) {
+        if (c == 8) {
+            if (rqn) rqn--;
+        } else if (c >= 32 && (c < 127 || c >= 160) && rqn < QMAX)
+            rq[rqn++] = c;
+        else
+            return FALSE;
+        nav_draw();
         return TRUE;
     }
     if (c == 8) {
@@ -358,7 +514,7 @@ BOOL nav_key(UWORD c, BOOL shift)
         top_row = 0;
         search();
     } else
-        return c != 9;
+        return FALSE;
     nav_draw();
     return TRUE;
 }

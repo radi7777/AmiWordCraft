@@ -603,7 +603,10 @@ static void draw_ribbon(LONG mask)
     GROUP_BEGIN();
     gw = font_textw(fui, T("Find")) > font_textw(fui, T("Select All")) ? font_textw(fui, T("Find")) : font_textw(fui, T("Select All"));
     if (x + gw + 16 < SW) {             /* nur wenn die Gruppe ganz passt (ECS, deutsch) */
+        LONG x2 = x + font_textw(fui, T("Find")) + 28;
         gw = text_btn(fui, x, r1, T("Find"), "nav.find", FALSE, FALSE);
+        if (x2 + font_textw(fui, T("Replace")) + 16 < SW)
+            gw = text_btn(fui, x2, r1, T("Replace"), "nav.replace", FALSE, FALSE);
         i = text_btn(fui, x, r2, T("Select All"), "select.all", FALSE, FALSE);
         x = gw > i ? gw : i;
         GROUP_END(N_("Editing"));
@@ -1477,6 +1480,7 @@ BOOL ui_save(BOOL as)
 }
 
 LONG ui_ask_save(void) { return ask_save(); }
+void ui_after_edit(Pos oc, Pos oa, BOOL ok) { after_edit(oc, oa, ok); }
 
 /* Exportieren: Kopie in einem anderen Format, der Dokumentname bleibt */
 void ui_export(LONG kind)
@@ -1577,7 +1581,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
     { "view.ruler", cmd_ruler }, { "view.printLayout", cmd_nothing },
-    { "view.navigationPane", cmd_navpane }, { "nav.find", nav_find },
+    { "view.navigationPane", cmd_navpane }, { "nav.find", nav_find }, { "nav.replace", nav_replace },
 };
 
 /* "id?arg": Parameter landet in ui_arg (wie die JSON-Parameter upstream) */
@@ -1646,6 +1650,9 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Paste")), "V", "edit.paste");
     nmadd(NM_ITEM, 0, 0, 0);
     nmadd(NM_ITEM, L1(T("Select All")), "A", "select.all");
+    nmadd(NM_ITEM, 0, 0, 0);
+    nmadd(NM_ITEM, L1(T("Find")), "F", "nav.find");
+    nmadd(NM_ITEM, L1(T("Replace")), "H", "nav.replace");
     nmadd(NM_TITLE, L1(T("Insert")), 0, 0);
     nmadd(NM_ITEM, L1(T("Page numbering")), 0, "insert.pageNumber");
     nmadd(NM_TITLE, L1(T("Format")), 0, 0);

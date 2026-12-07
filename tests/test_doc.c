@@ -242,6 +242,26 @@ int main(void)
         CHECK(d->nundo == 0);
     }
     doc_free(d);
+
+    /* Alle ersetzen: ein Undo-Schritt, Format bleibt, Laengen aendern sich */
+    {
+        Doc *e = doc_new();
+        Pos m[3];
+        static const wch rw[] = { 'H', 'u', 'n', 'd' };
+        type(e, "Katze und Katze|noch eine Katze");
+        doc_set_caret(e, P(0, 10), 0);
+        doc_set_caret(e, P(0, 15), 1);
+        doc_toggle_attr(e, A_BOLD);
+        m[0] = P(0, 0); m[1] = P(0, 10); m[2] = P(1, 10);
+        CHECK(doc_replace_matches(e, m, 3, 5, rw, 4) == 3);
+        CHECK(!strcmp(str(e), "Hund und Hund|noch eine Hund"));
+        CHECK(FL(e, 0, 9) & A_BOLD);            /* ersetztes Wort bleibt fett */
+        CHECK(!(FL(e, 0, 0) & A_BOLD));
+        CHECK(e->caret.p == 1 && e->caret.o == 14);
+        doc_undo(e);
+        CHECK(!strcmp(str(e), "Katze und Katze|noch eine Katze"));
+        doc_free(e);
+    }
     printf("doc: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
