@@ -21,15 +21,16 @@
 #include <stdio.h>
 #include <string.h>
 #include "awc.h"
+#include "pdf.h"
 #include "stb_truetype.h"
 
 LONG font_deflicker = 1;
 
 /* Fontdateien nur einmal laden */
 #define NFILES 32
-static struct { char path[128]; UBYTE *data; LONG refs; } files[NFILES];
+static struct { char path[128]; UBYTE *data; LONG refs, len; } files[NFILES];
 
-static UBYTE *load_file(const char *path)
+static UBYTE *load_file(const char *path, LONG *flen)
 {
     LONG i, len;
     BPTR fh;
@@ -37,6 +38,7 @@ static UBYTE *load_file(const char *path)
     for (i = 0; i < NFILES; i++)
         if (files[i].data && !strcmp(files[i].path, path)) {
             files[i].refs++;
+            *flen = files[i].len;
             return files[i].data;
         }
     for (i = 0; i < NFILES && files[i].data; i++)
@@ -55,6 +57,8 @@ static UBYTE *load_file(const char *path)
         strncpy(files[i].path, path, 127);
         files[i].data = d;
         files[i].refs = 1;
+        files[i].len = len;
+        *flen = len;
     }
     return d;
 }
@@ -250,7 +254,7 @@ Font *font_load(const char *path, LONG px)
         return NULL;
     fi = AllocVec(sizeof(stbtt_fontinfo), MEMF_ANY | MEMF_CLEAR);
     f->info = fi;
-    if (!fi || !(f->data = load_file(path)) ||
+    if (!fi || !(f->data = load_file(path, &f->len)) ||
         !stbtt_InitFont(fi, f->data, stbtt_GetFontOffsetForIndex(f->data, 0))) {
         font_free(f);
         return NULL;
@@ -388,6 +392,10 @@ LONG font_char(Font *f, LONG x64, LONG y, UWORD c, LONG col, LONG mid)
     LONG x;
     if (!g)
         return 0;
+    if (pdf_on) {
+        pdf_text(f, x64, y, c, gfx_rgb(col));
+        return g->adv;
+    }
     if (g->w) {
         x = ((x64 + 32) >> 6) + g->xoff;
         gfx_glyph(x, y + g->yoff, g, col, mid);

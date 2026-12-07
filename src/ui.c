@@ -29,6 +29,7 @@
 #include "fontdb.h"
 #include "i18n_tab.h"
 #include "stb_image.h"
+#include "pdf.h"
 
 /* ---------- Sprache ---------- */
 BOOL lang_de;
@@ -2111,16 +2112,44 @@ BOOL ui_save(BOOL as)
 LONG ui_ask_save(void) { return ask_save(); }
 void ui_after_edit(Pos oc, Pos oa, BOOL ok) { after_edit(oc, oa, ok); ui_title(); }
 
+/* PDF: Seiten ueber den Druckweg, die Zeichenbefehle gehen an pdf.c */
+static UBYTE *make_pdf(LONG *len)
+{
+    static ULONG dummy;
+    LONG pages, w, h, pg;
+    UBYTE *r;
+    sys_busy(TRUE);
+    gfx_target(&dummy, 1, 1);           /* Schriften im RTG-Format, nichts landet auf dem Schirm */
+    pages = view_print_begin(PDF_DPI, &w, &h);
+    if (!pdf_begin()) {
+        pdf_abort();
+        r = NULL;
+    } else {
+        for (pg = 0; pg < pages; pg++) {
+            pdf_page_begin(D->pg_w, D->pg_h);
+            view_print_band(pg, 0, h);
+            pdf_page_end();
+        }
+        r = pdf_finish(len);
+    }
+    gfx_target(NULL, 0, 0);
+    view_print_end();
+    sys_busy(FALSE);
+    view_draw_all();
+    view_flush();
+    return r;
+}
+
 /* Exportieren: Kopie in einem anderen Format, der Dokumentname bleibt */
 void ui_export(LONG kind)
 {
-    static const char *const ext[4] = { ".docx", ".txt", ".md", ".rtf" };
+    static const char *const ext[5] = { ".docx", ".txt", ".md", ".rtf", ".pdf" };
     char cur[256], path[256];
     UBYTE *s = NULL;
     LONG len = 0;
     BOOL ok = FALSE;
     char *dot;
-    if (kind < 0 || kind > 3)
+    if (kind < 0 || kind > 4)
         return;
     strcpy(cur, ui_file[0] ? ui_file : T("Document1"));
     dot = strrchr(cur, '.');
@@ -2131,6 +2160,8 @@ void ui_export(LONG kind)
         return;
     if (kind == 0)
         s = docx_write(D, (int32_t *)&len);
+    else if (kind == 4)
+        s = make_pdf(&len);
     else if (kind == 2)
         s = export_md(D, (int32_t *)&len);
     else if (kind == 3)

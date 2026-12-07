@@ -17,6 +17,7 @@
 #include "view.h"
 #include "fontdb.h"
 #include "stb_image.h"
+#include "pdf.h"
 
 Doc *D;
 LONG pagex, pagew, textx, textw, vtop, vbot, sbx, sbw, caretw, hl;
@@ -750,8 +751,10 @@ static void draw_line(LONG pi, LONG l)
             Img *im = doc_img(IMG_ID(p->t[i]));
             LONG iw = im ? view_tw(im->w) : 0, ih = im ? view_tw(im->h) : 0;
             LONG ix = textx + (x >> 6), iy = base - ih;
-            const ULONG *px = iy < vbot && iy + ih > vtop ? img_px(IMG_ID(p->t[i]), iw, ih) : NULL;
-            if (px)
+            const ULONG *px = !pdf_on && iy < vbot && iy + ih > vtop ? img_px(IMG_ID(p->t[i]), iw, ih) : NULL;
+            if (pdf_on)
+                pdf_image(IMG_ID(p->t[i]), ix, iy, iw, ih);
+            else if (px)
                 gfx_image(ix, iy, iw, ih, px);
             else if (iw > 0 && ih > 0) {    /* Platzhalter */
                 gfx_fill(ix, iy, iw, 1, C_UIDIM);
@@ -770,7 +773,7 @@ static void draw_line(LONG pi, LONG l)
         }
         if (p->t[i] != '\t' && p->t[i] != ' ')
             font_char(f, (textx << 6) + x, bs, p->t[i], col, mid);
-        else if (view_show_marks) {             /* Leerzeichen als Punkt, Tab als Pfeil */
+        else if (view_show_marks && !printing) {   /* Leerzeichen als Punkt, Tab als Pfeil */
             UWORD mc = p->t[i] == ' ' ? 0xB7 : 0x2192;
             Glyph *mg = font_glyph(f, mc);
             LONG mx = p->t[i] == ' ' && mg ? x + (w - mg->adv) / 2 : x;
@@ -786,7 +789,7 @@ static void draw_line(LONG pi, LONG l)
         x += w;
     }
     /* Absatzmarke am Ende der letzten Zeile */
-    if (view_show_marks && l == p->lnl - 1) {
+    if (view_show_marks && !printing && l == p->lnl - 1) {
         UWORD al = p->len ? p->a[p->len - 1] : 0;
         font_char(view_font(p->style, al), (textx << 6) + x, base, 0xB6, C_UIDIM, -1);
     }

@@ -27,6 +27,7 @@
 #include <clib/alib_protos.h>
 #include <string.h>
 #include "awc.h"
+#include "pdf.h"
 
 LONG SW, SH, gfx_mode;
 struct Window *win;
@@ -319,9 +320,16 @@ void gfx_noclip(void)
     gfx_clip(0, 0, SW, SH);
 }
 
+ULONG gfx_rgb(LONG col) { return rcol(col) & 0xFFFFFF; }
+
 void gfx_fill(LONG x, LONG y, LONG w, LONG h, LONG col)
 {
     LONG x1 = x + w, y1 = y + h;
+    if (pdf_on) {                       /* PDF: Papier ist weiss, nur der Rest zaehlt */
+        if (col != C_PAPER)
+            pdf_rect(x, y, w, h, gfx_rgb(col));
+        return;
+    }
     if (x < cx0) x = cx0;
     if (y < cy0) y = cy0;
     if (x1 > cx1) x1 = cx1;

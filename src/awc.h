@@ -83,6 +83,7 @@ typedef struct Glyph {
 
 typedef struct Font {
     UBYTE *data;
+    LONG  len;              /* Groesse der Fontdatei (PDF bettet sie ein) */
     void  *info;            /* stbtt_fontinfo */
     LONG  px;               /* Pixelgroesse (em) */
     LONG  ascent, descent, lineh;   /* Pixel */
@@ -110,5 +111,6 @@ UWORD  utf8_next(const char **s);
 void gfx_glyph(LONG x, LONG y, Glyph *g, LONG col, LONG mid);
 /* Bild w*h aus ARGB-Pixeln (ECS: gerastert auf Schwarz/Grau/Weiss) */
 void gfx_image(LONG x, LONG y, LONG w, LONG h, const ULONG *px);
+ULONG gfx_rgb(LONG col);            /* logische oder direkte Farbe -> 0xRRGGBB */
 
 #endif

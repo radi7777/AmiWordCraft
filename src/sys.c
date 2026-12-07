@@ -243,3 +243,9 @@ UBYTE *clip_read(LONG *len)
     free(all);
     return res;
 }
+
+void sys_busy(BOOL on)
+{
+    if (win)
+        SetWindowPointer(win, WA_BusyPointer, on, WA_PointerDelay, TRUE, TAG_DONE);
+}
