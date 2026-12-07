@@ -300,6 +300,24 @@ Tests: doc 58/58, docx/export 10/10 (Mac und 030 -O3).
 Offen: Drucken (printer.device) folgt mit M5. Tabellen und Bilder bleiben unbearbeitbar,
 bis das Dokumentmodell sie kennt.
 
+## 15. M5-Zwischenstand (07.12.2026)
+
+Umgesetzt:
+- **Suchen und Ersetzen** (Ctrl+H, Menüband „Ersetzen“, Menü Bearbeiten) im Navigationsbereich:
+  Ersetzen / Alle ersetzen, Groß-/Kleinschreibung, nur ganze Wörter. „Alle ersetzen“ ist ein
+  Rückgängig-Schritt und behält das Zeichenformat.
+- **Drucken** (Backstage > Drucken, Kopien, Fortschritt, Esc bricht ab) über printer.device:
+  Seiten werden mit 150 dpi in ARGB-Streifen gezeichnet (eigene Schriften im Druckmodus),
+  auf 16 Graustufen + 6x6x6-Farbwürfel reduziert und je Seite per `PRD_DUMPRPORTTAGS` mit
+  `DRPA_SourceHook` in echter Größe ausgegeben. printer.device < V44: 8-Ebenen-Streifen.
+  Druckereinheit 0 oder `ENV:AmiWordCraft/printunit`.
+
+Prüfung: PostScript-Treiber nach printtofile.device auf einer eigenen Einheit, PostScript-Bilder
+mit eigenem Dekoder ausgewertet; PiStorm (RTG) und 68030 (ECS) liefern byte-identische Ausgabe.
+Hinweis: Der PostScript-Treiber braucht `ENV:Sys/printerps.prefs`, sonst druckt er schwarze Seiten.
+
+Offen für die Beta: Updater, Release auf GitHub und Aminet (braucht ein Repository).
+
 ## 9. Offene Fragen an dich
 
 ~~1./2.~~ geklärt 07.12.2026 (030 echt vorhanden; ECS = eigener Interlace-Screen, 4 Farben).
