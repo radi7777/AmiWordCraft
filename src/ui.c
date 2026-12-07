@@ -1480,7 +1480,7 @@ BOOL ui_save(BOOL as)
 }
 
 LONG ui_ask_save(void) { return ask_save(); }
-void ui_after_edit(Pos oc, Pos oa, BOOL ok) { after_edit(oc, oa, ok); }
+void ui_after_edit(Pos oc, Pos oa, BOOL ok) { after_edit(oc, oa, ok); ui_title(); }
 
 /* Exportieren: Kopie in einem anderen Format, der Dokumentname bleibt */
 void ui_export(LONG kind)
