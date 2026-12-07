@@ -772,7 +772,10 @@ static void draw_line(LONG pi, LONG l)
             x += w;
             continue;
         }
-        if (p->t[i] != '\t' && p->t[i] != ' ')
+        if (p->t[i] == 0xA0 && view_show_marks && !printing) {     /* geschuetztes Leerzeichen: ° */
+            Glyph *mg = font_glyph(f, 0xB0);
+            font_char(f, (textx << 6) + x + (mg ? (w - mg->adv) / 2 : 0), base, 0xB0, C_UIDIM, -1);
+        } else if (p->t[i] != '\t' && p->t[i] != ' ')
             font_char(f, (textx << 6) + x, bs, p->t[i], col, mid);
         else if (view_show_marks && !printing) {   /* Leerzeichen als Punkt, Tab als Pfeil */
             UWORD mc = p->t[i] == ' ' ? 0xB7 : 0x2192;
@@ -1240,6 +1243,27 @@ void view_pos_xy(Pos c, LONG *x, LONG *y, LONG *h)
     *x = textx + (char_x(p, l, c.o) >> 6);
     *y = sy(p->ly[l]);
     *h = p->lh[l];
+}
+
+void view_goto_page(LONG pg)
+{
+    LONG i, l, top = (pg - 1) * pstride;
+    Pos oc = D->caret, oa = D->anchor, c = { D->n - 1, D->p[D->n - 1]->len };
+    for (i = 0; i < D->n; i++) {        /* erste Zeile, die auf dieser Seite beginnt */
+        Para *p = D->p[i];
+        for (l = 0; l < p->lnl; l++)
+            if (p->ly[l] >= top) {
+                c.p = i;
+                c.o = p->ls[l];
+                goto found;
+            }
+    }
+found:
+    doc_set_caret(D, c, 0);
+    view_caret_moved(oc, oa);
+    view_scroll_to(top);
+    view_ensure_caret();
+    view_flush();
 }
 
 void view_word_at(Pos c, Pos *a, Pos *b)

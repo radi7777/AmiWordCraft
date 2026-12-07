@@ -315,6 +315,31 @@ int main(void)
         CHECK(FL(e, 0, 1) == (A_SUP | A_BOLD) && e->p[0]->style == ST_HEAD3);
         doc_free(e);
     }
+    /* Format uebertragen: Zeichenformat auf Teilauswahl, Absatzformat nur bei ganzem Absatz */
+    {
+        Doc *e = doc_new();
+        Para src;
+        type(e, "Quelle|Ziel eins|Ziel zwei");
+        doc_set_caret(e, P(0, 0), 0);
+        doc_set_caret(e, P(0, 6), 1);
+        doc_toggle_attr(e, A_BOLD);
+        doc_set_align(e, AL_CENTER);
+        doc_set_style(e, ST_HEAD2);
+        src = *e->p[0];
+        doc_set_caret(e, P(1, 0), 0);
+        doc_set_caret(e, P(1, 4), 1);       /* "Ziel": Teil des Absatzes */
+        CHECK(doc_paint_format(e, e->p[0]->a[0], &src));
+        CHECK(FL(e, 1, 0) == A_BOLD && FL(e, 1, 5) == 0 && e->p[1]->align == AL_LEFT);
+        doc_set_caret(e, P(2, 0), 0);
+        doc_set_caret(e, P(2, 9), 1);       /* ganzer Absatz */
+        CHECK(doc_paint_format(e, e->p[0]->a[0], &src));
+        CHECK(FL(e, 2, 8) == A_BOLD && e->p[2]->align == AL_CENTER && e->p[2]->style == ST_HEAD2);
+        doc_undo(e);
+        CHECK(FL(e, 2, 8) == 0 && e->p[2]->align == AL_LEFT);
+        doc_set_caret(e, P(2, 2), 0);
+        CHECK(!doc_paint_format(e, 0, NULL));   /* ohne Auswahl nichts */
+        doc_free(e);
+    }
     /* Tabellen: einfuegen, Zellgrenzen, Zeilen/Spalten, Tab, Undo */
     {
         Doc *e = doc_new();

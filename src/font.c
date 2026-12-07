@@ -365,6 +365,8 @@ Glyph *font_glyph(Font *f, UWORD c)
         return g;
     if (!(g = AllocVec(sizeof(Glyph), MEMF_ANY | MEMF_CLEAR)))
         return NULL;
+    if (c == 0x2011 && !stbtt_FindGlyphIndex(fi, c))
+        c = '-';                    /* geschuetzter Bindestrich */
     if (c != ' ' && c != 0xA0 && !stbtt_FindGlyphIndex(fi, c))
         c = '?';                    /* fehlt im Font */
     stbtt_GetCodepointHMetrics(fi, c, &adv, &lsb);

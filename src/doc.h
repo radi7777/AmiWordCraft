@@ -182,6 +182,7 @@ int   doc_clear_format(Doc *d);                  /* Zeichen- und Absatzformat au
 enum { CASE_SENTENCE, CASE_LOWER, CASE_UPPER, CASE_WORDS, CASE_TOGGLE };
 int   doc_change_case(Doc *d, int mode);         /* nur mit Auswahl */
 uint16_t doc_attr_at_caret(Doc *d);
+int   doc_paint_format(Doc *d, uint16_t attr, const Para *src);    /* Format uebertragen */
 int   doc_set_list(Doc *d, int type);            /* umschalten fuer die Auswahl */
 int   doc_list_level(Doc *d, int delta);
 int   doc_autolist(Doc *d);                      /* nach Leerzeichen aufrufen */

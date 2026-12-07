@@ -342,6 +342,9 @@ static const char *ui_arg = "";      /* Teil nach "?" im Befehl */
 static LONG hil_x, case_x, case_y, style_x, style_y, zoom_x, zoom_y;
 static LONG zs_minus, zs_pct, zs_plus, zs_end;      /* Zoom in der Statusleiste */
 static LONG st_lang0, st_lang1;                     /* Sprache in der Statusleiste */
+static LONG st_wc0, st_wc1;                         /* Woerter: oeffnet "Woerter zaehlen" */
+static BOOL fp_on;                                  /* Format uebertragen aktiv */
+static LONG sym_bx, sym_by;                         /* Symbol-Klappliste unter dem Ribbon-Knopf */
 static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im Ribbon */
 static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
@@ -419,6 +422,12 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         grp_end(&x, N_("Header & Footer"));
         x = text_btn(fui, x, r1, T("Date & Time"), "insert.dateTime", FALSE, FALSE);
         grp_end(&x, N_("Text"));
+        sym_bx = x;
+        sym_by = r2 + fui->lineh + 2;
+        w = text_btn(fui, x, r1, "\xCE\xA9", "insert.symbol?r", FALSE, FALSE);    /* Omega als Symbol */
+        gw = text_btn(fui, x, r2, T("Symbol"), "insert.symbol?r", FALSE, FALSE);
+        x = w > gw ? w : gw;
+        grp_end(&x, N_("Symbols"));
         /* Tabelle: kleines Raster als Symbol, darunter der Name.
            ECS in einer Tabelle: statt des Symbols "Loeschen", damit alles auf den Schirm passt */
         {
@@ -500,6 +509,7 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             rfill(x + 10 + font_textw(fuib, "ABC") + i * 2, r1 + fui->lineh - 4 - i * 2, 2, 2, C_ACCENT);
         radd(x, r1, w - x, r2 - r1, "review.spelling");
         x = w;
+        x = text_btn(fui, x + 2, r2, T("Word Count"), "review.wordCount", FALSE, FALSE);
         grp_end(&x, N_("Proofing"));
         lang_x = x;
         lang_y = r1 + fui->lineh + 2;
@@ -613,6 +623,8 @@ static void draw_ribbon(LONG mask)
     gw = text_btn(fui, w + 2, r1, T("Cut"), "edit.cut", FALSE, !doc_has_sel(D));
     i = text_btn(fui, w + 2, r2, T("Copy"), "edit.copy", FALSE, !doc_has_sel(D));
     x = gw > i ? gw : i;
+    if (!ecs)                           /* ECS: nur im Menue und mit Strg+Umschalt+C/V */
+        x = text_btn(fui, x + 2, r1 + u / 2, T("Format Painter"), "edit.formatPainter", fp_on, FALSE);
     GROUP_END(N_("Clipboard"));
 
     /* Schriftart */
@@ -954,6 +966,13 @@ void ui_status(void)
     else
         sprintf(buf, "%s    %s    ", b, a);
     font_text(fui, 10, y, buf, C_UIDIM, -1);
+    if (!smsg[0]) {
+        char t[100];
+        sprintf(t, "%s    ", b);
+        st_wc0 = 10 + font_textw(fui, t);
+        st_wc1 = st_wc0 + font_textw(fui, a);
+    } else
+        st_wc0 = st_wc1 = 0;
     if (!smsg[0]) {                     /* Pruefsprache, anklickbar wie in Word */
         st_lang0 = 10 + font_textw(fui, buf);
         st_lang1 = font_text(fui, st_lang0, y, proof_name[proof_lang], C_UIDIM, -1);
@@ -1045,6 +1064,8 @@ const char *ui_btn_at(LONG x, LONG y)
         return "nav.find";                      /* Suchfeld in der Titelleiste */
     if (y >= y_stat && x >= st_lang0 && x < st_lang1)
         return "proof.lang?s";
+    if (y >= y_stat && x >= st_wc0 && x < st_wc1)
+        return "review.wordCount";
     if (y >= y_stat && x >= zs_minus && x < zs_end)  /* Zoom in der Statusleiste */
         return x < zs_pct ? "view.zoomOut" : x < zs_plus ? "view.zoom?s" : "view.zoomIn";
     for (i = 0; i < nbtn; i++)
@@ -1288,6 +1309,7 @@ static void cmd_pagenum(void)
 typedef void (*PopItem)(LONG i, LONG x, LONG y, LONG w, LONG h, BOOL hot);
 
 static LONG pop_rpc;                    /* Zeilen je Spalte */
+static LONG pop_maxrows;                /* > 0: hoechstens so viele Zeilen (Raster) */
 static void pop_row(PopItem fn, LONG i, LONG x, LONG y, LONG w, LONG ih, BOOL hot)
 {
     LONG ry = y + 2 + (i % pop_rpc) * ih, rx = x + (i / pop_rpc) * w;
@@ -1302,6 +1324,7 @@ static LONG popup(LONG x, LONG y, LONG w, LONG n, LONG cur, PopItem fn)
     LONG ih = fui->lineh + 4, h, hot = cur, res = -1, cols, cw = w;
     BOOL done = FALSE;
     pop_rpc = (SH - y_tabs - 8) / ih;
+    if (pop_maxrows > 0 && pop_rpc > pop_maxrows) pop_rpc = pop_maxrows;   /* Raster */
     if (pop_rpc > n) pop_rpc = n;
     if (pop_rpc < 1) pop_rpc = 1;
     cols = (n + pop_rpc - 1) / pop_rpc;
@@ -1759,6 +1782,198 @@ static void cmd_tab(void)
 
 static int pbreak(Doc *d) { return doc_page_break(d); }
 static void cmd_pagebreak(void) { edit(pbreak); }
+
+/* ---------- Woerter zaehlen, Symbole, Gehe zu, Format uebertragen ---------- */
+static void cmd_wordcount(void)
+{
+    LONG i, j, pg, npg, ch = 0, chs = 0, paras = 0, lines = 0;
+    char msg[400], *q = msg;
+    view_page(&pg, &npg);
+    for (i = 0; i < D->n; i++) {
+        Para *p = D->p[i];
+        BOOL any = FALSE;
+        for (j = 0; j < p->len; j++) {
+            wch c = p->t[j];
+            if (IS_IMG(c))
+                continue;
+            chs++;
+            if (c != ' ' && c != '\t' && c != 0xA0)
+                ch++, any = TRUE;
+        }
+        paras += any;
+        lines += p->lnl > 0 ? p->lnl : 1;
+    }
+    sprintf(q, "%s: %ld\n", T("Pages"), (long)npg); q += strlen(q);
+    sprintf(q, "%s: %ld\n", T("Words"), (long)doc_words(D)); q += strlen(q);
+    sprintf(q, "%s: %ld\n", T("Characters (no spaces)"), (long)ch); q += strlen(q);
+    sprintf(q, "%s: %ld\n", T("Characters (with spaces)"), (long)chs); q += strlen(q);
+    sprintf(q, "%s: %ld\n", T("Paragraphs"), (long)paras); q += strlen(q);
+    sprintf(q, "%s: %ld", T("Lines"), (long)lines);
+    sys_ask(msg, "OK", NULL, NULL);
+}
+
+/* Symbole wie Words Schnellauswahl, nur Zeichen, die die mitgelieferten Schriften haben */
+static const UWORD symtab[] = {
+    0xA9, 0xAE, 0x2122, 0x20AC, 0xA3, 0xA5, 0xA7, 0xB6,
+    0xB0, 0xB1, 0xD7, 0xF7, 0xB5, 0xBD, 0xBC, 0xBE,
+    0xB2, 0xB3, 0xAB, 0xBB, 0x201E, 0x201C, 0x201D, 0x2019,
+    0x2013, 0x2014, 0x2026, 0x2022, 0x2020, 0x2021, 0x2030, 0x2248,
+    0x2190, 0x2192, 0x2191, 0x2193, 0x2260, 0x2264, 0x2265, 0x221E,
+    0x221A, 0x3A9, 0x3C0, 0x394, 0x2713, 0x2211, 0x2202, 0x222B };
+#define NSYM ((LONG)(sizeof(symtab) / sizeof(symtab[0])))
+static LONG sym_x, sym_y;
+
+static void sym_item(LONG i, LONG x, LONG y, LONG w, LONG h, BOOL hot)
+{
+    char s[4];
+    Glyph *g = font_glyph(fui, symtab[i]);
+    LONG gw = g ? (g->adv + 63) >> 6 : 8;
+    if (hot)
+        gfx_fill(x + 1, y, w - 2, h, C_ACCENT);
+    s[0] = 0;
+    font_char(fui, (x + (w - gw) / 2) << 6, y + 2 + fui->ascent, symtab[i], hot ? C_SELTEXT : C_UITEXT, hot ? -1 : C_CHROME);
+    (void)s;
+}
+
+static void cmd_symbol(void)
+{
+    LONG r, x = sym_x, y = sym_y;
+    if (ui_arg && ui_arg[0] == 'r') {
+        x = sym_bx;
+        y = sym_by;
+    } else if (!x && !y) {                     /* aus dem Menue: bei der Schreibmarke */
+        LONG h;
+        view_pos_xy(D->caret, &x, &y, &h);
+        y += h + 2;
+    }
+    pop_maxrows = 6;
+    r = popup(x, y, fui->lineh + 10, NSYM, -1, sym_item);
+    pop_maxrows = 0;
+    sym_x = sym_y = 0;
+    if (r >= 0)
+        ui_type(symtab[r]);
+}
+
+static void cmd_nbsp(void)     { ui_type(0xA0); }
+static void cmd_nbhyphen(void) { ui_type(0x2011); }
+
+static LONG goto_n;
+static void page_item(LONG i, LONG x, LONG y, LONG w, LONG h, BOOL hot)
+{
+    char s[40];
+    sprintf(s, "%s %ld", T("Page"), (long)(i + 1));
+    font_text(fui, x + 6, y + 2, s, hot ? C_SELTEXT : C_UITEXT, hot ? -1 : C_CHROME);
+    (void)w; (void)h;
+}
+
+static void cmd_goto(void)
+{
+    LONG pg, npg, r, w;
+    char s[40];
+    view_page(&pg, &npg);
+    goto_n = npg;
+    sprintf(s, "%s %ld", T("Page"), (long)npg);
+    w = font_textw(fui, s) + 20;
+    r = popup(textx + 20, vtop + 10, w, npg, pg - 1, page_item);
+    if (r >= 0) {
+        view_goto_page(r + 1);
+        ui_update();
+        ui_status();
+    }
+}
+
+/* Format uebertragen: Zeichen- und Absatzformat merken, beim naechsten Markieren anwenden */
+static BOOL fp_have;
+static UWORD fp_attr;
+static Para fp_para;
+
+static void fp_capture(void)
+{
+    Pos a, b;
+    Para *p;
+    doc_sel(D, &a, &b);
+    p = D->p[a.p];
+    fp_attr = doc_has_sel(D) && a.o < p->len ? p->a[a.o] : doc_attr_at_caret(D);
+    fp_para = *p;                       /* nur die Formatfelder werden benutzt */
+    fp_have = TRUE;
+}
+
+static int fp_apply(Doc *d) { return doc_paint_format(d, fp_attr, &fp_para); }
+
+static void fp_paste(void)
+{
+    if (!fp_have)
+        return;
+    if (!doc_has_sel(D)) {              /* wie Word: das Wort unter der Schreibmarke */
+        Pos a, b;
+        view_word_at(D->caret, &a, &b);
+        if (pos_cmp(a, b) == 0)
+            return;
+        doc_set_caret(D, a, 0);
+        doc_set_caret(D, b, 1);
+    }
+    edit(fp_apply);
+}
+
+static void cmd_format_painter(void)
+{
+    fp_on = !fp_on;
+    if (fp_on)
+        fp_capture();
+    draw_ribbon(RB_ALL);
+    gfx_noclip();
+    gfx_flush(0, y_rib, SW, y_rib1 - y_rib);
+}
+
+/* nach dem Loslassen der Maustaste im Text (main.c) */
+void ui_mouse_up(void)
+{
+    if (!fp_on)
+        return;
+    fp_on = FALSE;
+    fp_paste();
+    draw_ribbon(RB_ALL);
+    gfx_noclip();
+    gfx_flush(0, y_rib, SW, y_rib1 - y_rib);
+}
+
+static void cmd_copy_format(void)  { fp_capture(); }
+static void cmd_paste_format(void) { fp_paste(); }
+
+static void cmd_paste_text(void)
+{
+    LONG len, i, j;
+    UBYTE *s = clip_read(&len);
+    Frag *f;
+    Pos oc = D->caret, oa = D->anchor;
+    UWORD at;
+    if (!s && iclip_txt) {
+        len = iclip_len;
+        s = malloc(len + 1);
+        if (s) memcpy(s, iclip_txt, len);
+    }
+    if (!s)
+        return;
+    f = frag_from_bytes(s, len, ENC_AUTO, NULL);
+    free(s);
+    if (!f)
+        return;
+    if (doc_has_sel(D)) {               /* Ziel-Format: das am Anfang der Auswahl */
+        Pos a, b;
+        doc_sel(D, &a, &b);
+        at = a.o < D->p[a.p]->len ? D->p[a.p]->a[a.o] : doc_attr_at_caret(D);
+    } else
+        at = doc_attr_at_caret(D);
+    for (i = 0; i < f->n; i++) {
+        Para *p = f->p[i];
+        for (j = 0; j < p->len; j++)
+            p->a[j] = at;
+        p->style = D->p[D->caret.p]->style;
+    }
+    after_edit(oc, oa, doc_insert_frag(D, f));
+    frag_free(f);
+    ui_title();
+}
 
 /* ---------- Rechtschreibung ---------- */
 /* Woerterbuch da? Deutsch fehlt: nach Zustimmung herunterladen (GPL, nicht im Archiv) */
@@ -2455,7 +2670,11 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "insert.pageNumber", cmd_pagenum },
     { "file.backstage", bs_run }, { "ui.tab", cmd_tab }, { "insert.pageBreak", cmd_pagebreak }, { "insert.blankPage", cmd_blankpage },
     { "insert.dateTime", cmd_datetime }, { "review.spelling", cmd_spelling },
-    { "proof.lang", cmd_proof_lang }, { "proof.show", cmd_proof_show }, { "insert.picture", cmd_picture }, { "layout.margins", cmd_margins },
+    { "proof.lang", cmd_proof_lang }, { "proof.show", cmd_proof_show },
+    { "review.wordCount", cmd_wordcount }, { "insert.symbol", cmd_symbol },
+    { "text.nbsp", cmd_nbsp }, { "text.nbHyphen", cmd_nbhyphen }, { "edit.goto", cmd_goto },
+    { "edit.formatPainter", cmd_format_painter }, { "edit.copyFormat", cmd_copy_format },
+    { "edit.pasteFormat", cmd_paste_format }, { "edit.pasteText", cmd_paste_text }, { "insert.picture", cmd_picture }, { "layout.margins", cmd_margins },
     { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
     { "view.ruler", cmd_ruler }, { "view.screenMode", cmd_screenmode }, { "view.contrast", cmd_contrast }, { "view.printLayout", cmd_nothing },
@@ -2527,15 +2746,22 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Cut")), "X", "edit.cut");
     nmadd(NM_ITEM, L1(T("Copy")), "C", "edit.copy");
     nmadd(NM_ITEM, L1(T("Paste")), "V", "edit.paste");
+    nmadd(NM_ITEM, L1(T("Paste Text Only")), 0, "edit.pasteText");
+    nmadd(NM_ITEM, L1(T("Format Painter")), 0, "edit.formatPainter");
     nmadd(NM_ITEM, 0, 0, 0);
     nmadd(NM_ITEM, L1(T("Select All")), "A", "select.all");
     nmadd(NM_ITEM, 0, 0, 0);
     nmadd(NM_ITEM, L1(T("Find")), "F", "nav.find");
     nmadd(NM_ITEM, L1(T("Spelling & Grammar")), 0, "review.spelling");
     nmadd(NM_ITEM, L1(T("Replace")), "H", "nav.replace");
+    nmadd(NM_ITEM, L1(T("Go To")), "G", "edit.goto");
+    nmadd(NM_ITEM, L1(T("Word Count")), 0, "review.wordCount");
     nmadd(NM_TITLE, L1(T("Insert")), 0, 0);
     nmadd(NM_ITEM, L1(T("Page numbering")), 0, "insert.pageNumber");
     nmadd(NM_ITEM, L1(T("Insert Picture")), 0, "insert.picture");
+    nmadd(NM_ITEM, L1(T("Symbol")), 0, "insert.symbol");
+    nmadd(NM_ITEM, L1(T("Nonbreaking Space")), 0, "text.nbsp");
+    nmadd(NM_ITEM, L1(T("Nonbreaking Hyphen")), 0, "text.nbHyphen");
     nmadd(NM_TITLE, L1(T("Table")), 0, 0);
     nmadd(NM_ITEM, L1(T("Insert Table")), 0, "insert.table");
     nmadd(NM_ITEM, 0, 0, 0);

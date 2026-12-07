@@ -23,6 +23,7 @@ void ui_update(void);
 const char *ui_btn_at(LONG x, LONG y);
 BOOL ui_run(const char *id);
 void ui_type(UWORD c);
+void ui_mouse_up(void);         /* Maustaste im Text losgelassen (Format uebertragen) */
 void ui_tab(BOOL shift);
 BOOL ui_ruler_down(LONG x, LONG y);
 void ui_ruler_drag(LONG x);

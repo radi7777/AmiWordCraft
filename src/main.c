@@ -46,6 +46,22 @@ static BOOL timed_key(struct IntuiMessage *m)
             ui_run("nav.find");
             return FALSE;
         }
+        if (ctrl && shift && (c == 3 || c == 22)) {        /* Strg+Umschalt+C/V: Format kopieren/einfuegen */
+            ui_run(c == 3 ? "edit.copyFormat" : "edit.pasteFormat");
+            return FALSE;
+        }
+        if (ctrl && c == 7) {                               /* Strg+G: Gehe zu */
+            ui_run("edit.goto");
+            return FALSE;
+        }
+        if (ctrl && shift && (c == ' ' || c == 0)) {        /* Strg+Umschalt+Leertaste */
+            ui_run("text.nbsp");
+            return TRUE;
+        }
+        if (ctrl && (c == '_' || c == 31)) {                /* Strg+Umschalt+- (Word, deutsche Tastatur) */
+            ui_run("text.nbHyphen");
+            return TRUE;
+        }
         if (ctrl && c == 8) {
             ui_run("nav.replace");
             return FALSE;
@@ -374,6 +390,8 @@ static int app_main(int argc, char **argv)
                 } else if (m.Code == SELECTUP) {
                     if (drag == DR_RULER)
                         ui_ruler_up();
+                    if (drag == DR_TEXT)
+                        ui_mouse_up();
                     drag = DR_NONE;
                 }
                 break;

@@ -920,6 +920,37 @@ int doc_clear_format(Doc *d)
     return 1;
 }
 
+/* Format uebertragen: Zeichenformat attr auf die Auswahl; ganz erfasste Absaetze
+   uebernehmen ausserdem das Absatzformat von src (wie Word) */
+int doc_paint_format(Doc *d, uint16_t attr, const Para *src)
+{
+    Pos a, b;
+    int32_t i, j;
+    if (!doc_has_sel(d) || !para_range_begin(d, &a, &b))
+        return 0;
+    for (i = a.p; i <= b.p; i++) {
+        Para *p = d->p[i];
+        int32_t s = i == a.p ? a.o : 0, e = i == b.p ? b.o : p->len;
+        for (j = s; j < e; j++)
+            if (!IS_IMG(p->t[j]))
+                p->a[j] = attr;
+        if (src && s == 0 && (e == p->len || i < b.p) && (a.p < b.p || e > s)) {
+            p->style = src->style;
+            p->align = src->align;
+            p->list = src->list;
+            p->level = src->level;
+            p->lind = src->lind;
+            p->rind = src->rind;
+            p->find = src->find;
+            p->sb = src->sb;
+            p->sa = src->sa;
+            p->lsp = src->lsp;
+        }
+    }
+    para_range_end(d, a, b);
+    return 1;
+}
+
 /* Gross-/Kleinschreibung (ASCII und Latin-1; ß bleibt) */
 static wch up1(wch c)
 {

@@ -32,7 +32,8 @@ void  view_ensure_caret(void);
 Pos   view_hit(LONG x, LONG y);
 Pos   view_move(LONG dir);
 void  view_word_at(Pos c, Pos *a, Pos *b);
-void  view_pos_xy(Pos c, LONG *x, LONG *y, LONG *h);   /* Bildschirmlage einer Stelle (Zeilenoberkante, Hoehe) */
+void  view_pos_xy(Pos c, LONG *x, LONG *y, LONG *h);
+void  view_goto_page(LONG pg);                 /* Schreibmarke an den Anfang von Seite pg (ab 1) */   /* Bildschirmlage einer Stelle (Zeilenoberkante, Hoehe) */
 void  view_fonts_free(void);
 void  view_fonts_flush(void);
 LONG  view_scrollbar_hit(LONG y);              /* -1 drueber, 0 Daumen, 1 drunter */
