@@ -34,6 +34,7 @@ BOOL ui_save(BOOL as);
 void ui_open_file(const char *path);
 LONG ui_ask_save(void);         /* 0 = abgebrochen */
 void ui_export(LONG kind);
+void ui_status_msg(const char *s);      /* Statusleiste links: Meldung, NULL = normal */
 void ui_after_edit(Pos oc, Pos oa, BOOL ok);   /* nach einer doc_*-Aenderung neu zeichnen */      /* 0 docx, 1 txt, 2 md, 3 rtf - Kopie, Datei bleibt */
 void ui_new_from(LONG kind);    /* 0 leer, 1 Beispiel, 2 Brief (ohne Neuzeichnen) */
 

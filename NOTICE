@@ -12,4 +12,6 @@ Third-party components:
 - Source Sans 3 (Adobe) - SIL Open Font License 1.1 (assets/fonts/OFL-SourceSans3.txt)
 - German UI texts from craft-i18n (https://github.com/storytold/craft-i18n, revision in i18n.rev) -
   MIT OR Apache-2.0 (ArtCraft Team and the craft-i18n contributors)
+- TweetNaCl (Bernstein, van Gastel, Janssen, Lange, Schwabe, Smetsers) - Public Domain
+  (third_party/tweetnacl), Ed25519 check of update packages
 - zlib 1.3.1 (Jean-loup Gailly, Mark Adler) - zlib License (third_party/zlib/LICENSE)

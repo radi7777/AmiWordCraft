@@ -23,3 +23,28 @@
 	not enough memory	zu wenig Speicher
 	printer.device could not be opened	printer.device ließ sich nicht öffnen
 	printer error	Druckerfehler
+	AmiWordCraft {version} is available (you have {current}).\nDownload and install it now?\nAmiWordCraft restarts afterwards.	AmiWordCraft {version} ist verfügbar (installiert: {current}).\nJetzt herunterladen und installieren?\nAmiWordCraft startet danach neu.
+	AmiWordCraft {version} is available.\nPlease download it from\ngithub.com/radi7777/AmiWordCraft	AmiWordCraft {version} ist verfügbar.\nBitte von github.com/radi7777/AmiWordCraft\nherunterladen.
+	AmiWordCraft {version} is installed.\nThe program restarts now.	AmiWordCraft {version} ist installiert.\nDas Programm startet jetzt neu.
+	An update check is already running	Die Update-Suche läuft bereits
+	Cannot replace the program files	Die Programmdateien lassen sich nicht ersetzen
+	Cannot write to the program directory	Ins Programmverzeichnis kann nicht geschrieben werden
+	Check for Updates...	Nach Updates suchen...
+	Checking for updates...	Suche nach Updates...
+	Could not check for updates:\n{error}	Die Update-Suche ist fehlgeschlagen:\n{error}
+	Downloading update...	Update wird geladen...
+	Install	Installieren
+	Installing update...	Update wird installiert...
+	Program directory not found	Programmverzeichnis nicht gefunden
+	Skip This Version	Diese Version überspringen
+	The update could not be downloaded:\n{error}	Das Update konnte nicht geladen werden:\n{error}
+	The update could not be installed:\n{error}	Das Update konnte nicht installiert werden:\n{error}
+	The update package has no valid signature	Das Update-Paket hat keine gültige Signatur
+	The update package is damaged	Das Update-Paket ist beschädigt
+	The update package is invalid	Das Update-Paket ist ungültig
+	The update package is not signed	Das Update-Paket ist nicht signiert
+	You have the latest version ({current}).	Sie haben die neueste Version ({current}).
+	No release found	Kein Release gefunden
+	Server error	Serverfehler
+	Invalid answer from GitHub	Ungültige Antwort von GitHub
+	Download failed	Download fehlgeschlagen

@@ -19,6 +19,7 @@
 #include "doc.h"
 #include "view.h"
 #include "ui.h"
+#include "update.h"
 #include "tpl.h"
 #include "docx.h"
 
@@ -266,7 +267,12 @@ static int app_main(int argc, char **argv)
         else if (!stricmp(argv[i], "BENCH")) bm = TRUE;
         else if (!stricmp(argv[i], "DE")) lang = 1;
         else if (!stricmp(argv[i], "EN")) lang = 0;
-        else file = argv[i];
+        else if (!stricmp(argv[i], "UPDVERIFY") && i + 1 < argc) {
+            tmr_open();
+            upd_verify_file(argv[i + 1]);
+            tmr_close();
+            return RETURN_OK;
+        } else file = argv[i];
     }
     if (!tmr_open() || !gfx_open(want)) {
         printf("AmiWordCraft: cannot open screen\n");
@@ -290,10 +296,16 @@ static int app_main(int argc, char **argv)
             printf("start to first screen: %lu us\n", (unsigned long)(tmr_us() - t_start));
             bench();
             run = FALSE;
-        }
+        } else
+            upd_check(FALSE);           /* im Hintergrund; ohne Netz passiert nichts */
     }
     while (run) {
-        WaitPort(win->UserPort);
+        ULONG got = Wait((1UL << win->UserPort->mp_SigBit) | upd_sigmask());
+        if (got & upd_sigmask()) {
+            upd_poll();
+            if (ui_quit_req)
+                run = FALSE;
+        }
         while (run && (im = (struct IntuiMessage *)GetMsg(win->UserPort))) {
             struct IntuiMessage m = *im;
             ULONG t0 = tmr_us();
@@ -322,6 +334,7 @@ static int app_main(int argc, char **argv)
                     mouse_drag();
                 break;
             case IDCMP_INTUITICKS:
+                upd_tick();
                 if (drag == DR_TEXT && (my < vtop || my >= vbot))
                     mouse_drag();   /* automatisch scrollen beim Ziehen */
                 break;
@@ -346,6 +359,21 @@ static int app_main(int argc, char **argv)
             status_dirty = FALSE;
             ui_status();
         }
+    }
+    upd_shutdown();
+    if (upd_restart) {                  /* neue Fassung mit denselben Einstellungen starten */
+        char args[300];
+        args[0] = 0;
+        if (want == GFX_ECS) strcat(args, "ECS ");
+        if (want == GFX_RTG) strcat(args, "RTG ");
+        if (lang == 1) strcat(args, "DE ");
+        if (lang == 0) strcat(args, "EN ");
+        if (ui_file[0] && strlen(ui_file) < 250 && !D->modified) {
+            strcat(args, "\"");
+            strcat(args, ui_file);
+            strcat(args, "\"");
+        }
+        upd_relaunch(args);
     }
     ui_menus_free();
     view_fonts_free();

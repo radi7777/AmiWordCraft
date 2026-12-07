@@ -17,6 +17,7 @@
 #include "view.h"
 #include "ui.h"
 #include "print.h"
+#include "version.h"
 
 #define NREC 8
 static char recent[NREC][256];
@@ -248,11 +249,20 @@ static LONG draw_bs(LONG page, LONG sel)
         };
         font_text(fbig, x0, y, "AmiWordCraft", C_UITEXT, -1);
         y += fbig->lineh + u;
-        sprintf(buf, "%s 0.3 (M3)  \xc2\xb7  %s", T("Version"), gfx_name());
+        sprintf(buf, "%s " AWC_VER_STR " beta  \xc2\xb7  %s", T("Version"), gfx_name());
         font_text(fuib, x0, y, buf, C_UITEXT, C_CHROME);
         y += u * 2;
         for (i = 0; i < 4; i++, y += u + 4)
             font_text(fui, x0, y, T(ab[i]), C_UITEXT, C_CHROME);
+        {                               /* Knopf: Nach Updates suchen */
+            const char *t = T("Check for Updates...");
+            LONG bw = font_textw(fuib, t) + (ecs ? 20 : 32), bh = u * 2 + (ecs ? 2 : 6);
+            y += u;
+            gfx_fill(x0, y, bw, bh, C_UIDIM);
+            gfx_fill(x0 + 1, y + 1, bw - 2, bh - 2, C_FIELD);
+            font_text(fuib, x0 + (bw - font_textw(fuib, t)) / 2, y + (bh - u) / 2, t, C_UITEXT, C_FIELD);
+            hit(x0, y, bw, bh, 500);
+        }
     } else {
         if (page == PG_HOME) {
             struct DateStamp ds;
@@ -375,6 +385,10 @@ void bs_run(void)
                 do_print();
                 draw_bs(page, sel);
                 break;
+            case 500:
+                ui_draw_all();
+                ui_run("help.checkUpdates");
+                return;
             case 401: case 402:
                 copies += what == 402 ? 1 : -1;
                 if (copies < 1) copies = 1;

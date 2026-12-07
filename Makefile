@@ -4,7 +4,7 @@
 PATH := $(HOME)/opt/m68k-amigaos-gcc-16.2/bin:$(PATH)
 CC      = m68k-amigaos-gcc
 WARN    = -Wall -Wno-pointer-sign -Wno-stringop-truncation
-INC     = -Isrc -Ithird_party/stb -Ithird_party/zlib
+INC     = -Isrc -Ithird_party/stb -Ithird_party/zlib -Ithird_party/tweetnacl
 CF040   = -noixemul -O2 -m68040 -m68881 -fno-math-errno -fomit-frame-pointer $(WARN) $(INC)
 CF030   = -noixemul -O2 -m68030 -msoft-float -fomit-frame-pointer $(WARN) $(INC)
 # Linken mit -mcpu=68020 -m68881 (siehe AmiPixelShop: sonst Mathe ueber Amiga-Libs)
@@ -12,12 +12,12 @@ LD040   = -noixemul -mcpu=68020 -m68881
 LD030   = -noixemul -m68030 -msoft-float
 LDLIBS  = -lamiga -lm
 
-SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx export print
-ZSRCS   = adler32 crc32 deflate inffast inflate inftrees trees zutil
+SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx export print net update
+ZSRCS   = adler32 crc32 deflate inffast inflate inftrees trees uncompr zutil
 ZC      = $(ZSRCS:%=third_party/zlib/%.c)
 B       = build
-OBJ040  = $(SRCS:%=$(B)/o040/%.o) $(ZSRCS:%=$(B)/o040/z_%.o)
-OBJ030  = $(SRCS:%=$(B)/o030/%.o) $(ZSRCS:%=$(B)/o030/z_%.o)
+OBJ040  = $(SRCS:%=$(B)/o040/%.o) $(ZSRCS:%=$(B)/o040/z_%.o) $(B)/o040/tweetnacl.o
+OBJ030  = $(SRCS:%=$(B)/o030/%.o) $(ZSRCS:%=$(B)/o030/z_%.o) $(B)/o030/tweetnacl.o
 FONTS   = $(addprefix $(B)/fonts/,SourceSans3-Regular.ttf SourceSans3-Semibold.ttf SourceSans3-Bold.ttf SourceSans3-It.ttf)
 
 all: $(B)/AmiWordCraft $(B)/AmiWordCraft030 $(FONTS)
@@ -45,6 +45,25 @@ $(B)/o030/z_%.o: third_party/zlib/%.c
 	$(CC) $(CF030) -w -c -o $@ $<
 
 $(B)/o040/docx.o $(B)/o030/docx.o: src/docx.h src/zip.h src/xml.h
+$(B)/o040/update.o $(B)/o030/update.o: src/update.h src/upd_pk.h src/version.h src/net.h
+$(B)/o040/bs.o $(B)/o030/bs.o $(B)/o040/net.o $(B)/o030/net.o: src/version.h
+
+# Ed25519 (TweetNaCl, gemeinfrei) fuer die Signaturpruefung der Update-Pakete
+$(B)/o040/tweetnacl.o: third_party/tweetnacl/tweetnacl.c
+	@mkdir -p $(B)/o040
+	$(CC) $(CF040) -w -c -o $@ $<
+
+$(B)/o030/tweetnacl.o: third_party/tweetnacl/tweetnacl.c
+	@mkdir -p $(B)/o030
+	$(CC) $(CF030) -w -c -o $@ $<
+
+# Update-Paket (signiert mit ~/.amiwordcraft/upd_sign.key, nie im Repo)
+$(B)/updsign: tools/updsign.c third_party/tweetnacl/tweetnacl.c
+	cc -O2 -w -Ithird_party/tweetnacl -o $@ $^
+
+upd: all $(B)/updsign
+	tools/mkupd.py $(B)/AmiWordCraft.upd
+	$(B)/updsign verify src/upd_pk.h $(B)/AmiWordCraft.upd
 
 $(B)/fonts/%: assets/fonts/%
 	@mkdir -p $(B)/fonts
@@ -83,4 +102,4 @@ serve:
 clean:
 	rm -rf $(B)/o040 $(B)/o030 $(B)/AmiWordCraft $(B)/AmiWordCraft030
 
-.PHONY: all check serve clean test i18n
+.PHONY: all check serve clean test i18n upd

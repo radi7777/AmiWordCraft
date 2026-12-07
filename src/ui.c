@@ -24,6 +24,7 @@
 #include "tpl.h"
 #include "docx.h"
 #include "export.h"
+#include "update.h"
 #include "i18n_tab.h"
 
 /* ---------- Sprache ---------- */
@@ -730,6 +731,18 @@ void ui_ruler_up(void)
         after_edit(oc, oa, doc_set_indents(D, rul_l, rul_f, rul_r));
 }
 
+/* Meldung statt Seiten/Woerter links in der Statusleiste (NULL: aus) */
+static char smsg[120];
+void ui_status_msg(const char *s)
+{
+    if (s)
+        strncpy(smsg, s, sizeof(smsg) - 1);
+    else
+        smsg[0] = 0;
+    if (win)
+        ui_status();
+}
+
 void ui_status(void)
 {
     char buf[200], a[80], b[80];
@@ -747,7 +760,10 @@ void ui_status(void)
         fmt1(a, c, "{words}", doc_words(D));
     } else
         fmt1(a, T("{words} words"), "{words}", doc_words(D));
-    sprintf(buf, "%s    %s    %s", b, a, lang_de ? "Deutsch (Deutschland)" : "English (United States)");
+    if (smsg[0])
+        strcpy(buf, smsg);
+    else
+        sprintf(buf, "%s    %s    %s", b, a, lang_de ? "Deutsch (Deutschland)" : "English (United States)");
     font_text(fui, 10, y, buf, C_UIDIM, -1);
     if (ui_t_n)
         sprintf(buf, "%ld.%ld ms  (%ld.%ld / %ld.%ld)   %s %ldx%ld",
@@ -1553,6 +1569,8 @@ static void cmd_new(void)
     ui_draw_all();
 }
 
+static void cmd_updates(void) { upd_check(TRUE); }
+
 static void cmd_quit(void)
 {
     if (ask_save())
@@ -1561,7 +1579,7 @@ static void cmd_quit(void)
 
 static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "file.new", cmd_new }, { "file.open", cmd_open }, { "file.save", cmd_save },
-    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit },
+    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "help.checkUpdates", cmd_updates },
     { "edit.undo", cmd_undo }, { "edit.redo", cmd_redo },
     { "edit.cut", cmd_cut }, { "edit.copy", cmd_copy }, { "edit.paste", cmd_paste },
     { "select.all", cmd_selall },
@@ -1678,6 +1696,8 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Numbering")), 0, "para.numbering");
     nmadd(NM_ITEM, L1(T("Increase Indent")), 0, "para.indent");
     nmadd(NM_ITEM, L1(T("Decrease Indent")), 0, "para.outdent");
+    nmadd(NM_TITLE, L1(T("Help")), 0, 0);
+    nmadd(NM_ITEM, L1(T("Check for Updates...")), 0, "help.checkUpdates");
     if (!(vi = GetVisualInfoA(scr, NULL)   /* Varargs-Form: 27 s beim ersten Aufruf auf dem 030 */))
         return FALSE;
     if (!(menu = CreateMenus(nm, TAG_DONE)))
