@@ -65,6 +65,15 @@ upd: all $(B)/updsign
 	tools/mkupd.py $(B)/AmiWordCraft.upd
 	$(B)/updsign verify src/upd_pk.h $(B)/AmiWordCraft.upd
 
+# Release-Archiv build/AmiWordCraft.lha (Schublade mit Programmen, Icons, Schriften)
+dist: all
+	rm -rf $(B)/dist && mkdir -p $(B)/dist/AmiWordCraft/fonts
+	cp $(B)/AmiWordCraft $(B)/AmiWordCraft030 README.md LICENSE NOTICE $(B)/dist/AmiWordCraft/
+	cp dist/AmiWordCraft.info dist/AmiWordCraft030.info $(B)/dist/AmiWordCraft/
+	cp dist/drawer.info $(B)/dist/AmiWordCraft.info
+	cp $(FONTS) assets/fonts/OFL-SourceSans3.txt $(B)/dist/AmiWordCraft/fonts/
+	cd $(B)/dist && rm -f ../AmiWordCraft.lha && lha ao5q ../AmiWordCraft.lha AmiWordCraft AmiWordCraft.info
+
 $(B)/fonts/%: assets/fonts/%
 	@mkdir -p $(B)/fonts
 	cp $< $@
@@ -102,4 +111,4 @@ serve:
 clean:
 	rm -rf $(B)/o040 $(B)/o030 $(B)/AmiWordCraft $(B)/AmiWordCraft030
 
-.PHONY: all check serve clean test i18n upd
+.PHONY: all check serve clean test i18n upd dist
