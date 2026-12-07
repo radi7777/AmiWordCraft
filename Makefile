@@ -41,7 +41,7 @@ $(B)/fonts/%: assets/fonts/%
 # Pruefen: keine Soft-Float-Aufrufe im 040-Build, keine FPU-Befehle im 030-Build
 check: all
 	@! m68k-amigaos-objdump -d $(B)/o040/*.o | grep -E "___(mul|add|div)[sd]f3|emutls" && echo "040: ok (keine Soft-Float)"
-	@! m68k-amigaos-objdump -d $(B)/o030/*.o | grep -E "^\s+[0-9a-f]+:\s.*\sf(move|add|mul|div|sub|cmp|int|sqrt)" && echo "030: ok (keine FPU-Befehle)"
+	@m68k-amigaos-objdump -d $(B)/o030/*.o | awk -F'\t' '$$3 ~ /^f(move|add|mul|div|sub|cmp|int|sqrt|b|s|tst|abs|neg)[a-z.]* / {print; n++} END {exit n > 0}' && echo "030: ok (keine FPU-Befehle)"
 
 # Uebersetzungen aus craft-i18n (Stand i18n.rev) neu erzeugen
 i18n:

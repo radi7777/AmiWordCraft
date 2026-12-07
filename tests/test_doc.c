@@ -31,6 +31,7 @@ static void type(Doc *d, const char *s)
 }
 
 static Pos P(int32_t p, int32_t o) { Pos x; x.p = p; x.o = o; return x; }
+static int FL(Doc *d, int p, int o) { return fmt_get(d->p[p]->a[o])->flags; }
 
 int main(void)
 {
@@ -93,21 +94,40 @@ int main(void)
     doc_set_caret(d, P(0, 0), 0);
     doc_set_caret(d, P(0, 5), 1);
     doc_toggle_attr(d, A_BOLD);
-    CHECK(d->p[0]->a[0] & A_BOLD && d->p[0]->a[4] & A_BOLD && !(d->p[0]->a[5] & A_BOLD));
+    CHECK(FL(d, 0, 0) & A_BOLD && FL(d, 0, 4) & A_BOLD && !(FL(d, 0, 5) & A_BOLD));
     doc_toggle_attr(d, A_BOLD);             /* alles fett -> aus */
-    CHECK(!(d->p[0]->a[0] & A_BOLD));
+    CHECK(!(FL(d, 0, 0) & A_BOLD));
     doc_undo(d);
-    CHECK(d->p[0]->a[0] & A_BOLD);
+    CHECK(FL(d, 0, 0) & A_BOLD);
     /* Tippen uebernimmt Attribut davor */
     doc_set_caret(d, P(0, 5), 0);
     doc_type(d, 'X');
-    CHECK(d->p[0]->a[5] & A_BOLD);
+    CHECK(FL(d, 0, 5) & A_BOLD);
     /* Tipp-Attribut ohne Auswahl */
     doc_set_caret(d, P(1, 0), 0);
     doc_toggle_attr(d, A_ITALIC);
     doc_type(d, 'i');
     doc_type(d, 'j');
-    CHECK(d->p[1]->a[0] & A_ITALIC && d->p[1]->a[1] & A_ITALIC);
+    CHECK(FL(d, 1, 0) & A_ITALIC && FL(d, 1, 1) & A_ITALIC);
+
+    /* Groesse und Farbe */
+    doc_set_caret(d, P(0, 0), 0);
+    doc_set_caret(d, P(0, 3), 1);
+    doc_set_size(d, 20);
+    CHECK(fmt_get(d->p[0]->a[0])->size == 20 && fmt_get(d->p[0]->a[0])->flags & A_BOLD);
+    doc_grow(d, 1);
+    CHECK(fmt_get(d->p[0]->a[2])->size == 22);
+    doc_grow(d, -1);
+    doc_grow(d, -1);
+    CHECK(fmt_get(d->p[0]->a[2])->size == 18);
+    doc_set_color(d, 0x01C00000);
+    CHECK(fmt_get(d->p[0]->a[1])->color == 0x01C00000 && fmt_get(d->p[0]->a[3])->color == 0);
+    doc_undo(d);
+    CHECK(fmt_get(d->p[0]->a[1])->color == 0);
+    doc_set_caret(d, P(1, 0), 0);
+    doc_grow(d, 1);                         /* ohne Auswahl: Vorlage 11 -> 12 */
+    doc_type(d, 'g');
+    CHECK(fmt_get(d->p[1]->a[0])->size == 12);
 
     /* Formatvorlage, Enter nach Ueberschrift */
     doc_set_caret(d, P(0, 2), 0);
@@ -116,6 +136,44 @@ int main(void)
     doc_set_caret(d, P(0, d->p[0]->len), 0);
     doc_enter(d);
     CHECK(d->p[1]->style == ST_NORMAL && d->p[0]->style == ST_HEAD1);
+
+    /* Listen */
+    {
+    int32_t n0 = d->n;
+    doc_set_caret(d, P(1, 0), 0);
+    doc_set_list(d, LI_BULLET);
+    CHECK(d->p[1]->list == LI_BULLET);
+    doc_type(d, 'a');
+    doc_set_caret(d, P(1, d->p[1]->len), 0);
+    doc_enter(d);
+    CHECK(d->p[2]->list == LI_BULLET && d->n == n0 + 1);
+    doc_list_level(d, 1);
+    CHECK(d->p[2]->level == 1);
+    doc_enter(d);                           /* leerer Punkt: Liste endet, kein neuer Absatz */
+    CHECK(d->n == n0 + 1 && d->p[2]->list == LI_NONE && d->p[2]->level == 0);
+    doc_type(d, 'x');
+    doc_set_caret(d, P(1, 0), 0);
+    doc_backspace(d);                       /* am Anfang: erst Liste weg */
+    CHECK(d->p[1]->list == LI_NONE && d->n == n0 + 1);
+    doc_undo(d);
+    CHECK(d->p[1]->list == LI_BULLET);
+    }
+
+    /* Autoformat */
+    {
+        int32_t n0 = d->n;
+        doc_set_caret(d, P(n0 - 1, d->p[n0 - 1]->len), 0);
+        doc_enter(d);
+        doc_type(d, '1'); doc_type(d, '.'); doc_type(d, ' ');
+        CHECK(doc_autolist(d) && d->p[n0]->list == LI_NUMBER && d->p[n0]->len == 0 && d->caret.o == 0);
+        doc_type(d, 'z');
+        doc_undo(d);
+        doc_undo(d);
+        CHECK(d->p[n0]->list == LI_NONE && d->p[n0]->len == 3);
+        doc_undo(d);
+        doc_undo(d);
+        CHECK(d->n == n0);
+    }
 
     /* Text: UTF-8 und Latin-1 */
     {
@@ -129,6 +187,9 @@ int main(void)
         bytes = frag_to_bytes(f, ENC_UTF8, &len);
         CHECK(len == (int32_t)strlen(u) - 1 && !memcmp(bytes, "Gr\xc3\xbc", 4));
         free(bytes);
+        frag_free(f);
+        f = frag_from_bytes((const uint8_t *)"a\tb", 3, ENC_AUTO, &enc);
+        CHECK(f && f->p[0]->len == 3 && f->p[0]->t[1] == '\t');
         frag_free(f);
         f = frag_from_bytes((const uint8_t *)"\xe4" "b\xfc", 3, ENC_AUTO, &enc);
         CHECK(f && enc == ENC_LATIN1 && f->p[0]->t[0] == 0xE4);

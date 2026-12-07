@@ -57,6 +57,22 @@ static const UBYTE ecs_col[C_NUM] = {
 };
 static const ULONG ecs_rgb[4] = { 0xB8B8B8, 0x000000, 0xFFFFFF, 0x2A5BB0 };
 
+/* Farbe: logisch (< C_NUM) oder direkt 0x01RRGGBB (GFX_RGB) */
+static inline ULONG rcol(LONG c)
+{
+    return c < C_NUM ? rtg_col[c] : (ULONG)c | 0xFF000000;
+}
+
+/* ECS: dunkle Farben schwarz, sonst Akzentblau (Weiss waere auf Papier unsichtbar) */
+static LONG ecol(LONG c)
+{
+    ULONG r, g, b;
+    if (c < C_NUM)
+        return ecs_col[c];
+    r = (c >> 16) & 255; g = (c >> 8) & 255; b = c & 255;
+    return r * 3 + g * 6 + b < 1000 && (r < 90 && g < 90 && b < 90) ? 1 : 3;
+}
+
 /* ======================= RTG ======================= */
 static ULONG *bb;
 
@@ -255,18 +271,18 @@ void gfx_fill(LONG x, LONG y, LONG w, LONG h, LONG col)
     if (x >= x1 || y >= y1)
         return;
     if (gfx_mode == GFX_RTG)
-        rtg_fill(x, y, x1, y1, rtg_col[col]);
+        rtg_fill(x, y, x1, y1, rcol(col));
     else
-        ecs_fill(x, y, x1, y1, ecs_col[col]);
+        ecs_fill(x, y, x1, y1, ecol(col));
 }
 
 void gfx_glyph(LONG x, LONG y, Glyph *g, LONG col, LONG mid)
 {
     if (gfx_mode == GFX_RTG) {
         if (g->cov)
-            rtg_glyph(x, y, g, rtg_col[col]);
+            rtg_glyph(x, y, g, rcol(col));
     } else if (g->m_full)
-        ecs_glyph(x, y, g, ecs_col[col], mid >= 0 ? ecs_col[mid] : -1);
+        ecs_glyph(x, y, g, ecol(col), mid >= 0 ? ecol(mid) : -1);
 }
 
 void gfx_flush(LONG x, LONG y, LONG w, LONG h)

@@ -17,8 +17,20 @@
 
 typedef uint16_t wch;
 
-/* Zeichenattribute: Bits 0-3 Format, Bits 8-15 Farbe (0 = automatisch) */
+/* Zeichenformat: Attribut je Zeichen = Index in eine globale Formattabelle.
+ * Index 0 = Standard (nichts gesetzt, Groesse/Farbe aus der Vorlage). */
 enum { A_BOLD = 1, A_ITALIC = 2, A_UNDER = 4, A_STRIKE = 8 };
+typedef struct Fmt {
+    uint8_t  flags;         /* A_* */
+    uint8_t  size;          /* Punkt, 0 = aus der Formatvorlage */
+    uint32_t color;         /* 0 = automatisch, sonst 0x01RRGGBB */
+} Fmt;
+const Fmt *fmt_get(uint16_t id);
+uint16_t   fmt_id(const Fmt *f);
+
+/* Listen */
+enum { LI_NONE, LI_BULLET, LI_NUMBER };
+#define LI_LEVELS 9
 
 /* Formatvorlagen (Namen wie in WordCraft) */
 enum { ST_NORMAL, ST_NOSPACING, ST_TITLE, ST_HEAD1, ST_HEAD2, ST_NUM };
@@ -30,11 +42,15 @@ typedef struct Para {
     uint16_t *a;
     int32_t  len, cap;
     uint8_t  style, align;
+    uint8_t  list, level;   /* LI_*, Ebene 0..8 */
     /* Umbruch-Cache, gehoert der Ansicht (view.c); nl == 0: neu setzen */
     int32_t  *ls;           /* Zeilenanfaenge, ls[nl] = len */
+    int32_t  *ly;           /* Oberkante je Zeile (Dokument-y, mit Seiten) */
+    int16_t  *lh, *la;      /* Hoehe und Grundlinie je Zeile */
     int32_t  nl, lcap;
     int32_t  lnl;           /* Zeilen in ls beim letzten Setzen */
-    int32_t  top;           /* Dokument-y der ersten Zeile */
+    int32_t  top;           /* = ly[0] */
+    int32_t  num;           /* Listennummer (von der Ansicht berechnet) */
 } Para;
 
 typedef struct Pos { int32_t p, o; } Pos;
@@ -77,6 +93,7 @@ typedef struct Doc {
     Change   chg;
     int      modified;
     int      enc;               /* Textkodierung beim Laden/Speichern */
+    int      pagenum;           /* Seitenzahlen in der Fusszeile */
 } Doc;
 
 enum { ENC_LATIN1, ENC_UTF8, ENC_AUTO = -1 };
@@ -100,11 +117,18 @@ int32_t doc_words(Doc *d);
 int   doc_type(Doc *d, wch c);
 int   doc_backspace(Doc *d);
 int   doc_delete(Doc *d);
-int   doc_enter(Doc *d);
+int   doc_enter(Doc *d);                         /* leerer Listenpunkt: Liste beenden */
 int   doc_delete_sel(Doc *d);
 int   doc_insert_frag(Doc *d, const Frag *f);
 int   doc_toggle_attr(Doc *d, uint16_t flag);    /* Auswahl oder Tipp-Attribut */
+int   doc_set_size(Doc *d, int pt);              /* 0 = Vorlage */
+int   doc_style_pt(int style);                   /* Standardgroesse der Vorlage */
+int   doc_grow(Doc *d, int dir);                 /* naechste Groesse aus der Liste */
+int   doc_set_color(Doc *d, uint32_t rgb);       /* 0 = automatisch */
 uint16_t doc_attr_at_caret(Doc *d);
+int   doc_set_list(Doc *d, int type);            /* umschalten fuer die Auswahl */
+int   doc_list_level(Doc *d, int delta);
+int   doc_autolist(Doc *d);                      /* nach Leerzeichen aufrufen */
 int   doc_set_style(Doc *d, int style);          /* Absaetze der Auswahl */
 int   doc_set_align(Doc *d, int align);
 int   doc_undo(Doc *d);

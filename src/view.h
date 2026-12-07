@@ -11,7 +11,10 @@ enum { MV_LEFT, MV_RIGHT, MV_UP, MV_DOWN, MV_WORDLEFT, MV_WORDRIGHT, MV_HOME, MV
 
 void  view_setup(LONG top, LONG bot);          /* Geometrie nach Ribbon/Statusleiste */
 Font *view_font(LONG style, LONG attr);
+LONG  view_pt_px(LONG pt);
+void  view_page(LONG *cur, LONG *tot);         /* Seite der Schreibmarke, Seitenzahl */
 void  view_draw_all(void);
+void  view_redraw(LONG y0, LONG y1);           /* Bildschirmzeilen neu (z.B. nach Klappliste) */
 void  view_draw_scrollbar(void);
 void  view_flush(void);
 void  view_changed(Pos oc, Pos oa);            /* nach doc_* (D->chg) */

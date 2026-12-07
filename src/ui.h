@@ -21,6 +21,7 @@ void ui_update(void);
 const char *ui_btn_at(LONG x, LONG y);
 BOOL ui_run(const char *id);
 void ui_type(UWORD c);
+void ui_tab(BOOL shift);
 void ui_key_edit(LONG what);    /* 0 Backspace, 1 Entf, 2 Return */
 void ui_move(LONG dir, BOOL extend);
 void ui_set_sel(Pos anchor, Pos caret);

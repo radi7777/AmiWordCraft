@@ -199,8 +199,41 @@ Tests: `make test` (Mac, ASan/UBSan) + `build/test_doc030` auf dem 030 (-O3): 33
 Offen für später: Spitzen auf dem 030 (Formatvorlagen-Galerie, Scrollen) weiter senken;
 Galerie auf ECS zeigt bei deutschen Namen nur 1 Feld.
 
-Nächster Schritt: **M2** – Seiten (Umbruch in Seiten, Seitenränder, Kopf-/Fußzeilen),
-Schriftgrößen/-farben je Zeichen (Zeilenhöhe je Zeile), Tabs, Listen.
+M2 erledigt (siehe §12).
+
+## 12. M2-Ergebnisse (07.12.2026)
+
+Umgesetzt:
+- **Seiten:** DIN A4 mit 2,5-cm-Rändern, Lücke und (RTG) Schatten zwischen den Seiten,
+  Zeilen wandern auf die nächste Seite, Abstand vor Absätzen entfällt am Seitenanfang.
+  Seitenzahlen in der Fußzeile (Menü Einfügen, `insert.pageNumber`), Status „Seite x von y“ exakt.
+- **Zeichenformat als Tabelle:** Attribut je Zeichen = Index in `Fmt` (Flags, Größe in pt,
+  Farbe). Größe über Klappliste (`format.size`), A+/A− (`format.growFont/shrinkFont`, Word-Stufen),
+  Schriftfarbe mit Word-Standardpalette (`format.color`, Palette `format.colorPicker`).
+  ECS zeigt farbigen Text im Akzentblau (4 Farben).
+- **Zeilenhöhe je Zeile** aus dem größten Zeichen; Fonts werden je Variante+Pixelgröße
+  geladen und als Glyph-Cache gespeichert.
+- **Tabulatoren** alle 1,25 cm (gemessen vom linken Rand wie in Word).
+- **Listen:** Aufzählung (• o ▪) und Nummerierung (1. a. i.) mit 9 Ebenen,
+  Tab/Shift+Tab, „- “/„* “/„1. “ als Autoformat (eigener Undo-Schritt), Enter im leeren Punkt
+  bzw. Backspace am Anfang beendet die Liste. `para.bullets/numbering/indent/outdent`.
+- **Neuzeichnen:** Verschieben per Blitter nur innerhalb des Textbereichs einer Seite;
+  was über das Seitenende rutscht oder nachrückt, wird neu gezeichnet.
+
+Tests: 49/49 (Mac + 030 -O3). `make check` prüft jetzt die Befehlsspalte (vorher konnte ein
+Hexwort wie `fadd` falsch anschlagen).
+
+| Messung (größeres Beispieldokument, ~35 Absätze) | 68030 ECS | PiStorm RTG |
+|---|---|---|
+| Tippen, Schnitt | 24 ms | 1,2 ms |
+| Cursor auf/ab | 32 ms | 1,8 ms |
+| Enter/Zusammenfügen (inkl. Scrollen im Bench) | 97 ms | 10 ms |
+| Alles markieren + Fett | 0,9 s | 0,11 s |
+| Start (Glyph-Cache vorhanden) | 1,1 s | 0,15 s |
+
+Bekannt/offen: Erster Start mit neuen Größen rastert Glyphen (030: einige Sekunden).
+Seitenumbruch von Hand (`insert.pageBreak`), Absatzeinzüge ohne Liste und Lineal-Marken
+folgen später.
 
 ## 9. Offene Fragen an dich
 

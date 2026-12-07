@@ -9,6 +9,7 @@
 #include <exec/types.h>
 #include <exec/memory.h>
 #include <proto/exec.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "awc.h"
@@ -19,55 +20,103 @@ Doc *D;
 LONG pagex, pagew, textx, textw, vtop, vbot, sbx, sbw, caretw, hl;
 LONG scrolly;
 static LONG gap, tmargin, bmargin, doc_h;
-static Font *sf[ST_NUM][4];
+static LONG pageh, pstride;         /* Seitenhoehe, Seitenabstand (Seite + Luecke) */
+static LONG npages = 1, maxlh;
 static LONG goalx = -1;
 static BOOL keep_goal;
+static LONG numdirty[16], nnumdirty;
 
-/* ---------- Formatvorlagen ---------- */
-static const char *ff_reg  = "PROGDIR:fonts/SourceSans3-Regular.ttf";
-static const char *ff_semi = "PROGDIR:fonts/SourceSans3-Semibold.ttf";
-static const char *ff_bold = "PROGDIR:fonts/SourceSans3-Bold.ttf";
-static const char *ff_it   = "PROGDIR:fonts/SourceSans3-It.ttf";
+/* ---------- Schriften ---------- */
+static const char *const ffile[4] = {
+    "PROGDIR:fonts/SourceSans3-Regular.ttf",
+    "PROGDIR:fonts/SourceSans3-Bold.ttf",
+    "PROGDIR:fonts/SourceSans3-It.ttf",
+    "PROGDIR:fonts/SourceSans3-Semibold.ttf",
+};
+/* Varianten: 0 normal, 1 fett, 2 kursiv, 3 fett-kursiv (synthetisch),
+   4 halbfett (Ueberschrift), 5 halbfett-kursiv (synthetisch) */
+typedef struct FE { UBYTE var, px; Font *f; } FE;
+#define NFC 48
+static FE fc[NFC];
+static LONG nfc;
+static LONG memo_s = -1, memo_a = -1;
+static Font *memo_f;
 
-static LONG style_px(LONG s)
+static Font *get_font(LONG var, LONG px)
 {
-    static const UBYTE ecs[ST_NUM] = { 14, 14, 30, 20, 17 };
-    static const UBYTE rtg[ST_NUM] = { 16, 16, 40, 24, 20 };
-    static const UBYTE big[ST_NUM] = { 17, 17, 44, 26, 21 };
-    return gfx_mode == GFX_ECS ? ecs[s] : SH >= 1000 ? big[s] : rtg[s];
+    static const UBYTE file[6] = { 0, 1, 2, 2, 3, 2 };
+    LONG i;
+    Font *f;
+    for (i = 0; i < nfc; i++)
+        if (fc[i].var == var && fc[i].px == px)
+            return fc[i].f;
+    f = font_load(ffile[file[var]], px);
+    if (f && (var == 3 || var == 5))
+        f->fakebold = TRUE;
+    if (!f)
+        f = var ? get_font(0, px) : NULL;
+    if (f && nfc < NFC) {
+        fc[nfc].var = var;
+        fc[nfc].px = px;
+        fc[nfc].f = f;
+        nfc++;
+    }
+    return f;
 }
 
 static BOOL heading(LONG s) { return s == ST_HEAD1 || s == ST_HEAD2; }
 
-/* Font fuer Vorlage + Attribut (Bit 0 fett, Bit 1 kursiv), bei Bedarf laden */
-Font *view_font(LONG s, LONG a)
+/* Pixel fuer 11 pt; die Anzeige ist bewusst groesser als 1:1, damit
+   der Text auf 640x512 und 1080p gut lesbar bleibt */
+static LONG px11(void)
 {
-    Font *f;
-    a &= 3;
-    if ((f = sf[s][a]))
-        return f;
-    switch (a) {
-    case 0: f = font_load(heading(s) ? ff_semi : ff_reg, style_px(s)); break;
-    case 1: f = font_load(ff_bold, style_px(s)); break;
-    default: f = font_load(ff_it, style_px(s));
-             if (f && (a == 3 || heading(s))) f->fakebold = TRUE;
-    }
-    if (!f)
-        f = a ? view_font(s, 0) : NULL;     /* Ersatz: Grundschrift */
-    return sf[s][a] = f;
+    return gfx_mode == GFX_ECS ? 14 : SH >= 1000 ? 17 : 16;
 }
 
-static LONG scol(LONG s)  { return heading(s) ? C_HEADING : C_TEXT; }
-static LONG smid(LONG s)  { return heading(s) ? -1 : C_CHROME; }
-static LONG lineh(Para *p){ return view_font(p->style, 0)->lineh; }
+LONG view_pt_px(LONG pt)
+{
+    return (pt * px11() + 5) / 11;
+}
+
+/* Font fuer Vorlage + Zeichenformat, bei Bedarf laden */
+Font *view_font(LONG s, LONG a)
+{
+    const Fmt *fm;
+    LONG var, px;
+    BOOL b, it;
+    if (s == memo_s && a == memo_a && memo_f)
+        return memo_f;
+    fm = fmt_get(a);
+    b = (fm->flags & A_BOLD) != 0;
+    it = (fm->flags & A_ITALIC) != 0;
+    var = it ? (b ? 3 : heading(s) ? 5 : 2) : b ? 1 : heading(s) ? 4 : 0;
+    px = view_pt_px(fm->size ? fm->size : doc_style_pt(s));
+    if (px > 250) px = 250;
+    memo_s = s;
+    memo_a = a;
+    return memo_f = get_font(var, px);
+}
+
+static LONG scol(LONG s, LONG a)
+{
+    const Fmt *fm = fmt_get(a);
+    if (fm->color)
+        return GFX_RGB(fm->color & 0xFFFFFF);
+    return heading(s) ? C_HEADING : C_TEXT;
+}
+static LONG smid(LONG s, LONG a)
+{
+    return heading(s) || fmt_get(a)->color ? -1 : C_CHROME;
+}
+static LONG nlh(void) { return view_font(ST_NORMAL, 0)->lineh; }
 static LONG before(Para *p)
 {
-    LONG b = view_font(ST_NORMAL, 0)->lineh;
+    LONG b = nlh();
     return p->style == ST_HEAD1 ? b : p->style == ST_HEAD2 ? b / 2 : 0;
 }
 static LONG after(Para *p)
 {
-    LONG b = view_font(ST_NORMAL, 0)->lineh;
+    LONG b = nlh();
     switch (p->style) {
     case ST_NORMAL: return b / 2;
     case ST_NOSPACING: return 0;
@@ -75,35 +124,84 @@ static LONG after(Para *p)
     }
 }
 
-static inline LONG sy(LONG docy) { return vtop + gap + tmargin + docy - scrolly; }
+/* Leinwand-y: 0 = Oberkante der ersten Seite */
+static inline LONG sy(LONG cy) { return vtop + gap + cy - scrolly; }
 
 /* ---------- Umbruch ---------- */
-static inline LONG cadv(Para *p, LONG i)
+static LONG tabw64(void) { return (textw << 6) / 128 * 10; }    /* 1,25 cm von 16 cm */
+
+/* Einzug links (1/64 px): Listen nach Ebene, wie Word 0,63 cm + 1,27 cm je Ebene */
+static LONG pind(Para *p)
 {
-    Glyph *g = font_glyph(view_font(p->style, p->a[i]), p->t[i]);
+    return p->list ? ((textw << 6) / 3200) * (254 * p->level + 127) : 0;
+}
+static LONG bullet_x(Para *p)
+{
+    return ((textw << 6) / 3200) * (254 * p->level);
+}
+
+/* Vorschub von Zeichen i an x (1/64 px relativ zu textx) */
+static inline LONG adv(Para *p, LONG i, LONG x)
+{
+    Glyph *g;
+    if (p->t[i] == '\t') {
+        LONG tw = tabw64();
+        return (x / tw + 1) * tw - x;
+    }
+    g = font_glyph(view_font(p->style, p->a[i]), p->t[i]);
     return g ? g->adv : 0;
 }
 
 static BOOL lines_room(Para *p, LONG n)
 {
-    LONG *nl;
+    int32_t *ls, *ly;
+    int16_t *lh, *la;
     if (n <= p->lcap)
         return TRUE;
-    if (!(nl = realloc(p->ls, (n + 8) * sizeof(LONG))))
+    n += 8;
+    ls = realloc(p->ls, n * sizeof(*ls));
+    if (ls) p->ls = ls;
+    ly = realloc(p->ly, n * sizeof(*ly));
+    if (ly) p->ly = ly;
+    lh = realloc(p->lh, n * sizeof(*lh));
+    if (lh) p->lh = lh;
+    la = realloc(p->la, n * sizeof(*la));
+    if (la) p->la = la;
+    if (!ls || !ly || !lh || !la)
         return FALSE;
-    p->ls = (int32_t *)nl;
-    p->lcap = n + 8;
+    p->lcap = n;
     return TRUE;
+}
+
+/* Hoehe und Grundlinie der Zeile aus den groessten Zeichen */
+static void line_metrics(Para *p, LONG l)
+{
+    LONG i, asc = 0, desc = 0, s = p->ls[l], e = p->ls[l + 1];
+    Font *f;
+    if (s == e) {
+        f = view_font(p->style, s > 0 ? p->a[s - 1] : 0);
+        asc = f->ascent;
+        desc = f->lineh - f->ascent;
+    }
+    for (i = s; i < e; i++) {
+        f = view_font(p->style, p->a[i]);
+        if (f->ascent > asc) asc = f->ascent;
+        if (f->lineh - f->ascent > desc) desc = f->lineh - f->ascent;
+    }
+    p->la[l] = asc;
+    p->lh[l] = asc + desc;
+    if (asc + desc > maxlh)
+        maxlh = asc + desc;
 }
 
 static void layout(Para *p)
 {
-    LONG w64 = textw << 6, start = 0, nl = 0;
+    LONG w64 = textw << 6, ind = pind(p), start = 0, nl = 0;
     do {
-        LONG x = 0, j = start, brk = -1;
+        LONG x = ind, j = start, brk = -1;
         while (j < p->len) {
-            LONG a = cadv(p, j);
-            if (p->t[j] == ' ') {
+            LONG a = adv(p, j, x);
+            if (p->t[j] == ' ' || p->t[j] == '\t') {
                 x += a;
                 brk = ++j;
                 continue;
@@ -123,30 +221,88 @@ static void layout(Para *p)
     } while (start < p->len);
     p->nl = p->lnl = nl;
     p->ls[nl] = p->len;
+    for (nl = 0; nl < p->lnl; nl++)
+        line_metrics(p, nl);
 }
 
+/* Nummerierung: Zaehler je Ebene, eine normale Zeile beendet die Liste */
+static void count(Para *p, LONG *cnt)
+{
+    LONG k;
+    if (!p->list) {
+        memset(cnt, 0, LI_LEVELS * sizeof(LONG));
+        p->num = 0;
+        return;
+    }
+    for (k = p->level + 1; k < LI_LEVELS; k++)
+        cnt[k] = 0;
+    if (p->list == LI_NUMBER)
+        cnt[p->level]++;
+    p->num = cnt[p->level];
+}
+
+static LONG ctop_of(LONG pg) { return pg * pstride + tmargin; }
+static LONG cbot_of(LONG pg) { return pg * pstride + pageh - bmargin; }
+
+static LONG last_bottom(Para *p)
+{
+    return p->ly[p->lnl - 1] + p->lh[p->lnl - 1];
+}
+
+/* Zeilen auf Seiten verteilen, ab Absatz from */
 static void tops(LONG from)
 {
-    LONG i, y = 0;
+    LONG i, l, y, pg = 0, s, cnt[LI_LEVELS];
+    memset(cnt, 0, sizeof(cnt));
+    for (s = from; s > 0 && D->p[s - 1]->list; s--)
+        ;
+    for (; s < from; s++)
+        count(D->p[s], cnt);
     if (from > 0) {
         Para *q = D->p[from - 1];
-        y = q->top + q->lnl * lineh(q) + after(q);
-    }
+        y = last_bottom(q) + after(q);
+    } else
+        y = ctop_of(0);
+    nnumdirty = 0;
     for (i = from; i < D->n; i++) {
         Para *p = D->p[i];
+        LONG on = p->num;
         if (!p->nl)
             layout(p);
-        y += before(p);
-        p->top = y;
-        y += p->lnl * lineh(p) + after(p);
+        count(p, cnt);
+        if (on != p->num && nnumdirty < 16)
+            numdirty[nnumdirty++] = i;
+        for (l = 0; l < p->lnl; l++) {
+            LONG h = p->lh[l], yy;
+            pg = y / pstride;
+            if (y < ctop_of(pg))
+                y = ctop_of(pg);
+            yy = l == 0 && y != ctop_of(pg) ? y + before(p) : y;
+            if (yy + h > cbot_of(pg) && yy > ctop_of(pg)) {
+                pg++;
+                yy = ctop_of(pg);
+            }
+            p->ly[l] = yy;
+            y = yy + h;
+        }
+        p->top = p->ly[0];
+        y += after(p);
     }
-    doc_h = y;
+    pg = (last_bottom(D->p[D->n - 1]) - 1) / pstride;
+    npages = pg + 1;
+    doc_h = npages * pstride;
 }
 
 static LONG bottom(LONG pi)
 {
     Para *p = D->p[pi];
-    return p->top + p->lnl * lineh(p) + after(p);
+    return last_bottom(p) + after(p);
+}
+
+/* Beginn des Absatzbereichs (mit Abstand davor, ausser am Seitenanfang) */
+static LONG ptop(Para *p)
+{
+    return p->top % pstride == tmargin ? p->top : p->top - before(p);
 }
 
 static LONG line_of(Para *p, LONG off)
@@ -159,32 +315,45 @@ static LONG line_of(Para *p, LONG off)
 }
 
 /* Zeilengeometrie: Start-x, Zusatz je Leerzeichen (Blocksatz) */
-typedef struct LG { LONG x0, extra, rem, end; } LG;
+typedef struct LG { LONG x0, sh, extra, rem, end; } LG;
 
 static void line_geom(Para *p, LONG l, LG *g)
 {
-    LONG s = p->ls[l], e = p->ls[l + 1], i, w = 0, ns = 0, fr;
+    LONG s = p->ls[l], e = p->ls[l + 1], i, ind = pind(p), x = ind, ns = 0, fr;
     while (e > s && p->t[e - 1] == ' ')
         e--;
     for (i = s; i < e; i++) {
-        w += cadv(p, i);
+        x += adv(p, i, x);
         if (p->t[i] == ' ')
             ns++;
     }
-    fr = (textw << 6) - w;
-    g->x0 = g->extra = g->rem = 0;
+    fr = (textw << 6) - x;
+    g->x0 = ind;
+    g->sh = g->extra = g->rem = 0;
     g->end = e;
     if (fr <= 0)
         return;
     switch (p->align) {
-    case AL_CENTER: g->x0 = fr / 2; break;
-    case AL_RIGHT:  g->x0 = fr; break;
+    case AL_CENTER: g->sh = fr / 2; break;
+    case AL_RIGHT:  g->sh = fr; break;
     case AL_JUSTIFY:
         if (l < p->lnl - 1 && ns) {
             g->extra = fr / ns;
             g->rem = fr % ns;
         }
     }
+    g->x0 += g->sh;
+}
+
+/* Breite von Zeichen i an x inkl. Blocksatz-Zusatz */
+static inline LONG step(Para *p, LONG i, LONG x, LG *g, LONG *k)
+{
+    LONG w = adv(p, i, x - g->sh);
+    if (p->t[i] == ' ' && i < g->end) {
+        w += g->extra + (*k < g->rem);
+        (*k)++;
+    }
+    return w;
 }
 
 /* x (1/64 px relativ zu textx) vor Zeichen off in Zeile l */
@@ -194,13 +363,8 @@ static LONG char_x(Para *p, LONG l, LONG off)
     LONG i, x, k = 0;
     line_geom(p, l, &g);
     x = g.x0;
-    for (i = p->ls[l]; i < off && i < p->ls[l + 1]; i++) {
-        x += cadv(p, i);
-        if (p->t[i] == ' ' && i < g.end) {
-            x += g.extra + (k < g.rem);
-            k++;
-        }
-    }
+    for (i = p->ls[l]; i < off && i < p->ls[l + 1]; i++)
+        x += step(p, i, x, &g, &k);
     return x;
 }
 
@@ -215,34 +379,74 @@ static void dirty(LONG y0, LONG y1)
 
 static void page_clip(void)
 {
-    gfx_clip(pagex, vtop, pagex + pagew, vbot);
+    gfx_clip(pagex, vtop, pagex + pagew + 2, vbot);
 }
 
 void view_flush(void)
 {
+    if (dy0 < vtop) dy0 = vtop;
+    if (dy1 > vbot) dy1 = vbot;
     if (dy1 > dy0) {
         page_clip();
-        gfx_flush(pagex, dy0, pagew, dy1 - dy0);
+        gfx_flush(pagex, dy0, pagew + 2, dy1 - dy0);
     }
     dy0 = 0x7FFFFFFF;
     dy1 = 0;
 }
 
+/* Aufzaehlungszeichen bzw. Nummer vor der ersten Zeile */
+static void draw_marker(Para *p, LONG base)
+{
+    static const char *const roman[] = { "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x" };
+    UWORD a0 = p->len ? p->a[0] : 0;
+    Font *f = view_font(p->style, a0);
+    LONG x = textx + (bullet_x(p) >> 6), col = scol(p->style, a0), mid = smid(p->style, a0);
+    LONG lv = p->level % 3;
+    char nb[16];
+    if (p->list == LI_BULLET) {
+        LONG d = f->px / 4 + 1;
+        if (lv == 0)
+            font_char(f, x << 6, base, 0x2022, col, mid);
+        else if (lv == 1)
+            font_char(f, x << 6, base, 'o', col, mid);
+        else
+            gfx_fill(x + 1, base - f->ascent / 2 - d / 2 + 1, d, d, col);
+        return;
+    }
+    if (lv == 0)
+        sprintf(nb, "%ld.", (long)p->num);
+    else if (lv == 1) {             /* libnix: sprintf "%c" unzuverlaessig */
+        nb[0] = 'a' + (p->num > 0 ? (p->num - 1) % 26 : 0);
+        nb[1] = '.';
+        nb[2] = 0;
+    }
+    else
+        sprintf(nb, "%s.", p->num >= 1 && p->num <= 10 ? roman[p->num - 1] : "x");
+    {
+        const char *s = nb;
+        LONG x64 = x << 6;
+        while (*s)
+            x64 += font_char(f, x64, base, (UBYTE)*s++, col, mid);
+    }
+}
+
 static void draw_line(LONG pi, LONG l)
 {
     Para *p = D->p[pi];
-    Font *f0 = view_font(p->style, 0);
-    LONG lh = f0->lineh, y = sy(p->top + l * lh), base, i, x, k = 0;
-    LONG s0 = -1, s1 = -1, col = scol(p->style), mid = smid(p->style);
+    LONG lh, y, base, i, x, k = 0, s0 = -1, s1 = -1;
     BOOL eol = FALSE;
     Pos a, b;
     LG g;
-    if (y >= vbot || y + lh <= vtop || l >= p->lnl)
+    if (l >= p->lnl)
+        return;
+    lh = p->lh[l];
+    y = sy(p->ly[l]);
+    if (y >= vbot || y + lh <= vtop)
         return;
     page_clip();
     gfx_fill(textx - 4, y, textw + 8 + caretw, lh, C_PAPER);
     dirty(y, y + lh);
-    base = y + f0->ascent;
+    base = y + p->la[l];
     if (doc_has_sel(D)) {
         doc_sel(D, &a, &b);
         if (pi >= a.p && pi <= b.p) {
@@ -256,50 +460,47 @@ static void draw_line(LONG pi, LONG l)
     if (s1 > s0 || eol) {
         x = g.x0;
         for (i = p->ls[l], k = 0; i < p->ls[l + 1]; i++) {
-            LONG w = cadv(p, i);
-            if (p->t[i] == ' ' && i < g.end) {
-                w += g.extra + (k < g.rem);
-                k++;
-            }
+            LONG w = step(p, i, x, &g, &k);
             if (i >= s0 && i < s1)
                 gfx_fill(textx + (x >> 6), y, ((x + w) >> 6) - (x >> 6), lh, C_SELBG);
             x += w;
         }
         if (eol)
-            gfx_fill(textx + (x >> 6), y, f0->px / 3 + 2, lh, C_SELBG);
+            gfx_fill(textx + (x >> 6), y, nlh() / 3 + 2, lh, C_SELBG);
     }
-    /* 2. Text, Unter-/Durchstreichung */
+    /* 2. Listenzeichen */
+    if (l == 0 && p->list)
+        draw_marker(p, base);
+    /* 3. Text, Unter-/Durchstreichung */
     x = g.x0;
     for (i = p->ls[l], k = 0; i < p->ls[l + 1]; i++) {
         UWORD at = p->a[i];
-        Font *f = view_font(p->style, at);
         BOOL sel = i >= s0 && i < s1;
-        LONG w = font_char(f, (textx << 6) + x, base, p->t[i], sel ? C_SELTEXT : col, sel ? -1 : mid);
-        if (p->t[i] == ' ' && i < g.end) {
-            w += g.extra + (k < g.rem);
-            k++;
-        }
-        if (at & (A_UNDER | A_STRIKE)) {
+        LONG w = step(p, i, x, &g, &k), fl = fmt_get(at)->flags;
+        Font *f = view_font(p->style, at);
+        LONG col = sel ? C_SELTEXT : scol(p->style, at);
+        if (p->t[i] != '\t' && p->t[i] != ' ')
+            font_char(f, (textx << 6) + x, base, p->t[i], col, sel ? -1 : smid(p->style, at));
+        if (fl & (A_UNDER | A_STRIKE)) {
             LONG x0 = textx + (x >> 6), ww = ((x + w) >> 6) - (x >> 6);
-            LONG c = sel ? C_SELTEXT : col;
-            if (at & A_UNDER)
-                gfx_fill(x0, base + (f0->descent > 4 ? 2 : 1), ww, hl, c);
-            if (at & A_STRIKE)
-                gfx_fill(x0, base - f0->ascent * 3 / 10, ww, hl, c);
+            if (fl & A_UNDER)
+                gfx_fill(x0, base + (f->lineh - f->ascent > 4 ? 2 : 1), ww, hl, col);
+            if (fl & A_STRIKE)
+                gfx_fill(x0, base - f->ascent * 3 / 10, ww, hl, col);
         }
         x += w;
     }
-    /* 3. Schreibmarke */
+    /* 4. Schreibmarke */
     if (!doc_has_sel(D) && pi == D->caret.p && line_of(p, D->caret.o) == l)
         gfx_fill(textx + ((char_x(p, l, D->caret.o) + 32) >> 6), y, caretw, lh, C_TEXT);
 }
 
-static LONG find_para(LONG docy)
+static LONG find_para(LONG cy)
 {
     LONG lo = 0, hi = D->n - 1;
     while (lo < hi) {
         LONG m = (lo + hi + 1) >> 1;
-        if (D->p[m]->top - before(D->p[m]) <= docy)
+        if (ptop(D->p[m]) <= cy)
             lo = m;
         else
             hi = m - 1;
@@ -307,36 +508,60 @@ static LONG find_para(LONG docy)
     return lo;
 }
 
+/* Seiten (Papier, Schatten, Seitenzahl) im Bildschirmbereich y0..y1 */
+static void draw_pages(LONG y0, LONG y1)
+{
+    LONG pg, rtg = gfx_mode == GFX_RTG;
+    gfx_clip(pagex, y0, pagex + pagew + 2, y1);
+    gfx_fill(pagex, y0, pagew + 2, y1 - y0, C_CANVAS);
+    for (pg = (y0 - sy(0)) / pstride - 1; pg <= (y1 - sy(0)) / pstride; pg++) {
+        LONG t = sy(pg * pstride);
+        if (pg < 0 || pg >= npages || t >= y1 || t + pageh + 2 <= y0)
+            continue;
+        gfx_fill(pagex, t, pagew, pageh, C_PAPER);
+        if (rtg) {
+            gfx_fill(pagex + pagew, t + 3, 2, pageh, C_SHADOW);
+            gfx_fill(pagex + 3, t + pageh, pagew - 1, 2, C_SHADOW);
+        }
+        if (D->pagenum) {
+            Font *f = view_font(ST_NORMAL, 0);
+            char nb[12];
+            LONG fy = t + pageh - bmargin / 2 - f->lineh / 2;
+            if (fy < y1 && fy + f->lineh > y0) {
+                sprintf(nb, "%ld", (long)pg + 1);
+                font_text(f, textx + (textw - font_textw(f, nb)) / 2, fy, nb, C_UIDIM, C_CHROME);
+            }
+        }
+    }
+}
+
 /* Bildschirmbereich y0..y1 der Seitenspalte komplett neu */
 static void draw_area(LONG y0, LONG y1)
 {
-    LONG ptop = vtop + gap - scrolly, i, l;
+    LONG i, l;
     if (y0 < vtop) y0 = vtop;
     if (y1 > vbot) y1 = vbot;
     if (y0 >= y1)
         return;
-    page_clip();
-    if (ptop > y0)
-        gfx_fill(pagex, y0, pagew, (ptop < y1 ? ptop : y1) - y0, C_CANVAS);
-    if (ptop < y1)
-        gfx_fill(pagex, ptop > y0 ? ptop : y0, pagew, y1 - (ptop > y0 ? ptop : y0), C_PAPER);
+    draw_pages(y0, y1);
     dirty(y0, y1);
     for (i = find_para(y0 - sy(0)); i < D->n; i++) {
         Para *p = D->p[i];
-        LONG lh = lineh(p);
-        if (sy(p->top) >= y1)
+        if (sy(p->ly[0]) >= y1)
             break;
         for (l = 0; l < p->lnl; l++) {
-            LONG ly = sy(p->top + l * lh);
-            if (ly + lh > y0 && ly < y1)
+            LONG ly = sy(p->ly[l]);
+            if (ly + p->lh[l] > y0 && ly < y1)
                 draw_line(i, l);
         }
     }
 }
 
+static LONG total_h(void) { return gap + doc_h; }
+
 void view_draw_scrollbar(void)
 {
-    LONG vh = vbot - vtop, total = gap + tmargin + doc_h + bmargin, th, ty;
+    LONG vh = vbot - vtop, total = total_h(), th, ty;
     gfx_noclip();
     gfx_fill(sbx, vtop, sbw, vh, C_CANVAS);
     if (total > vh) {
@@ -351,19 +576,35 @@ void view_draw_scrollbar(void)
 void view_draw_all(void)
 {
     LONG i;
+    maxlh = 0;
     for (i = 0; i < D->n; i++)
         if (!D->p[i]->nl)
             layout(D->p[i]);
     tops(0);
+    if (scrolly > total_h() - (vbot - vtop))
+        scrolly = total_h() - (vbot - vtop) > 0 ? total_h() - (vbot - vtop) : 0;
     draw_area(vtop, vbot);
     view_flush();
     view_draw_scrollbar();
 }
 
+void view_redraw(LONG y0, LONG y1)
+{
+    draw_area(y0, y1);
+    view_flush();
+}
+
+void view_page(LONG *cur, LONG *tot)
+{
+    Para *p = D->p[D->caret.p];
+    *cur = p->nl ? p->ly[line_of(p, D->caret.o)] / pstride + 1 : 1;
+    *tot = npages;
+}
+
 /* ---------- Scrollen ---------- */
 static LONG max_scroll(void)
 {
-    LONG m = gap + tmargin + doc_h + bmargin - (vbot - vtop);
+    LONG m = total_h() - (vbot - vtop);
     return m > 0 ? m : 0;
 }
 
@@ -381,7 +622,7 @@ void view_scroll_to(LONG ny)
         draw_area(vtop, vbot);
     else {
         page_clip();
-        gfx_scroll(pagex, vtop, pagew, vh, -d);
+        gfx_scroll(pagex, vtop, pagew + 2, vh, -d);
         if (d > 0)
             draw_area(vbot - d, vbot);
         else
@@ -399,8 +640,8 @@ void view_scroll_by(LONG d)
 void view_ensure_caret(void)
 {
     Para *p = D->p[D->caret.p];
-    LONG lh = lineh(p), l = line_of(p, D->caret.o);
-    LONG y0 = sy(p->top + l * lh), y1 = y0 + lh;
+    LONG l = line_of(p, D->caret.o), lh = p->lh[l];
+    LONG y0 = sy(p->ly[l]), y1 = y0 + lh;
     if (y0 < vtop)
         view_scroll_by(y0 - vtop - lh);
     else if (y1 > vbot)
@@ -408,19 +649,32 @@ void view_ensure_caret(void)
 }
 
 /* ---------- Aenderungen ---------- */
-/* Inhalt unterhalb von oldb nach newb (Dokument-y) verschieben */
+/* Inhalt unterhalb von oldb nach newb (Leinwand-y) verschieben.
+ * Seiten bleiben stehen: nur der Textbereich der Seite wird verschoben,
+ * was ueber das Seitenende rutscht (oder nachrueckt), wird neu gezeichnet. */
 static void shift_below(LONG oldb, LONG newb)
 {
-    LONG d = newb - oldb, y = sy(d > 0 ? oldb : newb);
+    LONG d = newb - oldb, ad = d > 0 ? d : -d, pg, r0, r1, rd;
     if (!d)
         return;
-    if (y < vtop) y = vtop;
-    if (y < vbot && vbot - y > (d > 0 ? d : -d)) {
-        page_clip();
-        gfx_scroll(pagex, y, pagew, vbot - y, d);
+    pg = (newb - 1) / pstride;
+    r0 = sy(d > 0 ? oldb : newb);
+    if ((oldb - 1) / pstride != pg || r0 < vtop) {
+        draw_area(sy(d > 0 ? oldb : newb), vbot);
+        return;
     }
-    if (d < 0)
-        draw_area(vbot + d, vbot);
+    r1 = sy(cbot_of(pg));
+    if (r1 > vbot) r1 = vbot;
+    if (r1 - r0 > ad) {
+        page_clip();
+        gfx_scroll(pagex, r0, pagew + 2, r1 - r0, d);
+    }
+    rd = sy(cbot_of(pg)) - ad - maxlh - nlh();
+    if (d < 0 && r1 + d < rd)
+        rd = r1 + d;
+    if (rd < r0)
+        rd = r0;
+    draw_area(rd, vbot);
 }
 
 static void redraw_pos(Pos c)
@@ -444,7 +698,7 @@ static void redraw_between(Pos a, Pos b)
     for (i = a.p; i <= b.p; i++) {
         Para *p = D->p[i];
         LONG l0 = i == a.p ? line_of(p, a.o) : 0, l1 = i == b.p ? line_of(p, b.o) : p->lnl - 1;
-        if (sy(p->top) >= vbot)
+        if (sy(p->ly[0]) >= vbot)
             break;
         for (l = l0; l <= l1; l++)
             draw_line(i, l);
@@ -474,6 +728,16 @@ void view_caret_moved(Pos oc, Pos oa)
 }
 
 static LONG ols[512];
+static WORD olh[512];
+
+static void redraw_numbers(void)
+{
+    LONG i;
+    for (i = 0; i < nnumdirty; i++)
+        if (numdirty[i] < D->n)
+            draw_line(numdirty[i], 0);
+    nnumdirty = 0;
+}
 
 void view_changed(Pos oc, Pos oa)
 {
@@ -483,13 +747,20 @@ void view_changed(Pos oc, Pos oa)
         Para *p = D->p[c.p0];
         LONG oldnl = p->lnl, ocl = oc.p == c.p0 && oldnl ? 0 : -1;
         if (oldnl && oldnl < 511) {
+            BOOL same = TRUE;
             memcpy(ols, p->ls, (oldnl + 1) * sizeof(LONG));
+            for (l = 0; l < oldnl; l++)
+                olh[l] = p->lh[l];
             if (ocl == 0)
                 for (ocl = oldnl - 1; ocl > 0 && oc.o < ols[ocl]; ocl--)
                     ;
             oldb = bottom(c.p0);
             layout(p);
-            if (p->lnl == oldnl) {
+            if (p->lnl == oldnl)
+                for (l = 0; l < oldnl; l++)
+                    if (olh[l] != p->lh[l])
+                        same = FALSE;
+            if (p->lnl == oldnl && same) {
                 LONG ncl = line_of(p, D->caret.o);
                 for (l = 0; l < p->lnl; l++) {
                     LONG a = ols[l] > c.pos ? ols[l] + c.delta : ols[l];
@@ -500,19 +771,19 @@ void view_changed(Pos oc, Pos oa)
                 }
                 goto done;
             }
-            /* Zeilenzahl geaendert: wie unten, ab Zeile davor */
+            /* Zeilen geaendert: ab der Zeile davor neu, Rest verschieben */
             tops(c.p0);
             shift_below(oldb, bottom(c.p0));
-            l = ocl > 0 ? ocl - 1 : 0;
-            draw_area(sy(p->top + l * lineh(p)), sy(bottom(c.p0)));
+            l = ocl > 0 && ocl - 1 < p->lnl ? ocl - 1 : 0;
+            draw_area(sy(p->ly[l]), sy(bottom(c.p0)));
+            redraw_numbers();
             goto done;
         }
         p->nl = 0;
     }
-    if (c.p0 + c.n_new < D->n) {
-        Para *nx = D->p[c.p0 + c.n_new];
-        oldb = nx->top - before(nx);
-    } else
+    if (c.p0 + c.n_new < D->n)
+        oldb = ptop(D->p[c.p0 + c.n_new]);
+    else
         oldb = doc_h;
     for (i = c.p0; i < c.p0 + c.n_new; i++)
         layout(D->p[i]);
@@ -520,7 +791,8 @@ void view_changed(Pos oc, Pos oa)
     i = c.p0 + c.n_new - 1;
     if (i >= D->n) i = D->n - 1;
     shift_below(oldb, bottom(i));
-    draw_area(sy(c.p0 ? bottom(c.p0 - 1) : -tmargin), sy(bottom(i)));
+    draw_area(sy(c.p0 ? bottom(c.p0 - 1) : 0), sy(bottom(i)));
+    redraw_numbers();
     if (pos_cmp(oc, oa))
         redraw_between(oc, oa);     /* alte Auswahl ausserhalb des Bereichs */
     else
@@ -537,11 +809,7 @@ static LONG offset_at(Para *p, LONG l, LONG x)
     line_geom(p, l, &g);
     cur = g.x0;
     for (i = p->ls[l]; i < p->ls[l + 1]; i++) {
-        LONG a = cadv(p, i);
-        if (p->t[i] == ' ' && i < g.end) {
-            a += g.extra + (k < g.rem);
-            k++;
-        }
+        LONG a = step(p, i, cur, &g, &k);
         if (cur + a / 2 > x64)
             return i;
         cur += a;
@@ -553,15 +821,13 @@ static LONG offset_at(Para *p, LONG l, LONG x)
 
 Pos view_hit(LONG x, LONG y)
 {
-    LONG docy = y - sy(0), l;
+    LONG cy = y - sy(0), l;
     Pos r;
     Para *p;
-    r.p = find_para(docy);
+    r.p = find_para(cy);
     p = D->p[r.p];
-    l = (docy - p->top) / lineh(p);
-    if (docy < p->top) l = 0;
-    if (l >= p->lnl) l = p->lnl - 1;
-    if (l < 0) l = 0;
+    for (l = p->lnl - 1; l > 0 && p->ly[l] > cy; l--)
+        ;
     r.o = offset_at(p, l, x);
     return r;
 }
@@ -625,7 +891,7 @@ Pos view_move(LONG dir)
     case MV_DOWN:
     case MV_PGUP:
     case MV_PGDN: {
-        LONG n = dir == MV_UP || dir == MV_DOWN ? 1 : (vbot - vtop) / lineh(p) - 1;
+        LONG n = dir == MV_UP || dir == MV_DOWN ? 1 : (vbot - vtop) / nlh() - 1;
         LONG keep = goalx;
         if (goalx < 0)
             goalx = textx + (char_x(p, l, c.o) >> 6);
@@ -665,46 +931,54 @@ void view_setup(LONG top, LONG bot)
     pagex = (SW - sbw - pagew) / 2;
     textx = pagex + pagew * 25 / 210;
     textw = pagew - 2 * (textx - pagex);
+    pageh = pagew * 297 / 210;
     gap = ecs ? 6 : 14;
-    tmargin = ecs ? 36 : 72;
-    bmargin = ecs ? 36 : 72;
+    pstride = pageh + gap;
+    tmargin = pagew * 25 / 210;
+    bmargin = pagew * 25 / 210;
     scrolly = 0;
+}
+
+static void reset_fonts(void)
+{
+    memo_s = memo_a = -1;
+    memo_f = NULL;
+}
+
+/* jeden Font genau einmal (Ersatz-Eintraege teilen sich einen) */
+static BOOL first_use(LONG i)
+{
+    LONG j;
+    for (j = 0; j < i; j++)
+        if (fc[j].f == fc[i].f)
+            return FALSE;
+    return fc[i].f != NULL;
 }
 
 void view_fonts_flush(void)
 {
-    LONG s, a, i;
-    for (s = 0; s < ST_NUM; s++)
-        for (a = 0; a < 4; a++)
-            if (sf[s][a]) {
-                for (i = 0; i < a; i++)
-                    if (sf[s][i] == sf[s][a])
-                        break;
-                if (i == a)
-                    font_flush(sf[s][a]);
-            }
+    LONG i;
+    for (i = 0; i < nfc; i++)
+        if (first_use(i))
+            font_flush(fc[i].f);
+    reset_fonts();
     for (i = 0; i < D->n; i++)
         D->p[i]->nl = 0;
 }
 
 void view_fonts_free(void)
 {
-    LONG s, a, i;
-    for (s = 0; s < ST_NUM; s++)
-        for (a = 0; a < 4; a++)
-            if (sf[s][a]) {
-                for (i = 0; i < a; i++)
-                    if (sf[s][i] == sf[s][a])
-                        break;
-                if (i == a)
-                    font_free(sf[s][a]);
-            }
-    memset(sf, 0, sizeof(sf));
+    LONG i;
+    for (i = nfc - 1; i >= 0; i--)
+        if (first_use(i))
+            font_free(fc[i].f);
+    nfc = 0;
+    reset_fonts();
 }
 
 LONG view_scrollbar_hit(LONG y)
 {
-    LONG vh = vbot - vtop, total = gap + tmargin + doc_h + bmargin, th, ty;
+    LONG vh = vbot - vtop, total = total_h(), th, ty;
     if (total <= vh)
         return 0;
     th = vh * vh / total;
@@ -715,7 +989,7 @@ LONG view_scrollbar_hit(LONG y)
 
 LONG view_thumb_drag(LONG dys)
 {
-    LONG vh = vbot - vtop, total = gap + tmargin + doc_h + bmargin, th;
+    LONG vh = vbot - vtop, total = total_h(), th;
     if (total <= vh)
         return 0;
     th = vh * vh / total;

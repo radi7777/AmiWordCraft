@@ -27,21 +27,23 @@ extern LONG font_deflicker;
 extern struct Screen *gfx_screen(void);
 
 /* ---------- Beispieldokument ---------- */
-static void add_para(Doc *d, const char *s, int style, int align)
+static Para *add_para(Doc *d, const char *s, int style, int align)
 {
-    /* *fett*  ~kursiv~  _unterstrichen_ im Beispieltext */
+    /* *fett*  ~kursiv~  _unterstrichen_  ^16 pt^  `rot` im Beispieltext */
     wch t[600];
     uint16_t a[600];
     LONG n = 0;
-    uint16_t at = 0;
+    Fmt f = { 0, 0, 0 };
     Para *p;
     while (*s && n < 600) {
         UWORD c = utf8_next(&s);
-        if (c == '*') { at ^= A_BOLD; continue; }
-        if (c == '~') { at ^= A_ITALIC; continue; }
-        if (c == '_') { at ^= A_UNDER; continue; }
+        if (c == '*') { f.flags ^= A_BOLD; continue; }
+        if (c == '~') { f.flags ^= A_ITALIC; continue; }
+        if (c == '_') { f.flags ^= A_UNDER; continue; }
+        if (c == '^') { f.size = f.size ? 0 : 16; continue; }
+        if (c == '`') { f.color = f.color ? 0 : 0x01C00000; continue; }
         t[n] = c;
-        a[n++] = at;
+        a[n++] = fmt_id(&f);
     }
     if (d->n == 1 && d->p[0]->len == 0) {
         para_free(d->p[0]);
@@ -49,11 +51,21 @@ static void add_para(Doc *d, const char *s, int style, int align)
     }
     if ((p = para_new(t, a, n, style))) {
         Para **np = realloc(d->p, (d->n + 1) * sizeof(Para *));
-        if (!np) { para_free(p); return; }
+        if (!np) { para_free(p); return NULL; }
         d->p = np;
         d->cap = d->n + 1;
         p->align = align;
         d->p[d->n++] = p;
+    }
+    return p;
+}
+
+static void add_li(Doc *d, const char *s, int type, int level)
+{
+    Para *p = add_para(d, s, ST_NORMAL, AL_LEFT);
+    if (p) {
+        p->list = type;
+        p->level = level;
     }
 }
 
@@ -74,8 +86,34 @@ static void sample(Doc *d)
                 "Ctrl+C/X/V Zwischenablage, Ctrl+A alles, Ctrl+O/S \xc3\xb6" "ffnen/speichern, "
                 "Ctrl+E/L/R/J Ausrichtung, Ctrl+1/2 \xc3\x9c" "berschriften, Ctrl+Q beenden.",
             ST_NORMAL, AL_LEFT);
+    add_para(d, "Neu: Seiten, Gr\xc3\xb6\xc3\x9f" "en, Farben, Listen", ST_HEAD1, AL_LEFT);
+    add_para(d, "Jedes Zeichen kann eine eigene ^Schriftgr\xc3\xb6\xc3\x9f" "e^ und `Farbe` haben "
+                "(Ribbon: Gr\xc3\xb6\xc3\x9f" "enfeld, A+ und A-, Schriftfarbe). Die Zeilenh\xc3\xb6he "
+                "richtet sich nach dem gr\xc3\xb6\xc3\x9ften Zeichen.", ST_NORMAL, AL_LEFT);
+    add_li(d, "Aufz\xc3\xa4hlungen und Nummerierung mit bis zu neun Ebenen", LI_BULLET, 0);
+    add_li(d, "Tab und Shift+Tab \xc3\xa4ndern die Ebene", LI_BULLET, 1);
+    add_li(d, "\xe2\x80\x9e- \xe2\x80\x9c oder \xe2\x80\x9e" "1. \xe2\x80\x9c am Absatzanfang startet eine Liste", LI_BULLET, 1);
+    add_li(d, "Enter in einem leeren Punkt beendet die Liste", LI_BULLET, 0);
+    add_li(d, "DIN-A4-Seiten mit R\xc3\xa4ndern und Seitenzahlen", LI_NUMBER, 0);
+    add_li(d, "Tabulatoren alle 1,25 cm", LI_NUMBER, 0);
+    add_li(d, "Unterpunkte werden mit Buchstaben gez\xc3\xa4hlt", LI_NUMBER, 1);
+    add_li(d, "und darunter r\xc3\xb6misch", LI_NUMBER, 2);
+    add_li(d, "Scrollen per Blitter, auch \xc3\xbc" "ber Seitengrenzen", LI_NUMBER, 0);
+    add_para(d, "*Nr.\tEuro\tArtikel*", ST_NOSPACING, AL_LEFT);
+    add_para(d, "1\t9,90\tDisketten (10 St\xc3\xbc" "ck)", ST_NOSPACING, AL_LEFT);
+    add_para(d, "2\t24,00\tMaus", ST_NOSPACING, AL_LEFT);
+    add_para(d, "3\t19,50\tJoystick", ST_NORMAL, AL_LEFT);
     add_para(d, "\xe2\x80\x9e" "Gute Software ist wie ein gutes Werkzeug \xe2\x80\x93 man merkt sie nicht.\xe2\x80\x9c",
             ST_NORMAL, AL_CENTER);
+    add_para(d, "Mehrseitig", ST_HEAD2, AL_LEFT);
+    {
+        LONG i;
+        for (i = 0; i < 6; i++)
+            add_para(d, "Dieser Absatz f\xc3\xbcllt die erste Seite, damit der Seitenumbruch zu sehen ist. "
+                        "Die Zeilen werden auf die n\xc3\xa4" "chste Seite verteilt, sobald der untere Rand "
+                        "erreicht ist; \xc3\x9c" "berschriften und Abst\xc3\xa4nde bleiben dabei erhalten.",
+                     ST_NORMAL, AL_JUSTIFY);
+    }
     d->caret.p = d->anchor.p = 1;
     d->caret.o = d->anchor.o = d->p[1]->len;
     d->modified = 0;
@@ -97,9 +135,19 @@ static BOOL timed_key(struct IntuiMessage *m)
                 "edit.cut", "edit.redo", "edit.undo" };
             if (c == 14 && shift)
                 ui_run("para.normal");
+            else if (c == 12 && shift)
+                ui_run("para.bullets");
             else if (c < 27 && k[c])
                 ui_run(k[c]);
             return FALSE;
+        }
+        if (ctrl && (c == '<' || c == '>')) {
+            ui_run(c == '>' ? "format.growFont" : "format.shrinkFont");
+            return TRUE;
+        }
+        if (c == 9) {
+            ui_tab(shift);
+            return TRUE;
         }
         if (ctrl && (c == '1' || c == '2')) {
             ui_run(c == '1' ? "para.heading1" : "para.heading2");
@@ -125,6 +173,7 @@ static BOOL timed_key(struct IntuiMessage *m)
     case 0x4E: ui_move(alt ? MV_END : ctrl ? MV_WORDRIGHT : MV_RIGHT, shift); return TRUE;
     case 0x4C: ui_move(alt ? MV_TOP : ctrl ? MV_PGUP : MV_UP, shift); return TRUE;
     case 0x4D: ui_move(alt ? MV_BOTTOM : ctrl ? MV_PGDN : MV_DOWN, shift); return TRUE;
+    case 0x42: ui_tab(shift); return TRUE;     /* Shift+Tab kommt nicht als VANILLAKEY */
     case 0x7A: view_scroll_by(-3 * view_font(ST_NORMAL, 0)->lineh); return FALSE;
     case 0x7B: view_scroll_by(3 * view_font(ST_NORMAL, 0)->lineh); return FALSE;
     case 0x50:                      /* F1: Deflicker (ECS) umschalten */

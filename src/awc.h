@@ -35,6 +35,9 @@ enum {
     C_NUM
 };
 
+/* Direkte Farbe statt logischer: GFX_RGB(0xRRGGBB) */
+#define GFX_RGB(rgb) ((LONG)(0x01000000 | (rgb)))
+
 #define GFX_ECS 0
 #define GFX_RTG 1
 

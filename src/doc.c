@@ -6,6 +6,28 @@
 #include <string.h>
 #include "doc.h"
 
+/* ================= Formattabelle ================= */
+#define FMT_MAX 4096
+static Fmt fmt_tab[FMT_MAX];
+static int fmt_n = 1;               /* 0 = Standard */
+
+const Fmt *fmt_get(uint16_t id)
+{
+    return &fmt_tab[id < fmt_n ? id : 0];
+}
+
+uint16_t fmt_id(const Fmt *f)
+{
+    int i;
+    for (i = 0; i < fmt_n; i++)
+        if (fmt_tab[i].flags == f->flags && fmt_tab[i].size == f->size && fmt_tab[i].color == f->color)
+            return i;
+    if (fmt_n == FMT_MAX)
+        return 0;
+    fmt_tab[fmt_n] = *f;
+    return fmt_n++;
+}
+
 /* ================= Absatz ================= */
 static int para_room(Para *p, int32_t need)
 {
@@ -51,8 +73,11 @@ Para *para_new(const wch *t, const uint16_t *a, int32_t n, int style)
 Para *para_dup(const Para *s)
 {
     Para *p = para_new(s->t, s->a, s->len, s->style);
-    if (p)
+    if (p) {
         p->align = s->align;
+        p->list = s->list;
+        p->level = s->level;
+    }
     return p;
 }
 
@@ -63,6 +88,9 @@ void para_free(Para *p)
     free(p->t);
     free(p->a);
     free(p->ls);
+    free(p->ly);
+    free(p->lh);
+    free(p->la);
     free(p);
 }
 
@@ -119,6 +147,7 @@ Doc *doc_new(void)
     }
     d->n = 1;
     d->undo_break = 1;
+    d->pagenum = 1;
     return d;
 }
 
@@ -390,6 +419,8 @@ static int merge_next(Doc *d, int32_t p)
     if (a->len == 0) {              /* leerer Absatz uebernimmt Format des naechsten */
         m->style = b->style;
         m->align = b->align;
+        m->list = b->list;
+        m->level = b->level;
     }
     if (!undo_push(d, p, 2, K_EDIT)) {
         para_free(m);
@@ -423,6 +454,8 @@ int doc_backspace(Doc *d)
         return doc_delete_sel(d);
     if (c.o > 0)
         return del_char(d, c.o - 1);
+    if (d->p[c.p]->list)                /* wie Word: erst die Aufzaehlung entfernen */
+        return doc_set_list(d, d->p[c.p]->list);
     if (c.p == 0)
         return 0;
     c.p--;
@@ -458,6 +491,8 @@ int doc_enter(Doc *d)
         doc_delete_sel(d);
     c = d->caret;
     p = d->p[c.p];
+    if (p->list && p->len == 0)         /* leerer Listenpunkt: Liste beenden */
+        return doc_set_list(d, p->list);
     n[0] = para_new(p->t, p->a, c.o, p->style);
     n[1] = para_new(p->t + c.o, p->a + c.o, p->len - c.o, p->style);
     if (!n[0] || !n[1] || !undo_push(d, c.p, 1, K_EDIT)) {
@@ -466,6 +501,8 @@ int doc_enter(Doc *d)
         return 0;
     }
     n[0]->align = n[1]->align = p->align;
+    n[0]->list = n[1]->list = p->list;
+    n[0]->level = n[1]->level = p->level;
     /* nach Ueberschrift/Titel geht es mit Standard weiter (wie Word) */
     if (p->style != ST_NORMAL && p->style != ST_NOSPACING && c.o == p->len) {
         n[1]->style = ST_NORMAL;
@@ -493,6 +530,8 @@ int doc_delete_sel(Doc *d)
     if (!(m = para_new(d->p[a.p]->t, d->p[a.p]->a, a.o, d->p[a.p]->style)))
         return 0;
     m->align = d->p[a.p]->align;
+    m->list = d->p[a.p]->list;
+    m->level = d->p[a.p]->level;
     if (!para_ins(m, a.o, d->p[b.p]->t + b.o, d->p[b.p]->a + b.o, d->p[b.p]->len - b.o) ||
         !undo_push(d, a.p, b.p - a.p + 1, K_EDIT)) {
         para_free(m);
@@ -523,6 +562,8 @@ int doc_insert_frag(Doc *d, const Frag *f)
     neu[0] = para_new(cur->t, cur->a, c.o, cur->style);
     if (neu[0]) {
         neu[0]->align = cur->align;
+        neu[0]->list = cur->list;
+        neu[0]->level = cur->level;
         para_ins(neu[0], c.o, f->p[0]->t, f->p[0]->a, f->p[0]->len);
     }
     for (i = 1; i < n; i++)
@@ -568,27 +609,149 @@ static void para_range_end(Doc *d, Pos a, Pos b)
     undo_commit(d, b.p - a.p + 1, K_EDIT);
 }
 
+/* Format aendern: Auswahl oder (ohne Auswahl) Tipp-Attribut */
+enum { FO_SETFLAG, FO_CLRFLAG, FO_SIZE, FO_GROW, FO_COLOR };
+static const uint8_t sizes[] = { 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72 };
+
+static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt)
+{
+    Fmt f = *fmt_get(id);
+    int i, cur;
+    switch (op) {
+    case FO_SETFLAG: f.flags |= arg; break;
+    case FO_CLRFLAG: f.flags &= ~arg; break;
+    case FO_SIZE:    f.size = arg; break;
+    case FO_COLOR:   f.color = arg; break;
+    case FO_GROW:
+        cur = f.size ? f.size : style_pt;
+        if ((int)arg > 0) {
+            for (i = 0; i < (int)sizeof(sizes) && sizes[i] <= cur; i++)
+                ;
+            f.size = i < (int)sizeof(sizes) ? sizes[i] : cur;
+        } else {
+            for (i = sizeof(sizes) - 1; i >= 0 && sizes[i] >= cur; i--)
+                ;
+            f.size = i >= 0 ? sizes[i] : cur;
+        }
+        break;
+    }
+    return fmt_id(&f);
+}
+
+int doc_style_pt(int style)
+{
+    static const uint8_t pt[ST_NUM] = { 11, 11, 28, 16, 13 };
+    return pt[style < ST_NUM ? style : 0];
+}
+
+static int fmt_change(Doc *d, int op, uint32_t arg)
+{
+    Pos a, b;
+    int32_t i, j;
+    if (!doc_has_sel(d)) {
+        d->pend = fmt_apply(doc_attr_at_caret(d), op, arg, doc_style_pt(d->p[d->caret.p]->style));
+        d->pend_valid = 1;
+        return 0;                   /* nichts neu zu setzen */
+    }
+    if (!para_range_begin(d, &a, &b))
+        return 0;
+    for (i = a.p; i <= b.p; i++) {
+        int spt = doc_style_pt(d->p[i]->style);
+        for (j = i == a.p ? a.o : 0; j < (i == b.p ? b.o : d->p[i]->len); j++)
+            d->p[i]->a[j] = fmt_apply(d->p[i]->a[j], op, arg, spt);
+    }
+    para_range_end(d, a, b);
+    return 1;
+}
+
 int doc_toggle_attr(Doc *d, uint16_t flag)
 {
     Pos a, b;
     int32_t i, j, all = 1;
-    if (!doc_has_sel(d)) {
-        d->pend = doc_attr_at_caret(d) ^ flag;
-        d->pend_valid = 1;
-        return 0;                   /* nichts neu zu zeichnen */
+    if (!doc_has_sel(d))
+        all = (fmt_get(doc_attr_at_caret(d))->flags & flag) != 0;
+    else {
+        doc_sel(d, &a, &b);
+        for (i = a.p; i <= b.p && all; i++)
+            for (j = i == a.p ? a.o : 0; j < (i == b.p ? b.o : d->p[i]->len); j++)
+                if (!(fmt_get(d->p[i]->a[j])->flags & flag)) {
+                    all = 0;
+                    break;
+                }
     }
+    return fmt_change(d, all ? FO_CLRFLAG : FO_SETFLAG, flag);
+}
+
+int doc_set_size(Doc *d, int pt)      { return fmt_change(d, FO_SIZE, pt); }
+int doc_grow(Doc *d, int dir)         { return fmt_change(d, FO_GROW, (uint32_t)dir); }
+int doc_set_color(Doc *d, uint32_t c) { return fmt_change(d, FO_COLOR, c); }
+
+/* Liste fuer alle Absaetze der Auswahl umschalten */
+int doc_set_list(Doc *d, int type)
+{
+    Pos a, b;
+    int32_t i, all = 1;
     doc_sel(d, &a, &b);
-    for (i = a.p; i <= b.p && all; i++)
-        for (j = i == a.p ? a.o : 0; j < (i == b.p ? b.o : d->p[i]->len); j++)
-            if (!(d->p[i]->a[j] & flag)) {
-                all = 0;
-                break;
-            }
+    for (i = a.p; i <= b.p; i++)
+        if (d->p[i]->list != type)
+            all = 0;
     if (!para_range_begin(d, &a, &b))
         return 0;
+    for (i = a.p; i <= b.p; i++) {
+        d->p[i]->list = all ? LI_NONE : type;
+        if (all)
+            d->p[i]->level = 0;
+    }
+    para_range_end(d, a, b);
+    return 1;
+}
+
+/* Autoformat wie Word: "* ", "- " oder "1. " am Absatzanfang -> Liste.
+ * Eigener Rueckgaengig-Schritt, danach steht wieder der getippte Text da. */
+int doc_autolist(Doc *d)
+{
+    Pos c = d->caret;
+    Para *p = d->p[c.p];
+    int type, k;
+    if (p->list || doc_has_sel(d))
+        return 0;
+    if (c.o == 2 && (p->t[0] == '*' || p->t[0] == '-') && p->t[1] == ' ')
+        type = LI_BULLET, k = 2;
+    else if (c.o == 3 && p->t[0] == '1' && (p->t[1] == '.' || p->t[1] == ')') && p->t[2] == ' ')
+        type = LI_NUMBER, k = 3;
+    else
+        return 0;
+    doc_break_undo(d);
+    if (!undo_push(d, c.p, 1, K_EDIT))
+        return 0;
+    memmove(p->t, p->t + k, (p->len - k) * sizeof(*p->t));
+    memmove(p->a, p->a + k, (p->len - k) * sizeof(*p->a));
+    p->len -= k;
+    p->list = type;
+    p->level = 0;
+    p->nl = 0;
+    d->caret.o = 0;
+    d->anchor = d->caret;
+    set_chg(d, c.p, 1, 1);
+    undo_commit(d, 1, K_EDIT);
+    d->modified = 1;
+    return 1;
+}
+
+int doc_list_level(Doc *d, int delta)
+{
+    Pos a, b;
+    int32_t i;
+    doc_sel(d, &a, &b);
     for (i = a.p; i <= b.p; i++)
-        for (j = i == a.p ? a.o : 0; j < (i == b.p ? b.o : d->p[i]->len); j++)
-            d->p[i]->a[j] = all ? d->p[i]->a[j] & ~flag : d->p[i]->a[j] | flag;
+        if (!d->p[i]->list)
+            return 0;
+    if (!para_range_begin(d, &a, &b))
+        return 0;
+    for (i = a.p; i <= b.p; i++) {
+        int l = d->p[i]->level + delta;
+        d->p[i]->level = l < 0 ? 0 : l >= LI_LEVELS ? LI_LEVELS - 1 : l;
+    }
     para_range_end(d, a, b);
     return 1;
 }
@@ -734,9 +897,7 @@ Frag *frag_from_bytes(const uint8_t *s, int32_t len, int enc, int *enc_out)
             wch c = dec(s, len, &i, utf8);
             if (c == '\r')
                 continue;
-            if (c == '\t')
-                c = ' ';            /* Tabs: M2 */
-            if (c >= 32 || c == 0)
+            if (c >= 32 || c == 0 || c == '\t')
                 buf[n++] = c ? c : ' ';
         }
         if (lines == cap) {
