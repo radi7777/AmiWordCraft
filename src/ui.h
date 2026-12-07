@@ -33,6 +33,7 @@ void ui_set_sel(Pos anchor, Pos caret);
 BOOL ui_save(BOOL as);
 void ui_open_file(const char *path);
 LONG ui_ask_save(void);         /* 0 = abgebrochen */
+void ui_export(LONG kind);      /* 0 docx, 1 txt, 2 md, 3 rtf - Kopie, Datei bleibt */
 void ui_new_from(LONG kind);    /* 0 leer, 1 Beispiel, 2 Brief (ohne Neuzeichnen) */
 
 /* bs.c - Backstage (Reiter "Datei") */

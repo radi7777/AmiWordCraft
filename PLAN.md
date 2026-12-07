@@ -267,6 +267,39 @@ Enter 95 ms, Start 1,07 s; PiStorm: Tippen 1,3 ms, Start 0,16 s).
 Offen: Vorlagen-Kacheln sind Strichskizzen, keine echte Vorschau; Drucken/Export folgen
 mit M4 (DOCX).
 
+## 14. M4-Ergebnisse (07.12.2026)
+
+Umgesetzt:
+- **DOCX lesen und schreiben** mit eigenen Modulen: `zip.c` (ZIP im Speicher, zlib 1.3.1 aus
+  AmiPixelShop), `xml.c` (Pull-Parser, Entities, CDATA), `docx.c`.
+  - Lesen: Hauptteil über `_rels/.rels`, Formatvorlagen über Name, `basedOn` und
+    Gliederungsebene, Nummerierung je Ebene, Absatzformat (Ausrichtung, Einzüge, Abstände,
+    Zeilenabstand, Seitenumbruch davor), Zeichenformat (fett, kursiv, unterstrichen,
+    durchgestrichen, Größe, Farbe), Tabulatoren, Seiten- und Zeilenumbrüche,
+    Seiteneinrichtung, Fußzeile mit PAGE-Feld. Tabellenzeilen werden zu Absätzen mit Tabulatoren.
+  - Weggelassen werden Bilder, Formen, Textfelder, Formeln, Kommentare, Fußnoten,
+    Kopfzeilen und gelöschter Text. Die App merkt das und fragt vor dem Überschreiben der Datei nach.
+  - Schreiben: minimales Paket (document, styles, numbering, settings, footer) mit
+    Vorlagen wie Upstream (Aptos, Überschriftenblau 0F4761); jede Nummernliste beginnt neu
+    wie in der Ansicht.
+- **Speichern:** Endet der Name auf `.docx`, wird DOCX geschrieben; neue Dokumente schlagen
+  „Dokument1.docx“ vor. Öffnen erkennt DOCX am Inhalt.
+- **Backstage > Exportieren:** Word-Dokument, Nur Text, Markdown, RTF (`export.c`).
+
+Prüfung: Upstream `wordcraft-cli validate` → PASS für unsere Dateien (Mac und 030), `inspect`
+zeigt alle Formate, Listen, Seitenumbruch und das Seitenzahlfeld; RTF und Markdown werden von
+Upstream korrekt gelesen. Die 27 Dateien aus dem Upstream-Prüfkorpus werden ohne Absturz gelesen
+(ASan/UBSan).
+Tests: doc 58/58, docx/export 10/10 (Mac und 030 -O3).
+
+| Messung (Beispieldokument, 29 Absätze) | 68030 ECS |
+|---|---|
+| DOCX schreiben | 0,4 s |
+| DOCX lesen | 0,19 s |
+
+Offen: Drucken (printer.device) folgt mit M5. Tabellen und Bilder bleiben unbearbeitbar,
+bis das Dokumentmodell sie kennt.
+
 ## 9. Offene Fragen an dich
 
 ~~1./2.~~ geklärt 07.12.2026 (030 echt vorhanden; ECS = eigener Interlace-Screen, 4 Farben).

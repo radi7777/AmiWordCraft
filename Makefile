@@ -12,7 +12,7 @@ LD040   = -noixemul -mcpu=68020 -m68881
 LD030   = -noixemul -m68030 -msoft-float
 LDLIBS  = -lamiga -lm
 
-SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx
+SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx export
 ZSRCS   = adler32 crc32 deflate inffast inflate inftrees trees zutil
 ZC      = $(ZSRCS:%=third_party/zlib/%.c)
 B       = build
@@ -62,7 +62,7 @@ i18n:
 $(B)/o040/ui.o $(B)/o030/ui.o: src/i18n_tab.h
 
 # Tests des Dokumentmodells: auf dem Mac (ASan/UBSan) und als Amiga-Programm
-DOCXC   = src/docx.c src/zip.c src/xml.c src/doc.c
+DOCXC   = src/docx.c src/zip.c src/xml.c src/doc.c src/export.c
 test: $(B)/test_doc030 $(B)/test_docx030
 	@mkdir -p $(B)
 	cc -std=c99 -Wall -Wextra -g -fsanitize=address,undefined -Isrc -o $(B)/test_doc_host tests/test_doc.c src/doc.c

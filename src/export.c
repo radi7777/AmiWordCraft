@@ -1,0 +1,258 @@
+/*
+ * export.c - Dokument als Markdown oder RTF ausgeben (portabel, Host-Tests).
+ * Markdown: Ueberschriften (#), Listen (- / 1.), **fett**, *kursiv*, ~~durch~~.
+ * RTF: Absatzformat, Listen mit Aufzaehlungszeichen bzw. Nummer, Zeichen-
+ * format, Farben, Seiteneinrichtung; Unicode ueber \uN.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "export.h"
+
+typedef struct SB { char *b; int32_t n, cap; int err; } SB;
+
+static void sb_n(SB *s, const char *p, int32_t n)
+{
+    if (s->err) return;
+    if (s->n + n + 1 > s->cap) {
+        int32_t c = s->cap * 2 + n + 1024;
+        char *nb = realloc(s->b, c);
+        if (!nb) { s->err = 1; return; }
+        s->b = nb;
+        s->cap = c;
+    }
+    memcpy(s->b + s->n, p, n);
+    s->n += n;
+    s->b[s->n] = 0;
+}
+static void sb_s(SB *s, const char *p) { sb_n(s, p, strlen(p)); }
+static void sb_i(SB *s, const char *fmt, long v)
+{
+    char b[64];
+    sprintf(b, fmt, v);
+    sb_s(s, b);
+}
+static void sb_utf8(SB *s, wch c)
+{
+    char b[3];
+    int n = 0;
+    if (c < 0x80) b[n++] = c;
+    else if (c < 0x800) { b[n++] = 0xC0 | (c >> 6); b[n++] = 0x80 | (c & 63); }
+    else { b[n++] = 0xE0 | (c >> 12); b[n++] = 0x80 | ((c >> 6) & 63); b[n++] = 0x80 | (c & 63); }
+    sb_n(s, b, n);
+}
+
+static uint8_t *done(SB *s, int32_t *len)
+{
+    if (s->err) {
+        free(s->b);
+        return NULL;
+    }
+    if (!s->b) sb_s(s, "");
+    *len = s->n;
+    return (uint8_t *)s->b;
+}
+
+/* Listennummern wie in der Ansicht: Neubeginn nach Nicht-Listen-Absatz */
+static void count(const Para *p, int32_t *cnt, int32_t *num)
+{
+    int k;
+    if (!p->list) {
+        memset(cnt, 0, LI_LEVELS * sizeof(int32_t));
+        *num = 0;
+        return;
+    }
+    for (k = p->level + 1; k < LI_LEVELS; k++)
+        cnt[k] = 0;
+    if (p->list == LI_NUMBER)
+        cnt[p->level]++;
+    *num = cnt[p->level];
+}
+
+/* ---------- Markdown ---------- */
+static int md_flags(uint16_t a) { return fmt_get(a)->flags & (A_BOLD | A_ITALIC | A_STRIKE); }
+
+static void md_marks(SB *s, int f, int open)
+{
+    /* oeffnen: ** * ~~, schliessen umgekehrt */
+    if (open) {
+        if (f & A_BOLD) sb_s(s, "**");
+        if (f & A_ITALIC) sb_s(s, "*");
+        if (f & A_STRIKE) sb_s(s, "~~");
+    } else {
+        if (f & A_STRIKE) sb_s(s, "~~");
+        if (f & A_ITALIC) sb_s(s, "*");
+        if (f & A_BOLD) sb_s(s, "**");
+    }
+}
+
+uint8_t *export_md(Doc *d, int32_t *len)
+{
+    SB s;
+    int32_t i, j, cnt[LI_LEVELS], num;
+    int prev_list = 0;
+    memset(&s, 0, sizeof(s));
+    memset(cnt, 0, sizeof(cnt));
+    for (i = 0; i < d->n; i++) {
+        const Para *p = d->p[i];
+        int cur = 0;
+        count(p, cnt, &num);
+        if (i > 0 && !(p->list && prev_list))
+            sb_s(&s, "\n");
+        prev_list = p->list != LI_NONE;
+        if (p->style == ST_TITLE || p->style == ST_HEAD1) sb_s(&s, "# ");
+        else if (p->style == ST_HEAD2) sb_s(&s, "## ");
+        if (p->list) {
+            for (j = 0; j < p->level; j++) sb_s(&s, "   ");
+            if (p->list == LI_BULLET) sb_s(&s, "- ");
+            else sb_i(&s, "%ld. ", (long)num);
+        }
+        for (j = 0; j < p->len; j++) {
+            wch c = p->t[j];
+            int f = md_flags(p->a[j]);
+            if (c == ' ' || c == '\t') {
+                /* Leerzeichen: nur behalten, was das naechste Wort fortsetzt -
+                 * Markdown erlaubt kein "** " vor dem Schliessen */
+                int32_t k = j;
+                while (k < p->len && (p->t[k] == ' ' || p->t[k] == '\t')) k++;
+                f = cur & (k < p->len ? md_flags(p->a[k]) : 0);
+            }
+            if (f != cur) {
+                md_marks(&s, cur & ~f, 0);
+                md_marks(&s, f & ~cur, 1);
+                cur = f;
+            }
+            if (c == '*' || c == '_' || c == '`' || c == '\\' || c == '[' || c == ']' || c == '~' ||
+                (c == '#' && j == 0))
+                sb_s(&s, "\\");
+            sb_utf8(&s, c);
+        }
+        md_marks(&s, cur, 0);
+        sb_s(&s, "\n");
+    }
+    return done(&s, len);
+}
+
+/* ---------- RTF ---------- */
+#define NCOL 64
+static uint32_t cols[NCOL];
+static int ncol;
+
+static int col_idx(uint32_t c)
+{
+    int i;
+    for (i = 0; i < ncol; i++)
+        if (cols[i] == c)
+            return i + 1;
+    if (ncol < NCOL) {
+        cols[ncol++] = c;
+        return ncol;
+    }
+    return 0;
+}
+
+static void rtf_ch(SB *s, wch c)
+{
+    if (c == '\\' || c == '{' || c == '}') {
+        char b[3] = { '\\', (char)c, 0 };
+        sb_s(s, b);
+    } else if (c == '\t')
+        sb_s(s, "\\tab ");
+    else if (c < 0x80)
+        sb_n(s, (const char *)&(char){ (char)c }, 1);
+    else
+        sb_i(s, "\\u%ld?", (long)(int16_t)c);
+}
+
+uint8_t *export_rtf(Doc *d, int32_t *len)
+{
+    SB s;
+    int32_t i, j, cnt[LI_LEVELS], num;
+    static const int hcol = 0x0F4761;
+    memset(&s, 0, sizeof(s));
+    memset(cnt, 0, sizeof(cnt));
+    /* Farbtabelle: Ueberschriftenblau und alle Textfarben */
+    ncol = 0;
+    col_idx(hcol);
+    for (i = 0; i < d->n; i++)
+        for (j = 0; j < d->p[i]->len; j++) {
+            uint32_t c = fmt_get(d->p[i]->a[j])->color;
+            if (c) col_idx(c & 0xFFFFFF);
+        }
+    sb_s(&s, "{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1{\\fonttbl{\\f0\\fswiss Aptos;}{\\f1\\fswiss Aptos Display;}}\r\n{\\colortbl;");
+    for (i = 0; i < ncol; i++) {
+        sb_i(&s, "\\red%ld", (long)(cols[i] >> 16 & 255));
+        sb_i(&s, "\\green%ld", (long)(cols[i] >> 8 & 255));
+        sb_i(&s, "\\blue%ld;", (long)(cols[i] & 255));
+    }
+    sb_s(&s, "}\r\n");
+    sb_i(&s, "\\paperw%ld", (long)d->pg_w);
+    sb_i(&s, "\\paperh%ld", (long)d->pg_h);
+    sb_i(&s, "\\margl%ld", (long)d->m_l);
+    sb_i(&s, "\\margr%ld", (long)d->m_r);
+    sb_i(&s, "\\margt%ld", (long)d->m_t);
+    sb_i(&s, "\\margb%ld", (long)d->m_b);
+    if (d->pg_w > d->pg_h) sb_s(&s, "\\landscape");
+    sb_s(&s, "\\deftab709\r\n");
+    for (i = 0; i < d->n; i++) {
+        const Para *p = d->p[i];
+        int st = p->style, pt = doc_style_pt(st), head = st == ST_HEAD1 || st == ST_HEAD2;
+        int sb = p->sb >= 0 ? p->sb : doc_style_sb(st), sa = p->sa >= 0 ? p->sa : doc_style_sa(st);
+        int li = p->lind > 0 ? p->lind : 0, fi = p->find != -1 ? p->find : 0;
+        count(p, cnt, &num);
+        if (p->list) {
+            li = 720 * p->level + 360;
+            fi = -360;
+        }
+        sb_s(&s, "\\pard\\plain");
+        if (p->pbb && i > 0) sb_s(&s, "\\pagebb");
+        if (head) sb_s(&s, "\\keepn");
+        sb_s(&s, p->align == AL_CENTER ? "\\qc" : p->align == AL_RIGHT ? "\\qr" : p->align == AL_JUSTIFY ? "\\qj" : "\\ql");
+        if (li) sb_i(&s, "\\li%ld", (long)li);
+        if (p->rind > 0) sb_i(&s, "\\ri%ld", (long)p->rind);
+        if (fi) sb_i(&s, "\\fi%ld", (long)fi);
+        sb_i(&s, "\\sb%ld", (long)sb);
+        sb_i(&s, "\\sa%ld", (long)sa);
+        if (p->lsp) sb_i(&s, "\\sl%ld\\slmult1", p->lsp * 240L / 100);
+        sb_s(&s, st >= ST_TITLE ? "\\f1" : "\\f0");
+        if (head) sb_s(&s, "\\cf1");
+        sb_i(&s, "\\fs%ld ", pt * 2L);
+        if (p->list == LI_BULLET)
+            sb_s(&s, p->level % 3 == 0 ? "\\u8226?\\tab " : p->level % 3 == 1 ? "o\\tab " : "\\u9642?\\tab ");
+        else if (p->list == LI_NUMBER) {
+            int k = p->level % 3;
+            if (k == 0) sb_i(&s, "%ld.\\tab ", (long)num);
+            else if (k == 1) {
+                char b[8];
+                sprintf(b, "%s.\\tab ", (char[]){ (char)('a' + (num - 1) % 26), 0 });
+                sb_s(&s, b);
+            } else {
+                static const char *const rom[10] = { "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x" };
+                sb_s(&s, num >= 1 && num <= 10 ? rom[num - 1] : "x");
+                sb_s(&s, ".\\tab ");
+            }
+        }
+        j = 0;
+        while (j < p->len) {
+            uint16_t a = p->a[j];
+            const Fmt *f = fmt_get(a);
+            int grp = f->flags || f->size || f->color;
+            if (grp) {
+                sb_s(&s, "{");
+                if (f->flags & A_BOLD) sb_s(&s, "\\b");
+                if (f->flags & A_ITALIC) sb_s(&s, "\\i");
+                if (f->flags & A_UNDER) sb_s(&s, "\\ul");
+                if (f->flags & A_STRIKE) sb_s(&s, "\\strike");
+                if (f->size) sb_i(&s, "\\fs%ld", f->size * 2L);
+                if (f->color) sb_i(&s, "\\cf%ld", (long)col_idx(f->color & 0xFFFFFF));
+                sb_s(&s, " ");
+            }
+            for (; j < p->len && p->a[j] == a; j++)
+                rtf_ch(&s, p->t[j]);
+            if (grp) sb_s(&s, "}");
+        }
+        sb_s(&s, "\\par\r\n");
+    }
+    sb_s(&s, "}\r\n");
+    return done(&s, len);
+}

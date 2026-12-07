@@ -23,6 +23,7 @@
 #include "ui.h"
 #include "tpl.h"
 #include "docx.h"
+#include "export.h"
 #include "i18n_tab.h"
 
 /* ---------- Sprache ---------- */
@@ -1476,6 +1477,44 @@ BOOL ui_save(BOOL as)
 }
 
 LONG ui_ask_save(void) { return ask_save(); }
+
+/* Exportieren: Kopie in einem anderen Format, der Dokumentname bleibt */
+void ui_export(LONG kind)
+{
+    static const char *const ext[4] = { ".docx", ".txt", ".md", ".rtf" };
+    char cur[256], path[256];
+    UBYTE *s = NULL;
+    LONG len = 0;
+    BOOL ok = FALSE;
+    char *dot;
+    if (kind < 0 || kind > 3)
+        return;
+    strcpy(cur, ui_file[0] ? ui_file : T("Document1"));
+    dot = strrchr(cur, '.');
+    if (dot && dot > (char *)FilePart((STRPTR)cur))
+        *dot = 0;
+    strcat(cur, ext[kind]);
+    if (!sys_file_req(T("Export"), cur, path, TRUE))
+        return;
+    if (kind == 0)
+        s = docx_write(D, (int32_t *)&len);
+    else if (kind == 2)
+        s = export_md(D, (int32_t *)&len);
+    else if (kind == 3)
+        s = export_rtf(D, (int32_t *)&len);
+    else {
+        Frag *f = doc_all(D);
+        if (f)
+            s = frag_to_bytes(f, D->enc, (int32_t *)&len);
+        frag_free(f);
+    }
+    if (s) {
+        ok = sys_save(path, s, len);
+        free(s);
+    }
+    if (!ok)
+        sys_ask(T("The file could not be saved."), "OK", NULL, NULL);
+}
 
 /* Neues Dokument aus einer Vorlage: 0 leer, 1 Beispiel, 2 Brief */
 void ui_new_from(LONG kind)

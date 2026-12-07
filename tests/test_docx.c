@@ -8,6 +8,7 @@
 #include "doc.h"
 #include "docx.h"
 #include "zip.h"
+#include "export.h"
 
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -117,6 +118,37 @@ int main(int argc, char **argv)
     }
     if (f) frag_free(f);
     free(bytes);
+
+    /* Markdown und RTF aus demselben Dokument */
+    {
+        uint8_t *m = export_md(d, &len), *r;
+        int32_t k, depth = 0, neg = 0;
+        CHECK(m && strstr((char *)m, "# Neue Seite") && strstr((char *)m, "**fett**") &&
+              strstr((char *)m, "*kursiv*") && strstr((char *)m, "- Punkt eins") &&
+              strstr((char *)m, "   - Unterpunkt") && strstr((char *)m, "2. Nummer zwei"));
+        if (argc > 1 && m) {
+            char path[300];
+            FILE *o;
+            sprintf(path, "%.280s.md", argv[1]);
+            if ((o = fopen(path, "wb"))) { fwrite(m, 1, len, o); fclose(o); }
+        }
+        free(m);
+        r = export_rtf(d, &len);
+        CHECK(r && !memcmp(r, "{\\rtf1", 6));
+        for (k = 0; r && k < len; k++) {      /* Klammern ausgeglichen */
+            if (r[k] == '\\') { k++; continue; }
+            if (r[k] == '{') depth++;
+            if (r[k] == '}' && --depth < 0) neg = 1;
+        }
+        CHECK(r && depth == 0 && !neg);
+        if (argc > 1 && r) {
+            char path[300];
+            FILE *o;
+            sprintf(path, "%.280s.rtf", argv[1]);
+            if ((o = fopen(path, "wb"))) { fwrite(r, 1, len, o); fclose(o); }
+        }
+        free(r);
+    }
 
     /* kaputte Eingaben duerfen nicht abstuerzen */
     {

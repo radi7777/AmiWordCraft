@@ -79,7 +79,7 @@ void bs_recent_add(const char *path)
 }
 
 /* ---------- Zeichnen ---------- */
-enum { PG_HOME, PG_NEW, PG_ABOUT };
+enum { PG_HOME, PG_NEW, PG_ABOUT, PG_EXPORT };
 enum { IT_HOME, IT_NEW, IT_OPEN, IT_SAVE, IT_SAVEAS, IT_PRINT, IT_EXPORT, IT_OPTIONS, IT_ABOUT, IT_N };
 static const char *const itn[IT_N] = {
     N_("Home"), N_("New"), N_("Open"), N_("Save"), N_("Save As"), N_("Print"), N_("Export"),
@@ -168,7 +168,7 @@ static LONG draw_bs(LONG page, LONG sel)
     hit(0, 0, sw, 40, 99);
     y = ecs ? 44 : 64;
     for (i = 0; i < IT_N; i++) {
-        BOOL dis = i == IT_PRINT || i == IT_EXPORT || i == IT_OPTIONS;
+        BOOL dis = i == IT_PRINT || i == IT_OPTIONS;
         LONG iy = i == IT_ABOUT ? SH - rh - (ecs ? 8 : 20) : y;
         if (i == sel) {
             gfx_fill(0, iy, sw, rh, C_SIDEHOT);
@@ -181,7 +181,20 @@ static LONG draw_bs(LONG page, LONG sel)
         y += rh;
     }
     y = ecs ? 16 : 40;
-    if (page == PG_ABOUT) {
+    if (page == PG_EXPORT) {
+        static const char *const fm[4] = { N_("Word document (*.docx)"), N_("Plain text (*.txt)"),
+                                           N_("Markdown (*.md)"), N_("Rich Text Format (*.rtf)") };
+        LONG rw = ecs ? 300 : 480, rh2 = u * 2 + (ecs ? 4 : 12);
+        font_text(fbig, x0, y, T("Export"), C_UITEXT, -1);
+        y += fbig->lineh + u;
+        for (i = 0; i < 4; i++) {
+            gfx_fill(x0, y, rw, rh2, C_UIDIM);
+            gfx_fill(x0 + 1, y + 1, rw - 2, rh2 - 2, C_FIELD);
+            font_text(fuib, x0 + (ecs ? 10 : 16), y + (rh2 - u) / 2, T(fm[i]), C_UITEXT, C_FIELD);
+            hit(x0, y, rw, rh2, 300 + i);
+            y += rh2 + (ecs ? 6 : 10);
+        }
+    } else if (page == PG_ABOUT) {
         static const char *const ab[] = {
             N_("A word processor for AmigaOS 3 in the spirit of WordCraft."),
             N_("Native C port of github.com/storytold/wordcraft (MIT/Apache-2.0)."),
@@ -260,8 +273,8 @@ void bs_run(void)
             case 99:
                 done = TRUE;
                 break;
-            case IT_HOME: case IT_NEW: case IT_ABOUT:
-                page = what == IT_HOME ? PG_HOME : what == IT_NEW ? PG_NEW : PG_ABOUT;
+            case IT_HOME: case IT_NEW: case IT_ABOUT: case IT_EXPORT:
+                page = what == IT_HOME ? PG_HOME : what == IT_NEW ? PG_NEW : what == IT_EXPORT ? PG_EXPORT : PG_ABOUT;
                 sel = what;
                 draw_bs(page, sel);
                 break;
@@ -273,6 +286,10 @@ void bs_run(void)
             case IT_SAVEAS:
                 ui_draw_all();
                 ui_save(what == IT_SAVEAS);
+                return;
+            case 300: case 301: case 302: case 303:
+                ui_draw_all();
+                ui_export(what - 300);
                 return;
             case 100: case 101: case 102:
                 if (ui_ask_save()) {
