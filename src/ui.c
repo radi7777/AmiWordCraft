@@ -25,6 +25,7 @@
 #include "docx.h"
 #include "export.h"
 #include "update.h"
+#include "fontdb.h"
 #include "i18n_tab.h"
 
 /* ---------- Sprache ---------- */
@@ -153,7 +154,7 @@ static void add_btn(LONG x, LONG y, LONG w, LONG h, const char *cmd)
 
 /* Zustand, der im Ribbon angezeigt wird */
 typedef struct State {
-    UWORD attr; UBYTE style, align, list, size; ULONG color;
+    UWORD attr; UBYTE style, align, list, size, face; ULONG color;    /* face 255: gemischt */
     WORD lind, rind, sb, sa; UBYTE lsp, pagenum;     /* Layout-/Einfuegen-Reiter */
 } State;
 enum { TAB_FILE, TAB_HOME, TAB_INSERT, TAB_DRAW, TAB_DESIGN, TAB_LAYOUT, TAB_REFS,
@@ -172,7 +173,7 @@ static LONG char_pt(LONG style, UWORD a)
 static void cur_state(State *s)
 {
     Pos a, b;
-    LONG i, j, sz = -1;
+    LONG i, j, sz = -1, fc = -1;
     UWORD all = A_BOLD | A_ITALIC | A_UNDER | A_STRIKE;
     Para *p = D->p[D->caret.p];
     memset(s, 0, sizeof(*s));
@@ -190,17 +191,20 @@ static void cur_state(State *s)
         s->attr = fmt_get(at)->flags & all;
         s->size = char_pt(p->style, at);
         s->color = fmt_get(at)->color;
+        s->face = fmt_get(at)->face;
         return;
     }
     doc_sel(D, &a, &b);
     s->color = a.o < D->p[a.p]->len ? fmt_get(D->p[a.p]->a[a.o])->color : 0;
     for (i = a.p; i <= b.p; i++)
         for (j = i == a.p ? a.o : 0; j < (i == b.p ? b.o : D->p[i]->len); j++) {
-            LONG pt = char_pt(D->p[i]->style, D->p[i]->a[j]);
+            LONG pt = char_pt(D->p[i]->style, D->p[i]->a[j]), fa = fmt_get(D->p[i]->a[j])->face;
             all &= fmt_get(D->p[i]->a[j])->flags;
             sz = sz < 0 || sz == pt ? pt : 0;
+            fc = fc < 0 || fc == fa ? fa : 255;
         }
     s->attr = all;
+    s->face = fc < 0 ? fmt_get(doc_attr_at_caret(D))->face : fc;
     s->size = sz < 0 ? char_pt(p->style, doc_attr_at_caret(D)) : sz;
 }
 
@@ -304,7 +308,7 @@ void ui_title(void)
     gfx_flush(0, 0, SW, y_tabs);
 }
 
-static LONG size_x, size_y, color_x, color_y;     /* Klapplisten-Anker */
+static LONG size_x, size_y, color_x, color_y, font_x, font_y;     /* Klapplisten-Anker */
 static LONG margins_x, linesp_x, linesp_y;
 
 /* ---------- Reiter Einfuegen, Layout, Ansicht ---------- */
@@ -504,7 +508,24 @@ static void draw_ribbon(LONG mask)
     GROUP_BEGIN();
     w = ecs ? 96 : 150;
     rfill(x, r1, w, u + 2, C_FIELD);
-    rtext(fui, x + 4, r1 + 1, "Source Sans 3", C_UITEXT, C_CHROME);
+    {
+        char fn[52];
+        const char *n = st.face == 255 ? "" : st.face ? doc_face_name(st.face) : "Source Sans 3";
+        LONG k = 0;
+        while (n[k] && k < 50) {            /* auf die Feldbreite kuerzen */
+            fn[k] = n[k];
+            fn[++k] = 0;
+            if (font_textw(fui, fn) > w - 8) {
+                fn[--k] = 0;
+                break;
+            }
+        }
+        fn[k] = 0;
+        rtext(fui, x + 4, r1 + 1, fn, C_UITEXT, C_CHROME);
+    }
+    radd(x, r1, w, u + 2, "format.font");
+    font_x = x;
+    font_y = r1 + u + 2;
     rfill(x + w + 4, r1, 26, u + 2, C_FIELD);
     if (st.size)
         sprintf(nb, "%ld", (long)st.size);
@@ -819,7 +840,7 @@ void ui_update(void)
         return;
     }
     if (sel != last_sel) mask |= 1 | 2;     /* Ausschneiden/Kopieren, Schriftknoepfe */
-    if (st.attr != shown.attr || st.size != shown.size || st.color != shown.color) mask |= 2;
+    if (st.attr != shown.attr || st.size != shown.size || st.color != shown.color || st.face != shown.face) mask |= 2;
     if (st.style != shown.style) mask |= 2 | 8;
     if (st.align != shown.align || st.list != shown.list) mask |= 4;
     last_sel = sel;
@@ -1040,24 +1061,33 @@ static void cmd_pagenum(void)
  * Eigene kleine Ereignisschleife; danach wird der verdeckte Bereich neu gezeichnet. */
 typedef void (*PopItem)(LONG i, LONG x, LONG y, LONG w, LONG h, BOOL hot);
 
+static LONG pop_rpc;                    /* Zeilen je Spalte */
 static void pop_row(PopItem fn, LONG i, LONG x, LONG y, LONG w, LONG ih, BOOL hot)
 {
-    LONG ry = y + 2 + i * ih;
-    gfx_fill(x + 2, ry, w - 4, ih, hot ? C_SELBG : C_FIELD);
-    fn(i, x + 2, ry, w - 4, ih, hot);
+    LONG ry = y + 2 + (i % pop_rpc) * ih, rx = x + (i / pop_rpc) * w;
+    gfx_fill(rx + 2, ry, w - 4, ih, hot ? C_SELBG : C_FIELD);
+    fn(i, rx + 2, ry, w - 4, ih, hot);
 }
 
+/* w: Breite einer Spalte; laengere Listen werden auf Spalten verteilt */
 static LONG popup(LONG x, LONG y, LONG w, LONG n, LONG cur, PopItem fn)
 {
-    LONG ih = fui->lineh + 4, h = n * ih + 4, hot = cur, res = -1;
+    LONG ih = fui->lineh + 4, h, hot = cur, res = -1, cols, cw = w;
     BOOL done = FALSE;
+    pop_rpc = (SH - y_tabs - 8) / ih;
+    if (pop_rpc > n) pop_rpc = n;
+    if (pop_rpc < 1) pop_rpc = 1;
+    cols = (n + pop_rpc - 1) / pop_rpc;
+    w = cw * cols;
+    h = pop_rpc * ih + 4;
     if (y + h > SH) y = SH - h;
     if (x + w > SW) x = SW - w;
+    if (x < 0) x = 0;
     gfx_noclip();
     gfx_fill(x, y, w, h, C_UIDIM);
     gfx_fill(x + 1, y + 1, w - 2, h - 2, C_FIELD);
     for (res = 0; res < n; res++)
-        pop_row(fn, res, x, y, w, ih, res == hot);
+        pop_row(fn, res, x, y, cw, ih, res == hot);
     gfx_flush(x, y, w, h);
     res = -1;
     while (!done) {
@@ -1067,13 +1097,14 @@ static LONG popup(LONG x, LONG y, LONG w, LONG n, LONG cur, PopItem fn)
             ULONG cl = m->Class;
             UWORD code = m->Code;
             LONG mx = m->MouseX, my = m->MouseY;
-            LONG row = mx >= x && mx < x + w && my >= y + 2 && my < y + h - 2 ? (my - y - 2) / ih : -1;
+            LONG row = mx >= x && mx < x + w && my >= y + 2 && my < y + h - 2 ?
+                       (mx - x) / cw * pop_rpc + (my - y - 2) / ih : -1;
             ReplyMsg((struct Message *)m);
             if (row >= n) row = -1;
             if (cl == IDCMP_MOUSEMOVE && row != hot) {
                 gfx_noclip();
-                if (hot >= 0) pop_row(fn, hot, x, y, w, ih, FALSE);
-                if (row >= 0) pop_row(fn, row, x, y, w, ih, TRUE);
+                if (hot >= 0) pop_row(fn, hot, x, y, cw, ih, FALSE);
+                if (row >= 0) pop_row(fn, row, x, y, cw, ih, TRUE);
                 hot = row;
                 gfx_flush(x, y, w, h);
             } else if (cl == IDCMP_MOUSEBUTTONS && code == SELECTDOWN) {
@@ -1105,6 +1136,36 @@ static LONG popup(LONG x, LONG y, LONG w, LONG n, LONG cur, PopItem fn)
     if (y + h > y_stat)
         ui_status();
     return res;
+}
+
+/* Schriftart: alle Familien alphabetisch */
+static UBYTE font_ord[96];
+static void font_item(LONG i, LONG x, LONG y, LONG w, LONG h, BOOL hot)
+{
+    font_text(fui, x + 6, y + 2, fontdb_name(font_ord[i]), hot ? C_SELTEXT : C_UITEXT, hot ? -1 : C_CHROME);
+    (void)w; (void)h;
+}
+
+static void cmd_font(void)
+{
+    LONG n = fontdb_count(), i, j, cur = -1, w = 60, r;
+    Pos oc = D->caret, oa = D->anchor;
+    const char *now = shown.face == 255 ? "" : shown.face ? doc_face_name(shown.face) : "Source Sans 3";
+    if (n > (LONG)sizeof(font_ord))
+        n = sizeof(font_ord);
+    for (i = 0; i < n; i++) {               /* einfuegend sortieren */
+        for (j = i; j > 0 && stricmp(fontdb_name(font_ord[j - 1]), fontdb_name(i)) > 0; j--)
+            font_ord[j] = font_ord[j - 1];
+        font_ord[j] = i;
+    }
+    for (i = 0; i < n; i++) {
+        LONG tw = font_textw(fui, fontdb_name(font_ord[i])) + 20;
+        if (tw > w) w = tw;
+        if (!stricmp(fontdb_name(font_ord[i]), now)) cur = i;
+    }
+    r = popup(font_x, font_y, w, n, cur, font_item);
+    if (r >= 0)
+        after_edit(oc, oa, doc_set_face(D, doc_face_id(fontdb_name(font_ord[r]))));
 }
 
 static const UBYTE fsizes[] = { 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72 };
@@ -1606,7 +1667,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "para.heading1", cmd_h1 }, { "para.heading2", cmd_h2 }, { "para.title", cmd_title },
     { "para.alignLeft", cmd_al }, { "para.alignCenter", cmd_ac },
     { "para.alignRight", cmd_ar }, { "para.justify", cmd_aj },
-    { "format.size", cmd_size }, { "format.growFont", cmd_grow }, { "format.shrinkFont", cmd_shrink },
+    { "format.size", cmd_size }, { "format.font", cmd_font }, { "format.growFont", cmd_grow }, { "format.shrinkFont", cmd_shrink },
     { "format.color", cmd_color }, { "format.colorPicker", cmd_colorpick },
     { "para.bullets", cmd_bullets }, { "para.numbering", cmd_numbering },
     { "para.indent", cmd_indent }, { "para.outdent", cmd_outdent },

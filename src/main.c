@@ -20,6 +20,7 @@
 #include "view.h"
 #include "ui.h"
 #include "update.h"
+#include "fontdb.h"
 #include "tpl.h"
 #include "docx.h"
 
@@ -382,6 +383,7 @@ static int app_main(int argc, char **argv)
     }
     ui_menus_free();
     view_fonts_free();
+    fontdb_free();
     ui_free();
     doc_free(D);
     gfx_close();

@@ -12,13 +12,13 @@ LD040   = -noixemul -mcpu=68020 -m68881
 LD030   = -noixemul -m68030 -msoft-float
 LDLIBS  = -lamiga -lm
 
-SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx export print net update
+SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx export print net update fontdb
 ZSRCS   = adler32 crc32 deflate inffast inflate inftrees trees uncompr zutil
 ZC      = $(ZSRCS:%=third_party/zlib/%.c)
 B       = build
 OBJ040  = $(SRCS:%=$(B)/o040/%.o) $(ZSRCS:%=$(B)/o040/z_%.o) $(B)/o040/tweetnacl.o
 OBJ030  = $(SRCS:%=$(B)/o030/%.o) $(ZSRCS:%=$(B)/o030/z_%.o) $(B)/o030/tweetnacl.o
-FONTS   = $(addprefix $(B)/fonts/,SourceSans3-Regular.ttf SourceSans3-Semibold.ttf SourceSans3-Bold.ttf SourceSans3-It.ttf)
+FONTS   = $(patsubst assets/fonts/%,$(B)/fonts/%,$(wildcard assets/fonts/*.ttf))
 
 all: $(B)/AmiWordCraft $(B)/AmiWordCraft030 $(FONTS)
 
@@ -71,7 +71,7 @@ dist: all
 	cp $(B)/AmiWordCraft $(B)/AmiWordCraft030 README.md LICENSE NOTICE $(B)/dist/AmiWordCraft/
 	cp dist/AmiWordCraft.info dist/AmiWordCraft030.info $(B)/dist/AmiWordCraft/
 	cp dist/drawer.info $(B)/dist/AmiWordCraft.info
-	cp $(FONTS) assets/fonts/OFL-SourceSans3.txt $(B)/dist/AmiWordCraft/fonts/
+	cp $(FONTS) assets/fonts/OFL-*.txt $(B)/dist/AmiWordCraft/fonts/
 	cd $(B)/dist && rm -f ../AmiWordCraft.lha && lha ao5q ../AmiWordCraft.lha AmiWordCraft AmiWordCraft.info
 
 $(B)/fonts/%: assets/fonts/%

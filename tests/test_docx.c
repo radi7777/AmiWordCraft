@@ -40,7 +40,7 @@ static int same_fmt(const Para *a, const Para *b)
     int32_t i;
     for (i = 0; i < a->len && i < b->len; i++) {
         const Fmt *x = fmt_get(a->a[i]), *y = fmt_get(b->a[i]);
-        if (x->flags != y->flags || x->size != y->size || x->color != y->color)
+        if (x->flags != y->flags || x->size != y->size || x->color != y->color || x->face != y->face)
             return 0;
     }
     return 1;
@@ -78,6 +78,7 @@ int main(int argc, char **argv)
     sel(d, 1, 15, 19); doc_toggle_attr(d, A_BOLD);
     sel(d, 1, 24, 30); doc_toggle_attr(d, A_ITALIC); doc_toggle_attr(d, A_UNDER);
     sel(d, 1, 0, 10); doc_set_size(d, 16); doc_set_color(d, 0x01C00000);
+    sel(d, 1, 3, 12); doc_set_face(d, doc_face_id("Times & \"Co\" <New>"));
     doc_set_caret(d, P(2, 0), 0); doc_set_caret(d, P(4, 0), 1); doc_set_list(d, LI_BULLET);
     doc_set_caret(d, P(4, 0), 0); doc_list_level(d, 1);
     doc_set_caret(d, P(5, 0), 0); doc_set_caret(d, P(6, 0), 1); doc_set_list(d, LI_NUMBER);
@@ -115,6 +116,8 @@ int main(int argc, char **argv)
         }
         CHECK(pg.pg_w == 16838 && pg.pg_h == 11906 && pg.m_l == 1134 && pg.m_t == 1440 && pg.pagenum);
         CHECK(!pg.lossy);           /* eigene Dateien verlieren nichts */
+        CHECK(fmt_get(f->p[1]->a[5])->face == doc_face_id("times & \"co\" <new>"));
+        CHECK(fmt_get(f->p[1]->a[0])->face == 0);
     }
     if (f) frag_free(f);
     free(bytes);

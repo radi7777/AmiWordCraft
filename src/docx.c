@@ -44,6 +44,7 @@ typedef struct R {
     int      nrel;
     StyleDef sty[NSTY];
     int      nsty, defsty, defsz;
+    char     deffont[48];       /* Schrift aus docDefaults (gilt als "keine eigene") */
     uint8_t  absfmt[NABS][LI_LEVELS];       /* LI_* je Ebene */
     int      absid[NABS], nabs;
     int      numid[NNUM], numabs[NNUM], nnum;
@@ -236,6 +237,9 @@ static void read_styles(R *r, const char *path, const char *wpre)
                 cur->num = ival(&t, wp, "val", 0);
             } else if (cur && in_ppr && xml_is(t.name, wp, "ilvl")) {
                 cur->ilvl = ival(&t, wp, "val", 0);
+            } else if (in_def_rpr && xml_is(t.name, wp, "rFonts")) {
+                const char *v = wval(&t, wp, "ascii");
+                cpy(r->deffont, v ? v : wval(&t, wp, "hAnsi"), sizeof(r->deffont));
             } else if (xml_is(t.name, wp, "sz") && (in_def_rpr || (cur && in_rpr))) {
                 int v = ival(&t, wp, "val", 0);
                 if (in_def_rpr) r->defsz = v;
@@ -397,7 +401,7 @@ static void finish_para(R *r, PP *pp)
 }
 
 /* Laufformat -> Attribut-Index */
-typedef struct RP { int flags, sz, color, vanish; } RP;
+typedef struct RP { int flags, sz, color, vanish, face; } RP;
 
 static uint16_t attr_of(const RP *rp, const PP *pp)
 {
@@ -410,6 +414,7 @@ static uint16_t attr_of(const RP *rp, const PP *pp)
         f.size = pt < 1 ? 1 : pt > 255 ? 255 : pt;
     }
     f.color = rp->color;
+    f.face = rp->face;
     return fmt_id(&f);
 }
 
@@ -601,6 +606,11 @@ static void read_body(R *r, char *s, int32_t len)
                 else if (xml_is(n, wp, "strike") || xml_is(n, wp, "dstrike"))
                     rp.flags = onoff(&t, wp) ? rp.flags | A_STRIKE : rp.flags & ~A_STRIKE;
                 else if (xml_is(n, wp, "sz")) rp.sz = ival(&t, wp, "val", 0);
+                else if (xml_is(n, wp, "rFonts")) {
+                    const char *v = wval(&t, wp, "ascii");
+                    if (!v) v = wval(&t, wp, "hAnsi");
+                    if (v && !ieq(v, r->deffont)) rp.face = doc_face_id(v);
+                }
                 else if (xml_is(n, wp, "color")) rp.color = hexcolor(wval(&t, wp, "val"));
                 else if (xml_is(n, wp, "vanish")) rp.vanish = onoff(&t, wp);
             } else if (in_r && !rp.vanish) {
@@ -787,12 +797,32 @@ static void sb_wch(SB *s, wch c)
 
 #define XHDR "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
 
+/* Attributwert (UTF-8) mit Entities */
+static void sb_attr(SB *s, const char *v)
+{
+    for (; *v; v++) {
+        if (*v == '&') sb_s(s, "&amp;");
+        else if (*v == '<') sb_s(s, "&lt;");
+        else if (*v == '"') sb_s(s, "&quot;");
+        else if ((unsigned char)*v >= 32) sb_n(s, v, 1);
+    }
+}
+
 static void w_rpr(SB *s, uint16_t a)
 {
     const Fmt *f = fmt_get(a);
-    if (!a || (!f->flags && !f->size && !f->color))
+    if (!a || (!f->flags && !f->size && !f->color && !f->face))
         return;
     sb_s(s, "<w:rPr>");
+    if (doc_face_name(f->face)) {
+        static const char *const at[3] = { "<w:rFonts w:ascii=\"", "\" w:hAnsi=\"", "\" w:cs=\"" };
+        int k;
+        for (k = 0; k < 3; k++) {
+            sb_s(s, at[k]);
+            sb_attr(s, doc_face_name(f->face));
+        }
+        sb_s(s, "\"/>");
+    }
     if (f->flags & A_BOLD) sb_s(s, "<w:b/><w:bCs/>");
     if (f->flags & A_ITALIC) sb_s(s, "<w:i/><w:iCs/>");
     if (f->flags & A_STRIKE) sb_s(s, "<w:strike/>");

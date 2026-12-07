@@ -20,12 +20,46 @@ uint16_t fmt_id(const Fmt *f)
 {
     int i;
     for (i = 0; i < fmt_n; i++)
-        if (fmt_tab[i].flags == f->flags && fmt_tab[i].size == f->size && fmt_tab[i].color == f->color)
+        if (fmt_tab[i].flags == f->flags && fmt_tab[i].size == f->size && fmt_tab[i].color == f->color &&
+            fmt_tab[i].face == f->face)
             return i;
     if (fmt_n == FMT_MAX)
         return 0;
     fmt_tab[fmt_n] = *f;
     return fmt_n++;
+}
+
+static char face_tab[FACE_MAX][48];
+static int face_n = 1;
+
+static int ieq_ascii(const char *a, const char *b)
+{
+    while (*a && *b) {
+        int x = *a++, y = *b++;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y) return 0;
+    }
+    return *a == *b;
+}
+
+int doc_face_id(const char *name)
+{
+    int i;
+    if (!name || !name[0])
+        return 0;
+    for (i = 1; i < face_n; i++)
+        if (ieq_ascii(face_tab[i], name))
+            return i;
+    if (face_n == FACE_MAX)
+        return 0;
+    strncpy(face_tab[face_n], name, sizeof(face_tab[0]) - 1);
+    return face_n++;
+}
+
+const char *doc_face_name(int id)
+{
+    return id > 0 && id < face_n ? face_tab[id] : NULL;
 }
 
 /* ================= Absatz ================= */
@@ -665,7 +699,7 @@ static void para_range_end(Doc *d, Pos a, Pos b)
 }
 
 /* Format aendern: Auswahl oder (ohne Auswahl) Tipp-Attribut */
-enum { FO_SETFLAG, FO_CLRFLAG, FO_SIZE, FO_GROW, FO_COLOR };
+enum { FO_SETFLAG, FO_CLRFLAG, FO_SIZE, FO_GROW, FO_COLOR, FO_FACE };
 static const uint8_t sizes[] = { 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72 };
 
 static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt)
@@ -677,6 +711,7 @@ static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt)
     case FO_CLRFLAG: f.flags &= ~arg; break;
     case FO_SIZE:    f.size = arg; break;
     case FO_COLOR:   f.color = arg; break;
+    case FO_FACE:    f.face = arg; break;
     case FO_GROW:
         cur = f.size ? f.size : style_pt;
         if ((int)arg > 0) {
@@ -753,6 +788,7 @@ int doc_toggle_attr(Doc *d, uint16_t flag)
 int doc_set_size(Doc *d, int pt)      { return fmt_change(d, FO_SIZE, pt); }
 int doc_grow(Doc *d, int dir)         { return fmt_change(d, FO_GROW, (uint32_t)dir); }
 int doc_set_color(Doc *d, uint32_t c) { return fmt_change(d, FO_COLOR, c); }
+int doc_set_face(Doc *d, int face)    { return fmt_change(d, FO_FACE, face); }
 
 /* Liste fuer alle Absaetze der Auswahl umschalten */
 int doc_set_list(Doc *d, int type)

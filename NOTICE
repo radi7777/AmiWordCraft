@@ -11,7 +11,9 @@ Third-party components:
 - Program icons (dist/*.info): the WordCraft app icon (assets/app-icon, WordCraft
   contributors, MIT OR Apache-2.0), converted with tools/icon2raw.py and tools/mkicon.c
 - stb_truetype (Sean Barrett) - Public Domain / MIT (third_party/stb)
-- Source Sans 3 (Adobe) - SIL Open Font License 1.1 (assets/fonts/OFL-SourceSans3.txt)
+- Source Sans 3 and Source Serif 4 (Adobe) - SIL Open Font License 1.1
+  (assets/fonts/OFL-SourceSans3.txt, OFL-SourceSerif4.txt)
+- JetBrains Mono (JetBrains) - SIL Open Font License 1.1 (assets/fonts/OFL-JetBrainsMono.txt)
 - German UI texts from craft-i18n (https://github.com/storytold/craft-i18n, revision in i18n.rev) -
   MIT OR Apache-2.0 (ArtCraft Team and the craft-i18n contributors)
 - TweetNaCl (Bernstein, van Gastel, Janssen, Lange, Schwabe, Smetsers) - Public Domain

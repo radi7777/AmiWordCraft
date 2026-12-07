@@ -15,6 +15,7 @@
 #include "awc.h"
 #include "doc.h"
 #include "view.h"
+#include "fontdb.h"
 
 Doc *D;
 LONG pagex, pagew, textx, textw, vtop, vbot, sbx, sbw, caretw, hl;
@@ -36,35 +37,40 @@ static BOOL keep_goal;
 static LONG numdirty[16], nnumdirty;
 
 /* ---------- Schriften ---------- */
-static const char *const ffile[4] = {
-    "PROGDIR:fonts/SourceSans3-Regular.ttf",
-    "PROGDIR:fonts/SourceSans3-Bold.ttf",
-    "PROGDIR:fonts/SourceSans3-It.ttf",
-    "PROGDIR:fonts/SourceSans3-Semibold.ttf",
-};
-/* Varianten: 0 normal, 1 fett, 2 kursiv, 3 fett-kursiv (synthetisch),
-   4 halbfett (Ueberschrift), 5 halbfett-kursiv (synthetisch) */
-typedef struct FE { UBYTE var, px; Font *f; } FE;
-#define NFC 48
+/* Varianten: 0 normal, 1 fett, 2 kursiv, 3 fett-kursiv,
+   4 halbfett (Ueberschrift), 5 halbfett-kursiv; Dateien aus fontdb.c */
+typedef struct FE { UBYTE fam, var, px; Font *f; } FE;
+#define NFC 128
 static FE fc[NFC];
 static LONG nfc;
 static LONG memo_s = -1, memo_a = -1;
 static Font *memo_f;
 
-static Font *get_font(LONG var, LONG px)
+static BOOL first_use(LONG i);
+
+static Font *get_font(LONG fam, LONG var, LONG px)
 {
-    static const UBYTE file[6] = { 0, 1, 2, 2, 3, 2 };
     LONG i;
+    BOOL fake;
     Font *f;
     for (i = 0; i < nfc; i++)
-        if (fc[i].var == var && fc[i].px == px)
+        if (fc[i].fam == fam && fc[i].var == var && fc[i].px == px)
             return fc[i].f;
-    f = font_load(ffile[file[var]], px);
-    if (f && (var == 3 || var == 5))
+    if (nfc == NFC) {                   /* voll: alles freigeben, Zeilen neu setzen lassen */
+        for (i = nfc - 1; i >= 0; i--)
+            if (first_use(i))
+                font_free(fc[i].f);
+        nfc = 0;
+        memo_s = memo_a = -1;
+        memo_f = NULL;
+    }
+    f = font_load(fontdb_file(fam, var, &fake), px);
+    if (f && fake)
         f->fakebold = TRUE;
     if (!f)
-        f = var ? get_font(0, px) : NULL;
+        f = var ? get_font(fam, 0, px) : fam ? get_font(0, 0, px) : NULL;
     if (f && nfc < NFC) {
+        fc[nfc].fam = fam;
         fc[nfc].var = var;
         fc[nfc].px = px;
         fc[nfc].f = f;
@@ -107,7 +113,7 @@ Font *view_font(LONG s, LONG a)
     if (px > 250) px = 250;
     memo_s = s;
     memo_a = a;
-    return memo_f = get_font(var, px);
+    return memo_f = get_font(fm->face ? fontdb_for_face(fm->face) : 0, var, px);
 }
 
 static LONG scol(LONG s, LONG a)
@@ -1136,7 +1142,8 @@ void view_print_end(void)
 {
     LONG i;
     for (i = 0; i < nfc; i++)
-        font_free(fc[i].f);
+        if (first_use(i))
+            font_free(fc[i].f);
     memcpy(fc, sv.fc, sizeof(fc));
     nfc = sv.nfc;
     printing = FALSE;

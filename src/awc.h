@@ -86,7 +86,7 @@ typedef struct Font {
     LONG  scale16;          /* Skalierung * 65536 */
     Glyph **pg[256];        /* Unicode-BMP: 256 Seiten zu 256 Glyphen */
     BOOL  fakebold;         /* Fett nachbilden (doppelt zeichnen) */
-    char  path[100];
+    char  path[128];
     BOOL  dirty;            /* neue Glyphen, Cache-Datei schreiben */
 } Font;
 

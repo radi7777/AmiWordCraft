@@ -24,7 +24,12 @@ typedef struct Fmt {
     uint8_t  flags;         /* A_* */
     uint8_t  size;          /* Punkt, 0 = aus der Formatvorlage */
     uint32_t color;         /* 0 = automatisch, sonst 0x01RRGGBB */
+    uint8_t  face;          /* Schriftart (doc_face_name), 0 = aus der Formatvorlage */
 } Fmt;
+/* Schriftnamen: einmal vergeben, gelten fuer alle Dokumente */
+#define FACE_MAX 96
+int         doc_face_id(const char *name);  /* 0 bei leerem Namen oder voller Tabelle */
+const char *doc_face_name(int id);          /* NULL fuer 0 */
 const Fmt *fmt_get(uint16_t id);
 uint16_t   fmt_id(const Fmt *f);
 
@@ -130,6 +135,7 @@ int   doc_delete_sel(Doc *d);
 int   doc_insert_frag(Doc *d, const Frag *f);
 int   doc_toggle_attr(Doc *d, uint16_t flag);    /* Auswahl oder Tipp-Attribut */
 int   doc_set_size(Doc *d, int pt);              /* 0 = Vorlage */
+int   doc_set_face(Doc *d, int face);            /* 0 = Vorlage */
 int   doc_style_pt(int style);                   /* Standardgroesse der Vorlage */
 int   doc_style_sb(int style);                   /* Abstand vor/nach der Vorlage (Twips) */
 int   doc_style_sa(int style);

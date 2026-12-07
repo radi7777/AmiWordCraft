@@ -26,21 +26,22 @@
 LONG font_deflicker = 1;
 
 /* Fontdateien nur einmal laden */
-static struct { char path[128]; UBYTE *data; LONG refs; } files[8];
+#define NFILES 32
+static struct { char path[128]; UBYTE *data; LONG refs; } files[NFILES];
 
 static UBYTE *load_file(const char *path)
 {
     LONG i, len;
     BPTR fh;
     UBYTE *d;
-    for (i = 0; i < 8; i++)
+    for (i = 0; i < NFILES; i++)
         if (files[i].data && !strcmp(files[i].path, path)) {
             files[i].refs++;
             return files[i].data;
         }
-    for (i = 0; i < 8 && files[i].data; i++)
+    for (i = 0; i < NFILES && files[i].data; i++)
         ;
-    if (i == 8 || !(fh = Open((STRPTR)path, MODE_OLDFILE)))
+    if (i == NFILES || !(fh = Open((STRPTR)path, MODE_OLDFILE)))
         return NULL;
     Seek(fh, 0, OFFSET_END);
     len = Seek(fh, 0, OFFSET_BEGINNING);
@@ -61,7 +62,7 @@ static UBYTE *load_file(const char *path)
 static void drop_file(UBYTE *d)
 {
     LONG i;
-    for (i = 0; i < 8; i++)
+    for (i = 0; i < NFILES; i++)
         if (files[i].data == d && --files[i].refs == 0) {
             FreeVec(d);
             files[i].data = NULL;
@@ -92,12 +93,23 @@ static void gset(Font *f, UWORD c, Glyph *g)
     pg[c & 255] = g;
 }
 
+/* Schriften aus FONTS: bekommen ihren Cache in PROGDIR:fonts/cache/ */
+#define CACHEDIR "PROGDIR:fonts/cache"
 static void cache_name(Font *f, char *buf)
 {
-    LONG n = strlen(f->path);
-    if (n > 4 && !stricmp(f->path + n - 4, ".ttf"))
+    const char *src = f->path;
+    LONG n;
+    if (strnicmp(src, "PROGDIR:fonts/", 14)) {
+        strcpy(buf, CACHEDIR "/");
+        buf += strlen(buf);
+        src = (const char *)FilePart((STRPTR)f->path);
+    }
+    n = strlen(src);
+    if (n > 4 && (!stricmp(src + n - 4, ".ttf") || !stricmp(src + n - 4, ".otf")))
         n -= 4;
-    memcpy(buf, f->path, n);
+    if (n > 90)
+        n = 90;
+    memcpy(buf, src, n);
     sprintf(buf + n, "-%ld.%s", (long)f->px,
             gfx_mode == GFX_RTG ? "rgb" : font_deflicker ? "ecs1" : "ecs0");
 }
@@ -214,7 +226,13 @@ static void cache_save(Font *f)
         }
     }
     cache_name(f, name);
-    if ((fh = Open((STRPTR)name, MODE_NEWFILE))) {
+    if (!(fh = Open((STRPTR)name, MODE_NEWFILE)) && !strncmp(name, CACHEDIR, sizeof(CACHEDIR) - 1)) {
+        BPTR l = CreateDir((STRPTR)CACHEDIR);
+        if (l)
+            UnLock(l);
+        fh = Open((STRPTR)name, MODE_NEWFILE);
+    }
+    if (fh) {
         Write(fh, d, len);
         Close(fh);
     }
