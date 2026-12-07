@@ -268,10 +268,15 @@ static LONG last_bottom(Para *p)
 }
 
 /* Zeilen auf Seiten verteilen, ab Absatz from */
+/* Ueberschriften bleiben mit dem naechsten Absatz zusammen (wie Word) */
+static BOOL keepnext(const Para *p) { return p->style == ST_HEAD1 || p->style == ST_HEAD2; }
+
 static void tops(LONG from)
 {
     LONG i, l, y, pg = 0, s, cnt[LI_LEVELS];
     memset(cnt, 0, sizeof(cnt));
+    if (from > 0 && keepnext(D->p[from - 1]))
+        from--;
     for (s = from; s > 0 && D->p[s - 1]->list; s--)
         ;
     for (; s < from; s++)
@@ -299,6 +304,17 @@ static void tops(LONG from)
             if ((yy + h > cbot_of(pg) || (l == 0 && p->pbb && i > 0)) && yy > ctop_of(pg)) {
                 pg++;
                 yy = ctop_of(pg);
+            } else if (l == 0 && keepnext(p) && i + 1 < D->n && yy > ctop_of(pg)) {
+                Para *nx = D->p[i + 1];
+                LONG hs = 0, k;
+                for (k = 0; k < p->lnl; k++)
+                    hs += p->lh[k];
+                if (!nx->nl)
+                    layout(nx);
+                if (yy + hs <= cbot_of(pg) && yy + hs + after(p) + before(nx) + nx->lh[0] > cbot_of(pg)) {
+                    pg++;
+                    yy = ctop_of(pg);
+                }
             }
             p->ly[l] = yy;
             y = yy + h;
@@ -762,6 +778,8 @@ void view_changed(Pos oc, Pos oa)
 {
     Change c = D->chg;
     LONG oldb, i, l;
+    LONG kp = c.p0 > 0 && c.p0 <= D->n && keepnext(D->p[c.p0 - 1]) ? c.p0 - 1 : -1;
+    LONG kt = kp >= 0 ? D->p[kp]->top : 0;
     if (c.inplace) {
         Para *p = D->p[c.p0];
         LONG oldnl = p->lnl, ocl = oc.p == c.p0 && oldnl ? 0 : -1;
@@ -817,6 +835,8 @@ void view_changed(Pos oc, Pos oa)
     else
         redraw_pos(oc);
 done:
+    if (kp >= 0 && D->p[kp]->top != kt)        /* Ueberschrift ist mitgewandert */
+        draw_area(vtop, vbot);
     goalx = -1;
 }
 

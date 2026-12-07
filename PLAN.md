@@ -235,6 +235,38 @@ Bekannt/offen: Erster Start mit neuen Größen rastert Glyphen (030: einige Seku
 Seitenumbruch von Hand (`insert.pageBreak`), Absatzeinzüge ohne Liste und Lineal-Marken
 folgen später.
 
+## 13. M3-Ergebnisse (07.12.2026)
+
+Umgesetzt:
+- **Absatzformat:** Einzüge links/rechts/erste Zeile, Abstand vor/nach, Zeilenabstand
+  (1,0 bis 2,5), alles in Twips wie DOCX. Reiter Layout mit +/−-Feldern (`para.indents`,
+  `para.spacing`), Zeilenabstand-Klappliste (`para.lineSpacing`).
+- **Lineal** mit ziehbaren Marken (Erstzeile, hängend, Kasten, rechts), Raster 0,25 cm;
+  Ansicht > Lineal blendet es aus.
+- **Seite einrichten:** Ränder (Normal, Schmal, Mittel, Breit, Office 2003), Ausrichtung
+  (Hoch/Quer), Größe (A4, Letter, A5, Legal). Querformat wird auf schmalen Schirmen eingepasst.
+- **Einfügen:** Seitenumbruch, leere Seite, Seitenzahlen, Datum (deutsch tt.mm.jjjj).
+- **Backstage (Datei):** blaue Leiste mit Start, Neu, Öffnen, Speichern, Speichern unter,
+  Info (Drucken/Exportieren/Optionen gesperrt); Begrüßung nach Tageszeit; Vorlagen
+  „Leeres Dokument“, „Beispieldokument“, „Brief“ (DIN-5008-artig bzw. englische Fassung);
+  „Zuletzt verwendet“ (8 Einträge in `ENVARC:AmiWordCraft/recent`).
+- **Navigationsbereich** (Ansicht, Ctrl+F, „Suchen“, Suchfeld oben rechts): Gliederung aus
+  Überschrift 1/2 mit Markierung der aktuellen, Klick springt hin; Suche im Dokument ohne
+  Groß/Klein, Ergebnisliste mit Kontext, Enter/Shift+Enter springt weiter/zurück.
+- **Überschriften bleiben beim nächsten Absatz** (kein Waisen-Titel unten auf der Seite).
+- **Statusleiste** wie upstream: „Wörter: 397; ausgewählt: 12“.
+- ECS: Gruppe „Bearbeitung“ entfällt, wenn sie in 640 px nicht ganz passt.
+
+Gefunden und behoben: `GetVisualInfo()` in der Varargs-Form hing auf dem 030 beim ersten
+Aufruf 27,5 s (abhängig von der Kommandozeile); `GetVisualInfoA(scr, NULL)` ist sofort fertig.
+libnix: Rückgabewert von `sprintf` unbrauchbar (hatte eine 150-MB-Datei erzeugt).
+
+Tests: 58/58 (Mac + 030 -O3). Messwerte unverändert gegenüber M2 (030: Tippen 24 ms,
+Enter 95 ms, Start 1,07 s; PiStorm: Tippen 1,3 ms, Start 0,16 s).
+
+Offen: Vorlagen-Kacheln sind Strichskizzen, keine echte Vorschau; Drucken/Export folgen
+mit M4 (DOCX).
+
 ## 9. Offene Fragen an dich
 
 ~~1./2.~~ geklärt 07.12.2026 (030 echt vorhanden; ECS = eigener Interlace-Screen, 4 Farben).

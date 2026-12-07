@@ -259,7 +259,7 @@ static void go(Pos a, Pos b, BOOL to_top)
         return;
     ui_set_sel(a, b);
     if (to_top)
-        view_scroll_to(D->p[a.p]->top);
+        view_scroll_to(D->p[a.p]->top > 2 * fui->lineh ? D->p[a.p]->top - 2 * fui->lineh : 0);
     view_ensure_caret();
     view_flush();
 }

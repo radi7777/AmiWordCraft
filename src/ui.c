@@ -59,6 +59,25 @@ const char *T(const char *s)
     return s;
 }
 
+/* Woerter in der Auswahl */
+static LONG sel_words(void)
+{
+    Pos a, b;
+    LONG i, j, n = 0;
+    doc_sel(D, &a, &b);
+    for (i = a.p; i <= b.p; i++) {
+        Para *p = D->p[i];
+        LONG e = i == b.p ? b.o : p->len, in = 0;
+        for (j = i == a.p ? a.o : 0; j < e; j++) {
+            LONG w = p->t[j] > ' ';
+            if (w && !in)
+                n++;
+            in = w;
+        }
+    }
+    return n;
+}
+
 /* "{name}" durch Zahl ersetzen */
 static void fmt1(char *out, const char *pat, const char *name, LONG v)
 {
@@ -580,7 +599,8 @@ static void draw_ribbon(LONG mask)
 
     /* Bearbeitung */
     GROUP_BEGIN();
-    if (x + 50 < SW) {
+    gw = font_textw(fui, T("Find")) > font_textw(fui, T("Select All")) ? font_textw(fui, T("Find")) : font_textw(fui, T("Select All"));
+    if (x + gw + 16 < SW) {             /* nur wenn die Gruppe ganz passt (ECS, deutsch) */
         gw = text_btn(fui, x, r1, T("Find"), "nav.find", FALSE, FALSE);
         i = text_btn(fui, x, r2, T("Select All"), "select.all", FALSE, FALSE);
         x = gw > i ? gw : i;
@@ -716,7 +736,12 @@ void ui_status(void)
     view_page(&pg, &npg);
     fmt1(a, T("Page {page} of {pages}"), "{page}", pg);
     fmt1(b, a, "{pages}", npg);
-    fmt1(a, T("{count} words"), "{count}", doc_words(D));
+    if (doc_has_sel(D)) {               /* wie upstream: "{selected} of {words} words" */
+        char c[120];
+        fmt1(c, T("{selected} of {words} words"), "{selected}", sel_words());
+        fmt1(a, c, "{words}", doc_words(D));
+    } else
+        fmt1(a, T("{words} words"), "{words}", doc_words(D));
     sprintf(buf, "%s    %s    %s", b, a, lang_de ? "Deutsch (Deutschland)" : "English (United States)");
     font_text(fui, 10, y, buf, C_UIDIM, -1);
     if (ui_t_n)
