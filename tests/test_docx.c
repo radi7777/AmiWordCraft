@@ -1,0 +1,141 @@
+/* Host-Tests fuer docx.c/zip.c/xml.c: Rundreise schreiben -> lesen.
+ * Aufruf: test_docx [ausgabe.docx [weitere.docx ...]]
+ * Schreibt das Testdokument nach argv[1] (zum Pruefen mit anderen
+ * Programmen) und liest alle weiteren Dateien probeweise ein. */
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include "doc.h"
+#include "docx.h"
+#include "zip.h"
+
+static int fails, checks;
+#define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+static void type(Doc *d, const char *s)
+{
+    while (*s) {
+        if (*s == '|') doc_enter(d);
+        else doc_type(d, (unsigned char)*s);
+        s++;
+    }
+}
+
+static Pos P(int32_t p, int32_t o) { Pos x; x.p = p; x.o = o; return x; }
+
+static void sel(Doc *d, int32_t p, int32_t a, int32_t b)
+{
+    doc_set_caret(d, P(p, a), 0);
+    doc_set_caret(d, P(p, b), 1);
+}
+
+static int same_text(const Para *a, const Para *b)
+{
+    return a->len == b->len && !memcmp(a->t, b->t, a->len * sizeof(wch));
+}
+
+static int same_fmt(const Para *a, const Para *b)
+{
+    int32_t i;
+    for (i = 0; i < a->len && i < b->len; i++) {
+        const Fmt *x = fmt_get(a->a[i]), *y = fmt_get(b->a[i]);
+        if (x->flags != y->flags || x->size != y->size || x->color != y->color)
+            return 0;
+    }
+    return 1;
+}
+
+static uint8_t *load(const char *path, int32_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    uint8_t *b;
+    long n;
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    b = malloc(n + 1);
+    if (b && fread(b, 1, n, f) != (size_t)n) { free(b); b = NULL; }
+    fclose(f);
+    *len = n;
+    return b;
+}
+
+int main(int argc, char **argv)
+{
+    Doc *d = doc_new();
+    uint8_t *bytes;
+    int32_t len, i;
+    Frag *f;
+    DocxPage pg;
+    wch umlaut[] = { 0xE4, 0x20AC, '<', '&', '>' };
+
+    /* Dokument mit allem, was das Modell kann */
+    type(d, "Titel|Einleitung mit fett und kursiv|Punkt eins|Punkt zwei|Unterpunkt|Nummer eins|Nummer zwei|"
+            "Spalte\tA\tB|Rechts|Neue Seite|Text danach");
+    doc_set_caret(d, P(0, 0), 0); doc_set_style(d, ST_TITLE);
+    sel(d, 1, 15, 19); doc_toggle_attr(d, A_BOLD);
+    sel(d, 1, 24, 30); doc_toggle_attr(d, A_ITALIC); doc_toggle_attr(d, A_UNDER);
+    sel(d, 1, 0, 10); doc_set_size(d, 16); doc_set_color(d, 0x01C00000);
+    doc_set_caret(d, P(2, 0), 0); doc_set_caret(d, P(4, 0), 1); doc_set_list(d, LI_BULLET);
+    doc_set_caret(d, P(4, 0), 0); doc_list_level(d, 1);
+    doc_set_caret(d, P(5, 0), 0); doc_set_caret(d, P(6, 0), 1); doc_set_list(d, LI_NUMBER);
+    doc_set_caret(d, P(8, 0), 0); doc_set_align(d, AL_RIGHT);
+    doc_set_indents(d, 720, -360, 360);
+    doc_set_pf(d, PF_SB, 240); doc_set_pf(d, PF_SA, 0); doc_set_pf(d, PF_LSP, 150);
+    doc_set_caret(d, P(9, 0), 0); doc_set_style(d, ST_HEAD1); doc_set_pf(d, PF_PBB, 1);
+    doc_set_caret(d, P(10, 0), 0); doc_set_style(d, ST_HEAD2);
+    doc_set_caret(d, P(10, 11), 0);
+    for (i = 0; i < 5; i++) doc_type(d, umlaut[i]);
+    d->pagenum = 1;
+    d->pg_w = 16838; d->pg_h = 11906; d->m_l = 1134;
+
+    bytes = docx_write(d, &len);
+    CHECK(bytes && len > 500);
+    CHECK(docx_sniff(bytes, len));
+    if (argc > 1 && bytes) {
+        FILE *o = fopen(argv[1], "wb");
+        if (o) { fwrite(bytes, 1, len, o); fclose(o); }
+    }
+    f = bytes ? docx_read(bytes, len, &pg) : NULL;
+    CHECK(f && f->n == d->n);
+    if (f && f->n == d->n) {
+        for (i = 0; i < d->n; i++) {
+            const Para *a = d->p[i], *b = f->p[i];
+            if (!same_text(a, b) || !same_fmt(a, b) || a->style != b->style || a->align != b->align ||
+                a->list != b->list || a->level != b->level || a->lsp != b->lsp || a->pbb != b->pbb ||
+                a->sb != b->sb || a->sa != b->sa || (!a->list && (a->lind != b->lind || a->rind != b->rind || a->find != b->find))) {
+                printf("  Absatz %ld weicht ab: style %d/%d align %d/%d list %d/%d lvl %d/%d lsp %d/%d pbb %d/%d sb %d/%d sa %d/%d ind %d,%d,%d/%d,%d,%d len %ld/%ld\n",
+                       (long)i, a->style, b->style, a->align, b->align, a->list, b->list, a->level, b->level,
+                       a->lsp, b->lsp, a->pbb, b->pbb, a->sb, b->sb, a->sa, b->sa,
+                       a->lind, a->rind, a->find, b->lind, b->rind, b->find, (long)a->len, (long)b->len);
+                CHECK(0);
+            }
+        }
+        CHECK(pg.pg_w == 16838 && pg.pg_h == 11906 && pg.m_l == 1134 && pg.m_t == 1440 && pg.pagenum);
+    }
+    if (f) frag_free(f);
+    free(bytes);
+
+    /* kaputte Eingaben duerfen nicht abstuerzen */
+    {
+        static const uint8_t junk[] = "PK\3\4 nichts weiter";
+        CHECK(!docx_read(junk, sizeof(junk), &pg));
+        CHECK(!docx_sniff((const uint8_t *)"Hallo", 5));
+    }
+
+    /* weitere Dateien einlesen */
+    for (i = 2; i < argc; i++) {
+        uint8_t *b = load(argv[i], &len);
+        Frag *g = b ? docx_read(b, len, &pg) : NULL;
+        int32_t chars = 0, k;
+        for (k = 0; g && k < g->n; k++) chars += g->p[k]->len;
+        printf("  %s: %s, %ld Absaetze, %ld Zeichen\n", argv[i], g ? "ok" : "nicht lesbar",
+               g ? (long)g->n : 0L, (long)chars);
+        if (g) frag_free(g);
+        free(b);
+    }
+    doc_free(d);
+    printf("docx: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

@@ -1,0 +1,15 @@
+/* docx.h - Word-Dokumente (.docx, WordprocessingML) lesen und schreiben */
+#ifndef DOCX_H
+#define DOCX_H
+#include "doc.h"
+
+typedef struct DocxPage {
+    int32_t pg_w, pg_h, m_t, m_b, m_l, m_r;     /* Twips */
+    int     pagenum;                            /* Fusszeile mit Seitenzahl */
+} DocxPage;
+
+int      docx_sniff(const uint8_t *d, int32_t len);     /* ZIP mit word/document.xml? */
+/* NULL bei Fehler; pg erhaelt die Seiteneinrichtung (Standard: A4) */
+Frag    *docx_read(const uint8_t *d, int32_t len, DocxPage *pg);
+uint8_t *docx_write(Doc *d, int32_t *len);              /* malloc */
+#endif

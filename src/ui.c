@@ -22,6 +22,7 @@
 #include "view.h"
 #include "ui.h"
 #include "tpl.h"
+#include "docx.h"
 #include "i18n_tab.h"
 
 /* ---------- Sprache ---------- */
@@ -1362,6 +1363,22 @@ static void load_into(const char *path)
         sys_ask(T("The file could not be opened."), "OK", NULL, NULL);
         return;
     }
+    if (docx_sniff(s, len)) {
+        DocxPage pg;
+        f = docx_read(s, len, &pg);
+        free(s);
+        if (!f) {
+            sys_ask(T("The file could not be opened."), "OK", NULL, NULL);
+            return;
+        }
+        doc_replace_all(D, f);
+        frag_free(f);
+        D->enc = ENC_UTF8;
+        D->pg_w = pg.pg_w; D->pg_h = pg.pg_h;
+        D->m_t = pg.m_t; D->m_b = pg.m_b; D->m_l = pg.m_l; D->m_r = pg.m_r;
+        D->pagenum = pg.pagenum;
+        goto loaded;
+    }
     f = len ? frag_from_bytes(s, len, ENC_AUTO, &enc) : NULL;
     free(s);
     if (!f && len) {
@@ -1378,6 +1395,7 @@ static void load_into(const char *path)
         doc_free(D);
         D = n;
     }
+loaded:
     strncpy(ui_file, path, sizeof(ui_file) - 1);
     bs_recent_add(ui_file);
     scrolly = 0;
@@ -1398,6 +1416,12 @@ void ui_open_file(const char *path)
     load_into(path);
 }
 
+static BOOL is_docx(const char *p)
+{
+    LONG n = strlen(p);
+    return n > 5 && !stricmp(p + n - 5, ".docx");
+}
+
 BOOL ui_save(BOOL as)
 {
     char path[256];
@@ -1406,15 +1430,30 @@ BOOL ui_save(BOOL as)
     LONG len;
     BOOL ok = FALSE;
     if (as || !ui_file[0]) {
-        if (!sys_file_req(T("Save As"), ui_file, path, TRUE))
+        char cur[256];
+        if (ui_file[0])
+            strcpy(cur, ui_file);
+        else {
+            strcpy(cur, T("Document1"));
+            strcat(cur, ".docx");
+        }
+        if (!sys_file_req(T("Save As"), cur, path, TRUE))
             return FALSE;
     } else
         strcpy(path, ui_file);
-    if ((f = doc_all(D)) && (s = frag_to_bytes(f, D->enc, (int32_t *)&len))) {
-        ok = sys_save(path, s, len);
-        free(s);
+    if (is_docx(path)) {
+        f = NULL;
+        if ((s = docx_write(D, (int32_t *)&len))) {
+            ok = sys_save(path, s, len);
+            free(s);
+        }
+    } else {
+        if ((f = doc_all(D)) && (s = frag_to_bytes(f, D->enc, (int32_t *)&len))) {
+            ok = sys_save(path, s, len);
+            free(s);
+        }
+        frag_free(f);
     }
-    frag_free(f);
     if (!ok) {
         sys_ask(T("The file could not be saved."), "OK", NULL, NULL);
         return FALSE;

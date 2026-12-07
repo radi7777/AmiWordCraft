@@ -4,7 +4,7 @@
 PATH := $(HOME)/opt/m68k-amigaos-gcc-16.2/bin:$(PATH)
 CC      = m68k-amigaos-gcc
 WARN    = -Wall -Wno-pointer-sign -Wno-stringop-truncation
-INC     = -Isrc -Ithird_party/stb
+INC     = -Isrc -Ithird_party/stb -Ithird_party/zlib
 CF040   = -noixemul -O2 -m68040 -m68881 -fno-math-errno -fomit-frame-pointer $(WARN) $(INC)
 CF030   = -noixemul -O2 -m68030 -msoft-float -fomit-frame-pointer $(WARN) $(INC)
 # Linken mit -mcpu=68020 -m68881 (siehe AmiPixelShop: sonst Mathe ueber Amiga-Libs)
@@ -12,10 +12,12 @@ LD040   = -noixemul -mcpu=68020 -m68881
 LD030   = -noixemul -m68030 -msoft-float
 LDLIBS  = -lamiga -lm
 
-SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav
+SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx
+ZSRCS   = adler32 crc32 deflate inffast inflate inftrees trees zutil
+ZC      = $(ZSRCS:%=third_party/zlib/%.c)
 B       = build
-OBJ040  = $(SRCS:%=$(B)/o040/%.o)
-OBJ030  = $(SRCS:%=$(B)/o030/%.o)
+OBJ040  = $(SRCS:%=$(B)/o040/%.o) $(ZSRCS:%=$(B)/o040/z_%.o)
+OBJ030  = $(SRCS:%=$(B)/o030/%.o) $(ZSRCS:%=$(B)/o030/z_%.o)
 FONTS   = $(addprefix $(B)/fonts/,SourceSans3-Regular.ttf SourceSans3-Semibold.ttf SourceSans3-Bold.ttf SourceSans3-It.ttf)
 
 all: $(B)/AmiWordCraft $(B)/AmiWordCraft030 $(FONTS)
@@ -34,6 +36,16 @@ $(B)/o030/%.o: src/%.c src/awc.h src/doc.h src/view.h src/ui.h
 	@mkdir -p $(B)/o030
 	$(CC) $(CF030) -c -o $@ $<
 
+$(B)/o040/z_%.o: third_party/zlib/%.c
+	@mkdir -p $(B)/o040
+	$(CC) $(CF040) -w -c -o $@ $<
+
+$(B)/o030/z_%.o: third_party/zlib/%.c
+	@mkdir -p $(B)/o030
+	$(CC) $(CF030) -w -c -o $@ $<
+
+$(B)/o040/docx.o $(B)/o030/docx.o: src/docx.h src/zip.h src/xml.h
+
 $(B)/fonts/%: assets/fonts/%
 	@mkdir -p $(B)/fonts
 	cp $< $@
@@ -41,7 +53,7 @@ $(B)/fonts/%: assets/fonts/%
 # Pruefen: keine Soft-Float-Aufrufe im 040-Build, keine FPU-Befehle im 030-Build
 check: all
 	@! m68k-amigaos-objdump -d $(B)/o040/*.o | grep -E "___(mul|add|div)[sd]f3|emutls" && echo "040: ok (keine Soft-Float)"
-	@m68k-amigaos-objdump -d $(B)/o030/*.o | awk -F'\t' '$$3 ~ /^f(move|add|mul|div|sub|cmp|int|sqrt|b|s|tst|abs|neg)[a-z.]* / {print; n++} END {exit n > 0}' && echo "030: ok (keine FPU-Befehle)"
+	@m68k-amigaos-objdump -d $(SRCS:%=$(B)/o030/%.o) | awk -F'\t' '$$3 ~ /^f(move|add|mul|div|sub|cmp|int|sqrt|b|s|tst|abs|neg)[a-z.]* / {print; n++} END {exit n > 0}' && echo "030: ok (keine FPU-Befehle)"
 
 # Uebersetzungen aus craft-i18n (Stand i18n.rev) neu erzeugen
 i18n:
@@ -50,13 +62,20 @@ i18n:
 $(B)/o040/ui.o $(B)/o030/ui.o: src/i18n_tab.h
 
 # Tests des Dokumentmodells: auf dem Mac (ASan/UBSan) und als Amiga-Programm
-test: $(B)/test_doc030
+DOCXC   = src/docx.c src/zip.c src/xml.c src/doc.c
+test: $(B)/test_doc030 $(B)/test_docx030
 	@mkdir -p $(B)
 	cc -std=c99 -Wall -Wextra -g -fsanitize=address,undefined -Isrc -o $(B)/test_doc_host tests/test_doc.c src/doc.c
 	$(B)/test_doc_host
+	cc -std=c99 -Wall -Wextra -g -fsanitize=address,undefined -Wno-deprecated-declarations -Isrc -Ithird_party/zlib -o $(B)/test_docx_host \
+		tests/test_docx.c $(DOCXC) $(ZC) 2>&1 | grep -v "^third_party" || true
+	$(B)/test_docx_host $(B)/rt.docx $(wildcard $(B)/wordcraft/crates/validate/corpus/calibration/*.docx)
 
 $(B)/test_doc030: tests/test_doc.c src/doc.c src/doc.h
 	$(CC) $(CF030) -O3 -o $@ tests/test_doc.c src/doc.c
+
+$(B)/test_docx030: tests/test_docx.c $(DOCXC) src/docx.h src/zip.h src/xml.h
+	$(CC) $(CF030) -O3 -w -o $@ tests/test_docx.c $(DOCXC) $(ZC)
 
 serve:
 	cd $(B) && python3 -m http.server 8068

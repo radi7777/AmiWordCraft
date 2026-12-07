@@ -20,6 +20,7 @@
 #include "view.h"
 #include "ui.h"
 #include "tpl.h"
+#include "docx.h"
 
 #define VERSTR "0.1.0"
 const char vers[] = "$VER: AmiWordCraft " VERSTR " (07.12.2026)";
@@ -228,6 +229,22 @@ static void bench(void)
     printf("select all + bold: %lu us\n", (unsigned long)t_bold);
     printf("undo all + redraw: %lu us\n", (unsigned long)t_undo);
     printf("full redraw:       %lu us\n", (unsigned long)t_full);
+    {
+        int32_t n = 0;
+        uint8_t *b;
+        DocxPage pg;
+        Frag *f = NULL;
+        t0 = tmr_us();
+        b = docx_write(D, &n);
+        t_full = tmr_us() - t0;
+        t0 = tmr_us();
+        if (b) f = docx_read(b, n, &pg);
+        t_undo = tmr_us() - t0;
+        printf("docx write: %lu us, read: %lu us (%ld bytes, %s)\n", (unsigned long)t_full,
+               (unsigned long)t_undo, (long)n, f ? "ok" : "FEHLER");
+        if (f) frag_free(f);
+        free(b);
+    }
     printf("mode %s %ldx%ld\n", gfx_name(), (long)SW, (long)SH);
 }
 
