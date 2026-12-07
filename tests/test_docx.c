@@ -95,6 +95,30 @@ int main(int argc, char **argv)
     for (i = 0; i < 5; i++) doc_type(d, umlaut[i]);
     d->pagenum = 1;
     d->pg_w = 16838; d->pg_h = 11906; d->m_l = 1134;
+    /* Tabelle 2x3 am Ende, eine Zelle mit zwei Absaetzen, eine Spalte schmaler */
+    doc_set_caret(d, P(d->n - 1, d->p[d->n - 1]->len), 0);
+    doc_enter(d);
+    doc_insert_table(d, 2, 3);
+    type(d, "Zelle A");
+    doc_enter(d);
+    type(d, "zweiter");
+    doc_next_cell(d, 1);
+    type(d, "B");
+    doc_next_cell(d, 1);
+    doc_set_align(d, AL_RIGHT);
+    type(d, "C");
+    doc_next_cell(d, 1);
+    type(d, "D");
+    {   /* Spaltenbreiten: erste schmal */
+        int32_t t0, t1, k;
+        doc_table_bounds(d, d->caret.p, &t0, &t1);
+        for (k = t0; k <= t1; k++) {
+            if (d->p[k]->col == 0) d->p[k]->cw = 1500;
+            else d->p[k]->cx = d->p[k]->cx - (d->p[k]->col == 1 ? 0 : 0);
+        }
+        for (k = t0; k <= t1; k++)
+            if (d->p[k]->col == 1) { d->p[k]->cw += d->p[k]->cx - 1500; d->p[k]->cx = 1500; }
+    }
 
     bytes = docx_write(d, &len);
     CHECK(bytes && len > 500);
@@ -110,7 +134,10 @@ int main(int argc, char **argv)
             const Para *a = d->p[i], *b = f->p[i];
             if (!same_text(a, b) || !same_fmt(a, b) || a->style != b->style || a->align != b->align ||
                 a->list != b->list || a->level != b->level || a->lsp != b->lsp || a->pbb != b->pbb ||
-                a->sb != b->sb || a->sa != b->sa || (!a->list && (a->lind != b->lind || a->rind != b->rind || a->find != b->find))) {
+                a->sb != b->sb || a->sa != b->sa || (!a->list && (a->lind != b->lind || a->rind != b->rind || a->find != b->find)) ||
+                a->tbl != b->tbl || a->row != b->row || a->col != b->col || a->cx != b->cx || a->cw != b->cw) {
+                printf("  tbl %d/%d row %d/%d col %d/%d cx %d/%d cw %d/%d\n", a->tbl, b->tbl, a->row, b->row,
+                       a->col, b->col, a->cx, b->cx, a->cw, b->cw);
                 printf("  Absatz %ld weicht ab: style %d/%d align %d/%d list %d/%d lvl %d/%d lsp %d/%d pbb %d/%d sb %d/%d sa %d/%d ind %d,%d,%d/%d,%d,%d len %ld/%ld\n",
                        (long)i, a->style, b->style, a->align, b->align, a->list, b->list, a->level, b->level,
                        a->lsp, b->lsp, a->pbb, b->pbb, a->sb, b->sb, a->sa, b->sa,

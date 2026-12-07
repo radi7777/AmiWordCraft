@@ -79,6 +79,11 @@ void para_copy_fmt(Para *dst, const Para *src)
     dst->sb = src->sb;
     dst->sa = src->sa;
     dst->lsp = src->lsp;
+    dst->tbl = src->tbl;
+    dst->row = src->row;
+    dst->col = src->col;
+    dst->cx = src->cx;
+    dst->cw = src->cw;
 }
 
 static int para_room(Para *p, int32_t need)
@@ -467,6 +472,8 @@ int doc_type(Doc *d, wch c)
 static int merge_next(Doc *d, int32_t p)
 {
     Para *a = d->p[p], *b = d->p[p + 1], *m;
+    if (!same_cell(a, b))               /* nie ueber Zellgrenzen */
+        return 0;
     if (!(m = para_dup(a)) || !para_ins(m, m->len, b->t, b->a, b->len)) {
         para_free(m);
         return 0;
@@ -577,9 +584,26 @@ int doc_delete_sel(Doc *d)
 {
     Pos a, b;
     Para *m;
+    int32_t i;
     if (!doc_has_sel(d))
         return 0;
     doc_sel(d, &a, &b);
+    for (i = a.p; i < b.p; i++)
+        if (!same_cell(d->p[i], d->p[i + 1]))
+            break;
+    if (i < b.p) {                      /* ueber Zellgrenzen: nur Text loeschen, Absaetze bleiben */
+        if (!undo_push(d, a.p, b.p - a.p + 1, K_EDIT))
+            return 0;
+        for (i = a.p; i <= b.p; i++) {
+            Para *p = d->p[i];
+            int32_t s = i == a.p ? a.o : 0, e = i == b.p ? b.o : p->len;
+            para_del(p, s, e - s);
+        }
+        set_chg(d, a.p, b.p - a.p + 1, b.p - a.p + 1);
+        d->caret = d->anchor = a;
+        undo_commit(d, b.p - a.p + 1, K_EDIT);
+        return 1;
+    }
     if (!(m = para_new(d->p[a.p]->t, d->p[a.p]->a, a.o, d->p[a.p]->style)))
         return 0;
     para_copy_fmt(m, d->p[a.p]);
@@ -669,6 +693,13 @@ int doc_insert_frag(Doc *d, const Frag *f)
     for (i = 0; i < n; i++)
         if (!neu[i])
             goto fail;
+    for (i = 1; i < n; i++) {           /* alles landet in der Zelle der Schreibmarke bzw. ausserhalb */
+        neu[i]->tbl = cur->tbl;
+        neu[i]->row = cur->row;
+        neu[i]->col = cur->col;
+        neu[i]->cx = cur->cx;
+        neu[i]->cw = cur->cw;
+    }
     c.p += n - 1;
     c.o = neu[n - 1]->len;
     if (!para_ins(neu[n - 1], neu[n - 1]->len, cur->t + d->caret.o, cur->a + d->caret.o,
@@ -1041,12 +1072,317 @@ int doc_indent(Doc *d, int delta)
 int doc_page_break(Doc *d)
 {
     Para *p;
-    if (!doc_enter(d))
+    if (d->p[d->caret.p]->tbl || !doc_enter(d))      /* nicht in Tabellen */
         return 0;
     /* Enter und Umbruch sind ein Schritt: direkt im neuen Absatz setzen */
     p = d->p[d->caret.p];
     p->pbb = 1;
     p->nl = 0;
+    return 1;
+}
+
+/* ================= Tabellen ================= */
+
+int same_cell(const Para *a, const Para *b)
+{
+    return a->tbl == b->tbl && (!a->tbl || (a->row == b->row && a->col == b->col));
+}
+
+/* b beginnt eine neue Tabelle nach a (Zellen sind zeilenweise aufsteigend) */
+static int tbl_break(const Para *a, const Para *b)
+{
+    return !a->tbl || !b->tbl || b->row < a->row || (b->row == a->row && b->col < a->col);
+}
+
+int doc_table_bounds(Doc *d, int32_t p, int32_t *t0, int32_t *t1)
+{
+    int32_t a = p, b = p;
+    if (p < 0 || p >= d->n || !d->p[p]->tbl)
+        return 0;
+    while (a > 0 && !tbl_break(d->p[a - 1], d->p[a]))
+        a--;
+    while (b < d->n - 1 && !tbl_break(d->p[b], d->p[b + 1]))
+        b++;
+    *t0 = a;
+    *t1 = b;
+    return 1;
+}
+
+static Para *cell_para(int row, int col, int cx, int cw)
+{
+    Para *q = para_new(NULL, NULL, 0, ST_NORMAL);
+    if (q) {
+        q->tbl = 1;
+        q->row = row;
+        q->col = col;
+        q->cx = cx;
+        q->cw = cw;
+        q->sa = 0;                      /* wie Words "Tabellenraster": kein Abstand danach */
+    }
+    return q;
+}
+
+/* Tabelle an der Schreibmarke: teilt den Absatz; dahinter bleibt immer ein Absatz */
+int doc_insert_table(Doc *d, int rows, int cols)
+{
+    Para *cur, **neu;
+    Pos c;
+    int32_t i, n, k, w;
+    int head, r, cc;
+    if (rows < 1 || cols < 1 || rows > 200 || cols > 30)
+        return 0;
+    if (doc_has_sel(d))
+        doc_delete_sel(d);
+    c = d->caret;
+    cur = d->p[c.p];
+    if (cur->tbl)                       /* keine verschachtelten Tabellen */
+        return 0;
+    w = d->pg_w - d->m_l - d->m_r - cur->lind;
+    if (w < cols * 400) w = cols * 400;
+    if (w > 30000) w = 30000;
+    head = c.o > 0;
+    n = head + rows * cols + 1;
+    if (!(neu = calloc(n, sizeof(Para *))))
+        return 0;
+    k = 0;
+    if (head && (neu[k] = para_new(cur->t, cur->a, c.o, cur->style))) {
+        para_copy_fmt(neu[k], cur);
+        neu[k]->pbb = cur->pbb;
+    }
+    k += head;
+    for (r = 0; r < rows; r++)
+        for (cc = 0; cc < cols; cc++, k++) {
+            int x0 = w * cc / cols, x1 = w * (cc + 1) / cols;
+            neu[k] = cell_para(r, cc, cur->lind + x0, x1 - x0);
+            if (neu[k] && k == 0)
+                neu[k]->pbb = cur->pbb;
+        }
+    if ((neu[k] = para_new(cur->t + c.o, cur->a + c.o, cur->len - c.o, cur->style)))
+        para_copy_fmt(neu[k], cur);
+    for (i = 0; i < n; i++)
+        if (!neu[i])
+            break;
+    if (i < n || !undo_push(d, c.p, 1, K_EDIT)) {
+        for (i = 0; i < n; i++)
+            para_free(neu[i]);
+        free(neu);
+        return 0;
+    }
+    splice(d, c.p, 1, neu, n, NULL);
+    free(neu);
+    set_chg(d, c.p, 1, n);
+    d->caret.p = c.p + head;
+    d->caret.o = 0;
+    d->anchor = d->caret;
+    d->pend_valid = 0;
+    undo_commit(d, n, K_EDIT);
+    return 1;
+}
+
+typedef struct TC { int32_t s, n; int row, col, cx, cw; } TC;
+
+/* Zellen einer Zeile neu von links anordnen, Breiten auf total skalieren (total 0: Breiten behalten) */
+static void row_layout(TC *c, int n, int x0, int total)
+{
+    int i, sum = 0, x = x0;
+    for (i = 0; i < n; i++)
+        sum += c[i].cw;
+    for (i = 0; i < n; i++) {
+        int w = total && sum ? (int)((long)c[i].cw * total / sum) : c[i].cw;
+        c[i].cx = x;
+        c[i].cw = w < 200 ? 200 : w;
+        c[i].col = i;
+        x += c[i].cw;
+    }
+}
+
+/* Zeilen/Spalten einfuegen oder loeschen, ganze Tabelle loeschen: die Tabelle wird neu gebaut */
+int doc_table_op(Doc *d, int op)
+{
+    int32_t t0, t1, i, nc = 0, nout = 0, cap, newc = -1;
+    TC *tc, *row;
+    Para **out, *cur = d->p[d->caret.p];
+    int crow, ccol, shift = 0, r0, nrow, k;
+    int32_t cur_o = d->caret.o;
+    int kept = 0;
+    if (!doc_table_bounds(d, d->caret.p, &t0, &t1))
+        return 0;
+    crow = cur->row;
+    ccol = cur->col;
+    if (!(tc = malloc((t1 - t0 + 1) * sizeof(TC) * 2 + 4 * sizeof(TC))))
+        return 0;
+    for (i = t0; i <= t1; i++) {
+        Para *p = d->p[i];
+        if (i == t0 || !same_cell(d->p[i - 1], p)) {
+            tc[nc].s = i;
+            tc[nc].n = 0;
+            tc[nc].row = p->row;
+            tc[nc].col = p->col;
+            tc[nc].cx = p->cx;
+            tc[nc].cw = p->cw;
+            nc++;
+        }
+        tc[nc - 1].n++;
+    }
+    row = tc + nc + 2;                  /* Arbeitsplatz fuer eine Zeile (+1 Zelle) */
+    cap = (t1 - t0 + 1) + nc + 2;
+    if (!(out = calloc(cap, sizeof(Para *)))) {
+        free(tc);
+        return 0;
+    }
+    if (op != TB_DEL_TABLE)
+        for (i = 0; i < nc; i = r0 + nrow) {
+            int tot = 0, x0, j, tk = 0, nr, ins = -1, emit_new_row = 0;
+            r0 = i;
+            for (nrow = 0; i + nrow < nc && tc[i + nrow].row == tc[i].row; nrow++)
+                ;
+            memcpy(row, tc + r0, nrow * sizeof(TC));
+            nr = nrow;
+            x0 = row[0].cx;
+            for (j = 0; j < nr; j++) {
+                tot += row[j].cw;
+                if (row[j].col <= ccol)
+                    tk = j;
+            }
+            if (op == TB_DEL_ROW && row[0].row == crow) {
+                shift = -1;
+                continue;
+            }
+            if (op == TB_ROW_ABOVE && row[0].row == crow) {
+                emit_new_row = 1;
+                shift = 1;
+            }
+            if (op == TB_COL_LEFT || op == TB_COL_RIGHT) {
+                ins = op == TB_COL_LEFT ? tk : tk + 1;
+                memmove(row + ins + 1, row + ins, (nr - ins) * sizeof(TC));
+                row[ins] = row[tk + (op == TB_COL_LEFT)];
+                row[ins].n = 0;             /* neue, leere Zelle */
+                nr++;
+                row_layout(row, nr, x0, tot);
+            } else if (op == TB_DEL_COL) {
+                memmove(row + tk, row + tk + 1, (nr - tk - 1) * sizeof(TC));
+                if (--nr == 0) {
+                    shift--;
+                    continue;
+                }
+                row_layout(row, nr, x0, 0);
+            }
+            for (k = 0; k < (emit_new_row ? 2 : 1); k++) {
+                int rr = row[0].row + (k == 0 && emit_new_row ? 0 : shift);
+                for (j = 0; j < nr; j++) {
+                    if ((k == 0 && emit_new_row) || row[j].n == 0) {   /* neue, leere Zelle */
+                        out[nout++] = cell_para(rr, row[j].col, row[j].cx, row[j].cw);
+                        continue;
+                    }
+                    for (i = row[j].s; i < row[j].s + row[j].n; i++) {
+                        Para *q = para_dup(d->p[i]);
+                        if (!q) goto fail;
+                        q->tbl = 1;
+                        q->row = rr;
+                        q->col = row[j].col;
+                        q->cx = row[j].cx;
+                        q->cw = row[j].cw;
+                        if (i == d->caret.p) {
+                            newc = nout;        /* Schreibmarke bleibt in ihrem Absatz */
+                            kept = 1;
+                        }
+                        out[nout++] = q;
+                    }
+                }
+            }
+            if (op == TB_ROW_BELOW && row[0].row == crow) {
+                shift = 1;
+                for (j = 0; j < nr; j++)
+                    out[nout++] = cell_para(row[0].row + 1, row[j].col, row[j].cx, row[j].cw);
+            }
+            i = r0;
+        }
+    for (i = 0; i < nout; i++)
+        if (!out[i])
+            goto fail;
+    if (nout == 0 && d->n == t1 - t0 + 1)     /* das Dokument war nur diese Tabelle */
+        if (!(out[nout++] = para_new(NULL, NULL, 0, ST_NORMAL)))
+            goto fail;
+    if (!undo_push(d, t0, t1 - t0 + 1, K_EDIT))
+        goto fail;
+    splice(d, t0, t1 - t0 + 1, out, nout, NULL);
+    set_chg(d, t0, t1 - t0 + 1, nout);
+    if (newc < 0 && op != TB_DEL_TABLE && nout) {  /* Absatz geloescht: Zelle an derselben Stelle */
+        static const signed char tr[4][2] = { { 0, 0 }, { 0, -1 }, { -1, 0 }, { -1, -1 } };
+        for (k = 0; k < 4 && newc < 0; k++)
+            for (i = 0; i < nout; i++)
+                if (out[i]->tbl && out[i]->row == crow + tr[k][0] && out[i]->col == ccol + tr[k][1]) {
+                    newc = i;
+                    break;
+                }
+        if (newc < 0)
+            newc = nout - 1;
+    }
+    d->caret.o = 0;
+    if (newc >= 0) {
+        d->caret.p = t0 + newc;
+        if (kept)
+            d->caret.o = cur_o;
+    } else
+        d->caret.p = t0 < d->n ? t0 : d->n - 1;     /* hinter der Tabelle */
+    if (d->caret.p >= d->n) d->caret.p = d->n - 1;
+    if (d->caret.o > d->p[d->caret.p]->len) d->caret.o = 0;
+    d->anchor = d->caret;
+    d->pend_valid = 0;
+    undo_commit(d, nout, K_EDIT);
+    free(out);
+    free(tc);
+    return 1;
+fail:
+    for (i = 0; i < nout; i++)
+        para_free(out[i]);
+    free(out);
+    free(tc);
+    return 0;
+}
+
+/* Tab: Inhalt der naechsten (vorigen) Zelle markieren, wie Word; in der letzten Zelle neue Zeile */
+int doc_next_cell(Doc *d, int dir)
+{
+    int32_t p = d->caret.p, t0, t1, s, e;
+    if (!doc_table_bounds(d, p, &t0, &t1))
+        return 0;
+    if (dir > 0) {
+        while (p <= t1 && same_cell(d->p[p], d->p[d->caret.p]))
+            p++;
+        if (p > t1) {                   /* letzte Zelle: Zeile anhaengen */
+            Para *c = d->p[d->caret.p];
+            int row = c->row;
+            while (d->caret.p < t1)
+                d->caret.p++;
+            d->caret.o = 0;
+            d->anchor = d->caret;
+            if (!doc_table_op(d, TB_ROW_BELOW))
+                return 0;
+            /* auf die erste Zelle der neuen Zeile */
+            doc_table_bounds(d, d->caret.p, &t0, &t1);
+            for (p = t0; p <= t1 && d->p[p]->row != row + 1; p++)
+                ;
+            d->caret.p = p <= t1 ? p : t1;
+            d->caret.o = 0;
+            d->anchor = d->caret;
+            return 1;
+        }
+    } else {
+        while (p >= t0 && same_cell(d->p[p], d->p[d->caret.p]))
+            p--;
+        if (p < t0)
+            return 1;                   /* erste Zelle: bleibt */
+        while (p > t0 && same_cell(d->p[p - 1], d->p[p]))
+            p--;
+    }
+    for (s = e = p; e < t1 && same_cell(d->p[e + 1], d->p[p]); e++)
+        ;
+    d->anchor.p = s;
+    d->anchor.o = 0;
+    d->caret.p = e;
+    d->caret.o = d->p[e]->len;
+    d->undo_break = 1;
     return 1;
 }
 
@@ -1216,8 +1552,9 @@ uint8_t *frag_to_bytes(const Frag *f, int enc, int32_t *len)
             } else
                 *q++ = c < 256 ? (uint8_t)c : '?';
         }
-        if (i < f->n - 1)
-            *q++ = '\n';
+        if (i < f->n - 1)                   /* Zellen einer Tabellenzeile: Tab */
+            *q++ = p->tbl && f->p[i + 1]->tbl && p->row == f->p[i + 1]->row ?
+                   (same_cell(p, f->p[i + 1]) ? ' ' : '\t') : '\n';
     }
     *q = 0;
     *len = q - o;

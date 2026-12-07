@@ -45,6 +45,8 @@ typedef struct R {
     StyleDef sty[NSTY];
     int      nsty, defsty, defsz;
     char     deffont[48];       /* Schrift aus docDefaults (gilt als "keine eigene") */
+    char     tsid[16][48];      /* Tabellenvorlagen: Abstand danach aus ihrem pPr (-1 = keiner) */
+    int      tssa[16], ntsty;
     uint8_t  absfmt[NABS][LI_LEVELS];       /* LI_* je Ebene */
     int      absid[NABS], nabs;
     int      numid[NNUM], numabs[NNUM], nnum;
@@ -204,7 +206,7 @@ static void read_styles(R *r, const char *path, const char *wpre)
     Xml x;
     XTok t;
     StyleDef *cur = NULL;
-    int in_def_rpr = 0, in_rpr = 0, in_ppr = 0;
+    int in_def_rpr = 0, in_rpr = 0, in_ppr = 0, tcur = -1;
     if (!s) return;
     cpy(wp, wpre, sizeof(wp));
     xml_init(&x, s, len);
@@ -217,6 +219,12 @@ static void read_styles(R *r, const char *path, const char *wpre)
             } else if (xml_is(t.name, wp, "style")) {
                 const char *ty = wval(&t, wp, "type");
                 cur = NULL;
+                tcur = -1;
+                if (ty && !strcmp(ty, "table") && r->ntsty < 16) {
+                    tcur = r->ntsty++;
+                    cpy(r->tsid[tcur], wval(&t, wp, "styleId"), sizeof(r->tsid[0]));
+                    r->tssa[tcur] = -1;
+                }
                 if (ty && !strcmp(ty, "paragraph") && r->nsty < NSTY) {
                     cur = &r->sty[r->nsty];
                     memset(cur, 0, sizeof(*cur));
@@ -234,6 +242,8 @@ static void read_styles(R *r, const char *path, const char *wpre)
                 cpy(cur->based, wval(&t, wp, "val"), sizeof(cur->based));
             } else if (cur && xml_is(t.name, wp, "outlineLvl")) {
                 cur->outline = ival(&t, wp, "val", -1);
+            } else if (tcur >= 0 && xml_is(t.name, wp, "spacing") && wval(&t, wp, "after")) {
+                r->tssa[tcur] = ival(&t, wp, "after", -1);
             } else if (cur && xml_is(t.name, wp, "pPr")) {
                 in_ppr = 1;
             } else if (cur && xml_is(t.name, wp, "rPr")) {
@@ -252,7 +262,7 @@ static void read_styles(R *r, const char *path, const char *wpre)
             }
         } else if (t.type == X_END) {
             if (xml_is(t.name, wp, "rPrDefault")) in_def_rpr = 0;
-            else if (xml_is(t.name, wp, "style")) { cur = NULL; in_rpr = in_ppr = 0; }
+            else if (xml_is(t.name, wp, "style")) { cur = NULL; tcur = -1; in_rpr = in_ppr = 0; }
             else if (xml_is(t.name, wp, "pPr")) in_ppr = 0;
             else if (xml_is(t.name, wp, "rPr")) in_rpr = 0;
         }
@@ -355,6 +365,7 @@ typedef struct PP {             /* Absatzeigenschaften waehrend des Lesens */
     int style, align, numid, ilvl, has_num;
     int lind, rind, find, sb, sa, lsp, pbb, has_ind;
     int base_sz;                /* Vorlagengroesse in halben Punkt */
+    int tbl, row, col, cx, cw;  /* Tabellenzelle */
 } PP;
 
 static void put_ch(R *r, wch c, uint16_t a)
@@ -401,7 +412,14 @@ static void finish_para(R *r, PP *pp)
     p->sb = pp->sb >= 0 ? clamp16(pp->sb) : -1;
     p->sa = pp->sa >= 0 ? clamp16(pp->sa) : -1;
     p->lsp = pp->lsp > 0 && pp->lsp != 100 ? (pp->lsp > 255 ? 255 : pp->lsp) : 0;
-    p->pbb = pp->pbb && r->np > 0;
+    p->pbb = pp->pbb && r->np > 0 && !pp->tbl;
+    if (pp->tbl) {
+        p->tbl = 1;
+        p->row = pp->row;
+        p->col = pp->col > 255 ? 255 : pp->col;
+        p->cx = clamp16(pp->cx);
+        p->cw = clamp16(pp->cw > 200 ? pp->cw : 200);
+    }
     r->p[r->np++] = p;
     r->n = 0;
 }
@@ -506,8 +524,11 @@ static void read_body(R *r, char *s, int32_t len)
     PP pp;
     RP rp;
     int in_p = 0, in_ppr = 0, in_r = 0, in_rpr = 0, in_body = 0;
-    int tbl = 0, row_open = 0, cells = 0, cell_paras = 0;
+    int tbl = 0;
     int pend_pbb = 0;
+    /* Tabelle (nur die aeussere; verschachtelte landen in der Zelle) */
+    int grid[64], ngrid = 0, trow = -1, tcol = 0, gcol = 0, span = 1, tcw = 0, rowx = 0, in_tcpr = 0;
+    int ccx = 0, ccw = 0, tsa = -1;
     StyleDef *def = r->nsty ? &r->sty[r->defsty] : NULL;
     memset(&pp, 0, sizeof(pp));
     memset(&rp, 0, sizeof(rp));
@@ -536,22 +557,43 @@ static void read_body(R *r, char *s, int32_t len)
             } else if (xml_is(n, wp, "sectPr") && !in_ppr) {
                 read_sect(r, &x, wp);       /* letzte gilt */
             } else if (xml_is(n, wp, "tbl")) {
-                tbl++;
-                r->pg->lossy = 1;
+                if (++tbl == 1) {
+                    ngrid = 0;
+                    trow = -1;
+                    tsa = -1;
+                } else
+                    r->pg->lossy = 1;       /* verschachtelt: Inhalt in die aeussere Zelle */
+            } else if (tbl == 1 && xml_is(n, wp, "tblStyle")) {
+                const char *v = wval(&t, wp, "val");
+                int k;
+                for (k = 0; v && k < r->ntsty; k++)
+                    if (!strcmp(r->tsid[k], v))
+                        tsa = r->tssa[k];
+            } else if (tbl == 1 && xml_is(n, wp, "gridCol")) {
+                if (ngrid < 64)
+                    grid[ngrid++] = ival(&t, wp, "w", 0);
             } else if (xml_is(n, wp, "commentReference") || xml_is(n, wp, "footnoteReference") ||
                        xml_is(n, wp, "endnoteReference")) {
                 r->pg->lossy = 1;
             } else if (tbl == 1 && xml_is(n, wp, "tr")) {
-                row_open = 0;
-                cells = 0;
+                trow++;
+                tcol = gcol = rowx = 0;
             } else if (tbl == 1 && xml_is(n, wp, "tc")) {
-                if (row_open && cells > 0) put_ch(r, '\t', 0);
-                cells++;
-                cell_paras = 0;
+                span = 1;
+                tcw = 0;
+            } else if (tbl == 1 && xml_is(n, wp, "tcPr")) {
+                in_tcpr = 1;
+            } else if (in_tcpr && xml_is(n, wp, "gridSpan")) {
+                span = ival(&t, wp, "val", 1);
+                if (span < 1) span = 1;
+            } else if (in_tcpr && xml_is(n, wp, "tcW")) {
+                const char *ty = wval(&t, wp, "type");
+                if (!ty || !strcmp(ty, "dxa"))
+                    tcw = ival(&t, wp, "w", 0);
+            } else if (in_tcpr && xml_is(n, wp, "vMerge")) {
+                r->pg->lossy = 1;           /* verbundene Zellen: bleiben getrennt */
             } else if (xml_is(n, wp, "p")) {
-                if (tbl && row_open) {
-                    if (cell_paras > 0) put_ch(r, ' ', 0);
-                } else {
+                {   /* verschachtelte Tabellen: ihre Absaetze landen in der aeusseren Zelle */
                     memset(&pp, 0, sizeof(pp));
                     pp.style = def ? style_ours(r, def) : ST_NORMAL;
                     pp.base_sz = def ? style_sz(r, def) : 22;
@@ -560,7 +602,14 @@ static void read_body(R *r, char *s, int32_t len)
                     pend_pbb = 0;
                     if (def && def->num) { pp.numid = def->num; pp.ilvl = def->ilvl; pp.has_num = 1; }
                     r->n = 0;
-                    if (tbl) row_open = 1;
+                    if (tbl) {
+                        pp.sa = tsa;            /* Tabellenvorlage, eigener Abstand geht vor */
+                        pp.tbl = 1;
+                        pp.row = trow < 0 ? 0 : trow;
+                        pp.col = tcol;
+                        pp.cx = ccx;
+                        pp.cw = ccw;
+                    }
                 }
                 in_p = 1;
             } else if (in_p && xml_is(n, wp, "pPr")) {
@@ -571,14 +620,14 @@ static void read_body(R *r, char *s, int32_t len)
                 xml_skip(&x, &t);
             } else if (in_ppr && xml_is(n, wp, "pStyle")) {
                 StyleDef *sd = style_by_id(r, wval(&t, wp, "val"));
-                if (sd && !(tbl && cell_paras + cells > 1)) {
+                if (sd) {
                     pp.style = style_ours(r, sd);
                     pp.base_sz = style_sz(r, sd);
                     if (sd->num && !pp.has_num) { pp.numid = sd->num; pp.ilvl = sd->ilvl; pp.has_num = 1; }
                 }
             } else if (in_ppr && xml_is(n, wp, "jc")) {
                 const char *v = wval(&t, wp, "val");
-                if (v && !tbl)
+                if (v)
                     pp.align = !strcmp(v, "center") ? AL_CENTER : !strcmp(v, "right") || !strcmp(v, "end") ? AL_RIGHT :
                                !strcmp(v, "both") || !strcmp(v, "distribute") ? AL_JUSTIFY : AL_LEFT;
             } else if (in_ppr && xml_is(n, wp, "numId")) {
@@ -653,31 +702,40 @@ static void read_body(R *r, char *s, int32_t len)
                         pp.pbb = 1;
                     } else if (ty && !strcmp(ty, "column")) {
                         put_ch(r, ' ', 0);
-                    } else if (!tbl) {
+                    } else {                /* Zeilenumbruch: neuer Absatz (auch in Zellen) */
                         PP keep = pp;
                         finish_para(r, &pp);
                         pp = keep;
                         pp.pbb = 0;
-                    } else
-                        put_ch(r, ' ', 0);
+                    }
                 }
             }
         } else if (t.type == X_END) {
             if (xml_is(n, wp, "body")) in_body = 0;
             else if (xml_is(n, wp, "pPr")) in_ppr = 0;
+            else if (in_tcpr && xml_is(n, wp, "tcPr")) {
+                /* Lage der Zelle aus dem Raster (sonst aus tcW) */
+                int k;
+                in_tcpr = 0;
+                if (ngrid) {
+                    ccx = ccw = 0;
+                    for (k = 0; k < gcol && k < ngrid; k++) ccx += grid[k];
+                    for (k = gcol; k < gcol + span && k < ngrid; k++) ccw += grid[k];
+                    if (!ccw) ccw = tcw ? tcw : 2000;
+                } else {
+                    ccx = rowx;
+                    ccw = tcw ? tcw : 2000;
+                }
+            }
             else if (xml_is(n, wp, "rPr")) in_rpr = 0;
             else if (xml_is(n, wp, "r")) in_r = in_rpr = 0;
             else if (xml_is(n, wp, "p")) {
-                if (tbl) cell_paras++;
-                else if (in_p) finish_para(r, &pp);
+                if (in_p) finish_para(r, &pp);
                 in_p = in_ppr = in_r = in_rpr = 0;
-            } else if (tbl == 1 && xml_is(n, wp, "tr")) {
-                if (row_open) {
-                    pp.align = AL_LEFT;
-                    pp.has_num = 0;
-                    finish_para(r, &pp);
-                }
-                row_open = 0;
+            } else if (tbl == 1 && xml_is(n, wp, "tc")) {
+                gcol += span;
+                rowx = ccx + ccw;
+                tcol++;
             } else if (xml_is(n, wp, "tbl") && tbl > 0)
                 tbl--;
         }
@@ -890,13 +948,79 @@ static void w_runs(SB *s, const Para *p)
 
 static const char *const style_id[ST_NUM] = { "Normal", "NoSpacing", "Title", "Heading1", "Heading2", "Heading3" };
 
+/* Tabellenanfang: Raster aus allen Zellgrenzen */
+static int w_tbl_open(SB *s, Doc *d, int32_t t0, int32_t t1, int *xs)
+{
+    int n = 0, i, k, j;
+    for (i = t0; i <= t1; i++) {
+        int e[2];
+        e[0] = d->p[i]->cx;
+        e[1] = d->p[i]->cx + d->p[i]->cw;
+        for (k = 0; k < 2; k++) {
+            for (j = 0; j < n && xs[j] != e[k]; j++)
+                ;
+            if (j == n && n < 64)
+                xs[n++] = e[k];
+        }
+    }
+    for (i = 1; i < n; i++)             /* sortieren */
+        for (k = i; k > 0 && xs[k - 1] > xs[k]; k--) {
+            int t = xs[k];
+            xs[k] = xs[k - 1];
+            xs[k - 1] = t;
+        }
+    sb_s(s, "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/>");
+    if (n && xs[0] > 0) sb_i(s, "<w:tblInd w:w=\"%ld\" w:type=\"dxa\"/>", (long)xs[0]);
+    sb_s(s, "<w:tblBorders>");
+    {
+        static const char *const b[6] = { "top", "left", "bottom", "right", "insideH", "insideV" };
+        for (k = 0; k < 6; k++) {
+            sb_s(s, "<w:");
+            sb_s(s, b[k]);
+            sb_s(s, " w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>");
+        }
+    }
+    sb_s(s, "</w:tblBorders><w:tblLayout w:type=\"fixed\"/><w:tblCellMar><w:left w:w=\"108\" w:type=\"dxa\"/>"
+            "<w:right w:w=\"108\" w:type=\"dxa\"/></w:tblCellMar><w:tblLook w:val=\"04A0\"/></w:tblPr><w:tblGrid>");
+    for (i = 0; i + 1 < n; i++)
+        sb_i(s, "<w:gridCol w:w=\"%ld\"/>", (long)(xs[i + 1] - xs[i]));
+    sb_s(s, "</w:tblGrid>");
+    return n;
+}
+
+static void w_tc_open(SB *s, const Para *p, const int *xs, int n)
+{
+    int a = 0, b = 0, k;
+    for (k = 0; k < n; k++) {
+        if (xs[k] == p->cx) a = k;
+        if (xs[k] == p->cx + p->cw) b = k;
+    }
+    sb_i(s, "<w:tc><w:tcPr><w:tcW w:w=\"%ld\" w:type=\"dxa\"/>", (long)p->cw);
+    if (b - a > 1) sb_i(s, "<w:gridSpan w:val=\"%ld\"/>", (long)(b - a));
+    sb_s(s, "</w:tcPr>");
+}
+
 static void w_document(SB *s, Doc *d, int *nnum)
 {
-    int32_t i;
-    int num = 2, in_list = 0;
+    int32_t i, t0 = -1, t1 = -1;
+    int num = 2, in_list = 0, xs[64], nx = 0;
     sb_s(s, XHDR "<w:document xmlns:w=\"" W_NS "\" xmlns:r=\"" R_NS "\"><w:body>");
     for (i = 0; i < d->n; i++) {
         const Para *p = d->p[i];
+        if (p->tbl) {                   /* Tabelle, Zeile, Zelle oeffnen */
+            if (i > t1) {
+                doc_table_bounds(d, i, &t0, &t1);
+                nx = w_tbl_open(s, d, t0, t1, xs);
+            }
+            if (i == t0 || p->row != d->p[i - 1]->row) {
+                if (i > t0) sb_s(s, "</w:tc></w:tr>");
+                sb_s(s, "<w:tr>");
+                w_tc_open(s, p, xs, nx);
+            } else if (!same_cell(d->p[i - 1], p)) {
+                sb_s(s, "</w:tc>");
+                w_tc_open(s, p, xs, nx);
+            }
+        }
         int ppr = p->style != ST_NORMAL || p->pbb || p->list || p->sb >= 0 || p->sa >= 0 || p->lsp ||
                   p->lind > 0 || p->rind > 0 || (p->find != 0 && p->find != -1) || p->align != AL_LEFT;
         if (!p->list)
@@ -940,6 +1064,11 @@ static void w_document(SB *s, Doc *d, int *nnum)
         }
         w_runs(s, p);
         sb_s(s, "</w:p>");
+        if (p->tbl && i == t1) {
+            sb_s(s, "</w:tc></w:tr></w:tbl>");
+            if (i == d->n - 1)
+                sb_s(s, "<w:p/>");      /* Word erwartet einen Absatz nach der Tabelle */
+        }
     }
     sb_s(s, "<w:sectPr>");
     if (d->pagenum) sb_s(s, "<w:footerReference w:type=\"default\" r:id=\"rId4\"/>");

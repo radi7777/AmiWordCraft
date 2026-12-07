@@ -96,7 +96,17 @@ uint8_t *export_md(Doc *d, int32_t *len)
     for (i = 0; i < d->n; i++) {
         const Para *p = d->p[i];
         int cur = 0;
+        int cstart = p->tbl && (i == 0 || !same_cell(d->p[i - 1], p));
+        int rstart = p->tbl && (i == 0 || !d->p[i - 1]->tbl || d->p[i - 1]->row != p->row);
+        int tstart = rstart && (i == 0 || !d->p[i - 1]->tbl || d->p[i - 1]->row > p->row);
+        int cend = p->tbl && (i == d->n - 1 || !same_cell(p, d->p[i + 1]));
+        int rend = p->tbl && (i == d->n - 1 || !d->p[i + 1]->tbl || d->p[i + 1]->row != p->row);
         count(p, cnt, &num);
+        if (p->tbl) {                   /* Tabelle: | a | b |, nach Zeile 0 die Trennzeile */
+            if (tstart && i > 0)
+                sb_s(&s, "\n");
+            sb_s(&s, cstart ? (rstart ? "| " : " ") : " ");
+        } else {
         if (i > 0 && !(p->list && prev_list))
             sb_s(&s, "\n");
         prev_list = p->list != LI_NONE;
@@ -107,6 +117,7 @@ uint8_t *export_md(Doc *d, int32_t *len)
             for (j = 0; j < p->level; j++) sb_s(&s, "   ");
             if (p->list == LI_BULLET) sb_s(&s, "- ");
             else sb_i(&s, "%ld. ", (long)num);
+        }
         }
         for (j = 0; j < p->len; j++) {
             wch c = p->t[j];
@@ -124,11 +135,27 @@ uint8_t *export_md(Doc *d, int32_t *len)
                 cur = f;
             }
             if (c == '*' || c == '_' || c == '`' || c == '\\' || c == '[' || c == ']' || c == '~' ||
-                (c == '#' && j == 0))
+                (c == '#' && j == 0) || (c == '|' && p->tbl))
                 sb_s(&s, "\\");
-            sb_utf8(&s, c);
+            sb_utf8(&s, p->tbl && c == '\t' ? ' ' : c);
         }
         md_marks(&s, cur, 0);
+        if (p->tbl) {
+            if (cend)
+                sb_s(&s, " |");
+            if (rend) {
+                sb_s(&s, "\n");
+                if (p->row == 0) {      /* Kopfzeile abschliessen */
+                    int32_t k;
+                    sb_s(&s, "|");
+                    for (k = i; k >= 0 && d->p[k]->tbl && d->p[k]->row == 0; k--)
+                        if (k == 0 || !same_cell(d->p[k - 1], d->p[k]))
+                            sb_s(&s, "---|");
+                    sb_s(&s, "\n");
+                }
+            }
+            continue;
+        }
         sb_s(&s, "\n");
     }
     return done(&s, len);
@@ -220,7 +247,24 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
             li = 720 * p->level + 360;
             fi = -360;
         }
+        if (p->tbl && (i == 0 || !d->p[i - 1]->tbl || d->p[i - 1]->row != p->row)) {
+            int32_t k;                  /* Zeilendefinition: rechte Kanten der Zellen */
+            sb_s(&s, "\\trowd\\trgaph108");
+            for (k = i; k < d->n && d->p[k]->tbl && d->p[k]->row == p->row; k++)
+                if (k == i || !same_cell(d->p[k - 1], d->p[k])) {
+                    static const char *const brd[4] = { "t", "l", "b", "r" };
+                    int b;
+                    for (b = 0; b < 4; b++) {
+                        sb_s(&s, "\\clbrdr");
+                        sb_s(&s, brd[b]);
+                        sb_s(&s, "\\brdrs\\brdrw10");
+                    }
+                    sb_i(&s, "\\cellx%ld", (long)(d->p[k]->cx + d->p[k]->cw));
+                }
+            sb_s(&s, "\r\n");
+        }
         sb_s(&s, "\\pard\\plain");
+        if (p->tbl) sb_s(&s, "\\intbl");
         if (p->pbb && i > 0) sb_s(&s, "\\pagebb");
         if (head) sb_s(&s, "\\keepn");
         sb_s(&s, p->align == AL_CENTER ? "\\qc" : p->align == AL_RIGHT ? "\\qr" : p->align == AL_JUSTIFY ? "\\qj" : "\\ql");
@@ -271,7 +315,13 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
                 rtf_ch(&s, p->t[j]);
             if (grp) sb_s(&s, "}");
         }
-        sb_s(&s, "\\par\r\n");
+        if (p->tbl && (i == d->n - 1 || !same_cell(p, d->p[i + 1]))) {
+            sb_s(&s, "\\cell");
+            if (i == d->n - 1 || !d->p[i + 1]->tbl || d->p[i + 1]->row != p->row)
+                sb_s(&s, "\\row");
+            sb_s(&s, "\r\n");
+        } else
+            sb_s(&s, "\\par\r\n");
     }
     sb_s(&s, "}\r\n");
     return done(&s, len);

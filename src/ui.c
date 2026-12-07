@@ -157,6 +157,7 @@ static void add_btn(LONG x, LONG y, LONG w, LONG h, const char *cmd)
 typedef struct State {
     UWORD attr; UBYTE style, align, list, size, face; ULONG color;    /* face 255: gemischt */
     WORD lind, rind, sb, sa; UBYTE lsp, pagenum;     /* Layout-/Einfuegen-Reiter */
+    UBYTE intbl;                                       /* Schreibmarke in einer Tabelle */
 } State;
 enum { TAB_FILE, TAB_HOME, TAB_INSERT, TAB_DRAW, TAB_DESIGN, TAB_LAYOUT, TAB_REFS,
        TAB_MAIL, TAB_REVIEW, TAB_VIEW, TAB_HELP };
@@ -187,6 +188,7 @@ static void cur_state(State *s)
     s->sa = p->sa >= 0 ? p->sa : doc_style_sa(p->style);
     s->lsp = p->lsp;
     s->pagenum = D->pagenum;
+    s->intbl = p->tbl;
     if (!doc_has_sel(D)) {
         UWORD at = doc_attr_at_caret(D);
         s->attr = fmt_get(at)->flags & all;
@@ -285,6 +287,20 @@ static LONG text_btn(Font *f, LONG x, LONG y, const char *s, const char *cmd, BO
     if (cmd && !dis)
         radd(x, y, w, h, cmd);
     return x + w;
+}
+
+/* Tabelle: "Loeschen" mit Pfeil fuer die Klappliste */
+static LONG table_x, table_y, del_x, del_y;
+static LONG del_btn(LONG x, LONG y)
+{
+    LONG u = fui->lineh, e = text_btn(fui, x, y, T("Delete"), "table.delete", FALSE, FALSE);
+    rfill(e, y + u / 2, 5, 1, C_UITEXT);
+    rfill(e + 1, y + u / 2 + 1, 3, 1, C_UITEXT);
+    rfill(e + 2, y + u / 2 + 2, 1, 1, C_UITEXT);
+    radd(e, y, 8, u + 2, "table.delete");
+    del_x = x;
+    del_y = y + u + 2;
+    return e + 8;
 }
 
 /* Formatierung loeschen: "A" mit Radierer */
@@ -397,6 +413,38 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         grp_end(&x, N_("Header & Footer"));
         x = text_btn(fui, x, r1, T("Date & Time"), "insert.dateTime", FALSE, FALSE);
         grp_end(&x, N_("Text"));
+        /* Tabelle: kleines Raster als Symbol, darunter der Name.
+           ECS in einer Tabelle: statt des Symbols "Loeschen", damit alles auf den Schirm passt */
+        {
+            BOOL ecs_del = gfx_mode == GFX_ECS && st->intbl;
+            gw = text_btn(fui, x, r2, T("Table"), "insert.table", FALSE, FALSE);
+            if (ecs_del) {
+                i = del_btn(x, r1);
+                if (i > gw) gw = i;
+            } else {
+                LONG k, gxx = x + 4;
+                for (k = 0; k < 4; k++) {
+                    rfill(gxx, r1 + 1 + k * 4, 19, 1, C_UITEXT);
+                    rfill(gxx + k * 6, r1 + 1, 1, 13, C_UITEXT);
+                }
+                rfill(gxx, r1 + 1, 19, 4, C_ACCENT);
+                radd(x, r1, gw - x, r2 - r1, "insert.table");
+            }
+            table_x = x;
+            table_y = r2 + fui->lineh + 2;
+            x = gw;
+        }
+        grp_end(&x, N_("Tables"));
+        if (st->intbl) {
+            w = text_btn(fui, x, r1, T("Insert Above"), "table.insertAbove", FALSE, FALSE);
+            gw = text_btn(fui, x, r2, T("Insert Below"), "table.insertBelow", FALSE, FALSE);
+            w = w > gw ? w : gw;
+            i = text_btn(fui, w + 4, r1, T("Insert Left"), "table.insertLeft", FALSE, FALSE);
+            gw = text_btn(fui, w + 4, r2, T("Insert Right"), "table.insertRight", FALSE, FALSE);
+            w = i > gw ? i : gw;
+            x = gfx_mode == GFX_ECS ? w : del_btn(w + 4, r1);
+            grp_end(&x, N_("Rows & Columns"));
+        }
         break;
     case TAB_LAYOUT:
         w = text_btn(fui, x, r1, T("Margins"), "layout.margins", FALSE, FALSE);
@@ -1000,6 +1048,25 @@ void ui_type(UWORD c)
 void ui_tab(BOOL shift)
 {
     Pos oc = D->caret, oa = D->anchor, a, b;
+    if (D->p[D->caret.p]->tbl) {        /* Tabelle: naechste/vorige Zelle */
+        LONG n = D->n;
+        BOOL was = D->modified;
+        if (!doc_next_cell(D, shift ? -1 : 1))
+            return;
+        if (D->n != n) {                /* neue Zeile angehaengt */
+            after_edit(oc, oa, TRUE);
+            if (was != D->modified)
+                ui_title();
+        } else {
+            Pos na = D->anchor, nc = D->caret;
+            D->caret = oc;
+            D->anchor = oa;
+            ui_set_sel(na, nc);
+            view_ensure_caret();
+            view_flush();
+        }
+        return;
+    }
     doc_sel(D, &a, &b);
     if (D->p[a.p]->list && (a.p != b.p || a.o == 0)) {
         after_edit(oc, oa, doc_list_level(D, shift ? -1 : 1));
@@ -1185,6 +1252,7 @@ static void pop_row(PopItem fn, LONG i, LONG x, LONG y, LONG w, LONG ih, BOOL ho
 }
 
 /* w: Breite einer Spalte; laengere Listen werden auf Spalten verteilt */
+static void pop_restore(LONG x, LONG y, LONG w, LONG h);
 static LONG popup(LONG x, LONG y, LONG w, LONG n, LONG cur, PopItem fn)
 {
     LONG ih = fui->lineh + 4, h, hot = cur, res = -1, cols, cw = w;
@@ -1233,7 +1301,14 @@ static LONG popup(LONG x, LONG y, LONG w, LONG n, LONG cur, PopItem fn)
             }
         }
     }
-    /* verdeckten Bereich wiederherstellen */
+    pop_restore(x, y, w, h);
+    return res;
+}
+
+/* von einer Klappliste verdeckten Bereich wiederherstellen */
+static void pop_restore(LONG x, LONG y, LONG w, LONG h)
+{
+    (void)x; (void)w;
     gfx_noclip();
     if (y < vtop) {
         draw_ribbon(RB_ALL);
@@ -1250,7 +1325,6 @@ static LONG popup(LONG x, LONG y, LONG w, LONG n, LONG cur, PopItem fn)
     gfx_flush(0, y < vtop ? y_tabs : y, SW, h + (y < vtop ? y - y_tabs : 0));
     if (y + h > y_stat)
         ui_status();
-    return res;
 }
 
 /* Schriftart: alle Familien alphabetisch */
@@ -1452,6 +1526,101 @@ static void cmd_zoompick(void)
         set_zoom(ZM_PCT, pct[r]);
     else
         set_zoom(r == 7 ? ZM_WIDTH : ZM_PAGE, view_zoom);
+}
+
+/* ---------- Tabellen ---------- */
+/* Raster wie Word: Maus ueber die Zellen bestimmt Zeilen x Spalten */
+static void cmd_table(void)
+{
+    enum { GC = 10, GR = 8 };
+    LONG cs = gfx_mode == GFX_ECS ? 14 : 18, ih = fui->lineh + 6;
+    LONG w = GC * cs + 12, h = ih + GR * cs + 10, x = table_x, y = table_y, hr = 0, hc = 0, res = 0;
+    BOOL done = FALSE, redraw = TRUE;
+    if (D->p[D->caret.p]->tbl)
+        return;
+    if (x + w > SW) x = SW - w;
+    if (y + h > SH) y = SH - h;
+    while (!done) {
+        struct IntuiMessage *m;
+        if (redraw) {
+            LONG r, c;
+            char b[48], rb[8], cb[8];
+            gfx_noclip();
+            gfx_fill(x, y, w, h, C_UIDIM);
+            gfx_fill(x + 1, y + 1, w - 2, h - 2, C_FIELD);
+            if (hr && hc) {             /* "3 x 4 Tabelle" */
+                sprintf(rb, "%ld", (long)hr);
+                sprintf(cb, "%ld", (long)hc);
+                sprintf(b, "%s x %s %s", cb, rb, T("Table"));
+            } else
+                strcpy(b, T("Insert Table"));
+            font_text(fui, x + 6, y + 3, b, C_UITEXT, C_CHROME);
+            for (r = 0; r < GR; r++)
+                for (c = 0; c < GC; c++) {
+                    LONG cx = x + 6 + c * cs, cy = y + ih + r * cs, on = r < hr && c < hc;
+                    gfx_fill(cx, cy, cs - 2, cs - 2, on ? C_ACCENT : C_UIDIM);
+                    if (!on)
+                        gfx_fill(cx + 1, cy + 1, cs - 4, cs - 4, C_PAPER);
+                }
+            gfx_flush(x, y, w, h);
+            redraw = FALSE;
+        }
+        WaitPort(win->UserPort);
+        while (!done && (m = (struct IntuiMessage *)GetMsg(win->UserPort))) {
+            ULONG cl = m->Class;
+            UWORD code = m->Code;
+            LONG mx = m->MouseX - x - 6, my = m->MouseY - y - ih, nr = 0, nc = 0;
+            ReplyMsg((struct Message *)m);
+            if (mx >= 0 && my >= 0 && mx < GC * cs && my < GR * cs) {
+                nc = mx / cs + 1;
+                nr = my / cs + 1;
+            }
+            if (cl == IDCMP_MOUSEMOVE && (nr != hr || nc != hc)) {
+                hr = nr;
+                hc = nc;
+                redraw = TRUE;
+            } else if (cl == IDCMP_MOUSEBUTTONS && code == SELECTDOWN) {
+                res = nr && nc ? nr * 100 + nc : 0;
+                done = TRUE;
+            } else if (cl == IDCMP_VANILLAKEY && code == 27)
+                done = TRUE;
+        }
+    }
+    pop_restore(x, y, w, h);
+    if (res) {
+        Pos oc = D->caret, oa = D->anchor;
+        BOOL was = D->modified;
+        after_edit(oc, oa, doc_insert_table(D, res / 100, res % 100));
+        if (was != D->modified)
+            ui_title();
+    }
+}
+
+static LONG tbl_op;
+static int f_tblop(Doc *d) { return doc_table_op(d, tbl_op); }
+static void table_op(LONG op)
+{
+    if (!D->p[D->caret.p]->tbl)
+        return;
+    tbl_op = op;
+    edit(f_tblop);
+}
+static void cmd_rowabove(void) { table_op(TB_ROW_ABOVE); }
+static void cmd_rowbelow(void) { table_op(TB_ROW_BELOW); }
+static void cmd_colleft(void)  { table_op(TB_COL_LEFT); }
+static void cmd_colright(void) { table_op(TB_COL_RIGHT); }
+static void cmd_delrow(void)   { table_op(TB_DEL_ROW); }
+static void cmd_delcol(void)   { table_op(TB_DEL_COL); }
+static void cmd_deltable(void) { table_op(TB_DEL_TABLE); }
+static void cmd_tabledel(void)
+{
+    LONG r;
+    ptxt[0] = T("Delete Columns");
+    ptxt[1] = T("Delete Rows");
+    ptxt[2] = T("Delete Table");
+    r = popup_text(del_x, del_y, 3, -1);
+    if (r >= 0)
+        table_op(r == 0 ? TB_DEL_COL : r == 1 ? TB_DEL_ROW : TB_DEL_TABLE);
 }
 
 /* Formatvorlage aus der Klappliste (schmales Menueband) */
@@ -1982,6 +2151,9 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.highlight", cmd_hilite }, { "format.highlightPicker", cmd_hilitepick },
     { "view.zoom", cmd_zoompick }, { "view.zoom100", cmd_zoom100 }, { "view.onePage", cmd_onepage },
     { "view.pageWidth", cmd_pagewidth }, { "view.zoomIn", cmd_zoomin }, { "view.zoomOut", cmd_zoomout },
+    { "insert.table", cmd_table }, { "table.insertAbove", cmd_rowabove }, { "table.insertBelow", cmd_rowbelow },
+    { "table.insertLeft", cmd_colleft }, { "table.insertRight", cmd_colright }, { "table.delete", cmd_tabledel },
+    { "table.deleteRows", cmd_delrow }, { "table.deleteColumns", cmd_delcol }, { "table.deleteTable", cmd_deltable },
     { "format.changeCase", cmd_case }, { "para.stylePicker", cmd_stylepick }, { "para.heading3", cmd_h3 }, { "view.formattingMarks", cmd_marks },
     { "para.normal", cmd_normal }, { "para.noSpacing", cmd_nosp },
     { "para.heading1", cmd_h1 }, { "para.heading2", cmd_h2 }, { "para.title", cmd_title },
@@ -2072,6 +2244,17 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Replace")), "H", "nav.replace");
     nmadd(NM_TITLE, L1(T("Insert")), 0, 0);
     nmadd(NM_ITEM, L1(T("Page numbering")), 0, "insert.pageNumber");
+    nmadd(NM_TITLE, L1(T("Table")), 0, 0);
+    nmadd(NM_ITEM, L1(T("Insert Table")), 0, "insert.table");
+    nmadd(NM_ITEM, 0, 0, 0);
+    nmadd(NM_ITEM, L1(T("Insert Above")), 0, "table.insertAbove");
+    nmadd(NM_ITEM, L1(T("Insert Below")), 0, "table.insertBelow");
+    nmadd(NM_ITEM, L1(T("Insert Left")), 0, "table.insertLeft");
+    nmadd(NM_ITEM, L1(T("Insert Right")), 0, "table.insertRight");
+    nmadd(NM_ITEM, 0, 0, 0);
+    nmadd(NM_ITEM, L1(T("Delete Rows")), 0, "table.deleteRows");
+    nmadd(NM_ITEM, L1(T("Delete Columns")), 0, "table.deleteColumns");
+    nmadd(NM_ITEM, L1(T("Delete Table")), 0, "table.deleteTable");
     nmadd(NM_TITLE, L1(T("Format")), 0, 0);
     nmadd(NM_ITEM, L1(T("Bold")), "B", "format.bold");
     nmadd(NM_ITEM, L1(T("Italic")), "I", "format.italic");

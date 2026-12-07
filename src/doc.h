@@ -61,6 +61,12 @@ typedef struct Para {
     int16_t  sb, sa;        /* Abstand vor/nach, -1 = Vorlage */
     uint8_t  lsp;           /* Zeilenabstand in %, 0 = einfach */
     uint8_t  pbb;           /* Seitenumbruch davor */
+    /* Tabelle: der Absatz liegt in Zelle (row, col); tbl == 0: keine Tabelle.
+       Zellen stehen zeilenweise hintereinander, eine Zelle = aufeinander folgende
+       Absaetze mit gleichem (row, col). cx/cw: Lage der Zelle in Twips ab dem linken Rand */
+    uint8_t  tbl, col;
+    uint16_t row;
+    int16_t  cx, cw;
     /* Umbruch-Cache, gehoert der Ansicht (view.c); nl == 0: neu setzen */
     int32_t  *ls;           /* Zeilenanfaenge, ls[nl] = len */
     int32_t  *ly;           /* Oberkante je Zeile (Dokument-y, mit Seiten) */
@@ -69,6 +75,8 @@ typedef struct Para {
     int32_t  lnl;           /* Zeilen in ls beim letzten Setzen */
     int32_t  top;           /* = ly[0] */
     int32_t  num;           /* Listennummer (von der Ansicht berechnet) */
+    int32_t  rtop;          /* Tabellenzeile: Oberkante und Hoehe (Ansicht) */
+    int32_t  rh;
 } Para;
 
 typedef struct Pos { int32_t p, o; } Pos;
@@ -164,6 +172,13 @@ int   doc_set_pf(Doc *d, int field, int value);
 int   doc_indent(Doc *d, int delta_tw);
 int   doc_set_indents(Doc *d, int l, int f, int r);  /* ein Schritt (Lineal) */          /* Liste: Ebene, sonst Einzug links */
 int   doc_page_break(Doc *d);
+/* Tabellen */
+int   same_cell(const Para *a, const Para *b);  /* gleiche Zelle bzw. beide ausserhalb */
+int   doc_table_bounds(Doc *d, int32_t p, int32_t *t0, int32_t *t1);  /* 0: keine Tabelle */
+int   doc_insert_table(Doc *d, int rows, int cols);
+enum { TB_ROW_ABOVE, TB_ROW_BELOW, TB_COL_LEFT, TB_COL_RIGHT, TB_DEL_ROW, TB_DEL_COL, TB_DEL_TABLE };
+int   doc_table_op(Doc *d, int op);
+int   doc_next_cell(Doc *d, int dir);           /* Tab/Umschalt+Tab; letzte Zelle: neue Zeile */
 /* Treffer ersetzen (ein Undo-Schritt), liefert die Anzahl */
 int   doc_replace_matches(Doc *d, const Pos *m, int32_t n, int32_t qlen, const wch *r, int32_t rlen);                    /* Absatz teilen, neuer beginnt neue Seite */
 void  para_copy_fmt(Para *dst, const Para *src); /* ohne Vorlage und Seitenumbruch */

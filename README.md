@@ -21,6 +21,7 @@ command ids and translations.
 - Character formats (font, bold, italic, underline, strikethrough, sub-/superscript, size, colour, highlight), clear formatting, change case, styles (Normal, No Spacing, Heading 1–3, Title), alignment, indents, spacing, line spacing, formatting marks
 - Fonts: Source Sans 3, Source Serif 4 and JetBrains Mono are included; TrueType/OpenType fonts in `FONTS:` are listed too
 - Bullets and numbering up to nine levels, tabs, page breaks, pages with margins and page numbers (A4 by default; other sizes and landscape come from opened documents)
+- Tables: insert from a grid, Tab to the next cell, insert/delete rows and columns; read and written in DOCX, exported to Markdown, RTF and text
 - Zoom (30–400 %, page width, one page) from the View tab, the status bar or Ctrl+mouse wheel
 - Navigation pane with outline, find and replace (Ctrl+F, Ctrl+H)
 - Word documents (.docx) open and save; export to plain text, Markdown and RTF

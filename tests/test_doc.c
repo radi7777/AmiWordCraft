@@ -315,6 +315,68 @@ int main(void)
         CHECK(FL(e, 0, 1) == (A_SUP | A_BOLD) && e->p[0]->style == ST_HEAD3);
         doc_free(e);
     }
+    /* Tabellen: einfuegen, Zellgrenzen, Zeilen/Spalten, Tab, Undo */
+    {
+        Doc *e = doc_new();
+        int32_t t0, t1;
+        type(e, "vorher");
+        CHECK(doc_insert_table(e, 2, 3));
+        CHECK(e->n == 1 + 6 + 1 && e->caret.p == 1 && e->p[1]->tbl && e->p[7]->tbl == 0);
+        CHECK(e->p[6]->row == 1 && e->p[6]->col == 2 && e->p[3]->cx + e->p[3]->cw == 9026);
+        CHECK(doc_table_bounds(e, 4, &t0, &t1) && t0 == 1 && t1 == 6);
+        type(e, "A");
+        doc_enter(e);
+        type(e, "B");                   /* zweiter Absatz in Zelle (0,0) */
+        CHECK(e->n == 9 && e->p[2]->tbl && e->p[2]->row == 0 && e->p[2]->col == 0);
+        doc_set_caret(e, P(2, 0), 0);
+        CHECK(!doc_backspace(e) || e->n == 8);     /* innerhalb der Zelle zusammenfuegen ok */
+        doc_undo(e);
+        doc_set_caret(e, P(3, 0), 0);   /* Anfang von Zelle (0,1): nicht mit (0,0) verbinden */
+        CHECK(!doc_backspace(e) && e->n == 9);
+        doc_set_caret(e, P(2, 1), 0);
+        CHECK(!doc_delete(e) && e->n == 9);
+        /* Tab: naechste Zelle markiert; letzte Zelle haengt Zeile an */
+        doc_set_caret(e, P(1, 0), 0);
+        CHECK(doc_next_cell(e, 1) && e->caret.p == 3);
+        doc_set_caret(e, P(7, 0), 0);
+        CHECK(doc_next_cell(e, 1) && e->n == 12 && e->p[e->caret.p]->row == 2 && e->p[e->caret.p]->col == 0);
+        doc_undo(e);
+        CHECK(e->n == 9);
+        /* Spalte rechts: jede Zeile eine Zelle mehr, Breite bleibt */
+        doc_set_caret(e, P(3, 0), 0);
+        CHECK(doc_table_op(e, TB_COL_RIGHT));
+        CHECK(e->n == 11 && doc_table_bounds(e, 1, &t0, &t1) && t1 == 9);
+        CHECK(e->p[t1]->col == 3 && e->p[t1]->cx + e->p[t1]->cw <= 9030 && e->p[t1]->cx + e->p[t1]->cw > 8990);
+        CHECK(e->p[e->caret.p]->row == 0 && e->p[e->caret.p]->col == 1);
+        /* Zeile darueber, dann loeschen */
+        CHECK(doc_table_op(e, TB_ROW_ABOVE) && e->n == 15 && e->p[e->caret.p]->row == 1);
+        doc_set_caret(e, P(1, 0), 0);   /* in die neue, leere Zeile */
+        CHECK(doc_table_op(e, TB_DEL_ROW) && e->n == 11);
+        CHECK(e->p[1]->len == 1 && e->p[1]->row == 0);
+        CHECK(e->p[4]->row == 0 && e->p[4]->col == 2 && e->p[4]->len == 0);
+        doc_set_caret(e, P(4, 0), 0);   /* die neue Spalte wieder loeschen */
+        CHECK(doc_table_op(e, TB_DEL_COL) && e->n == 9);
+        CHECK(e->p[e->caret.p]->tbl && e->p[4]->col == 2 && e->p[4]->cx + e->p[4]->cw < 8000);
+        /* Auswahl ueber Zellen loeschen: Text weg, Struktur bleibt */
+        doc_set_caret(e, P(1, 0), 0);
+        doc_set_caret(e, P(4, 0), 1);
+        CHECK(doc_delete_sel(e) && e->n == 9 && e->p[1]->len == 0 && e->p[2]->len == 0);
+        doc_undo(e);
+        CHECK(e->p[1]->len == 1);
+        /* Text: Zellen einer Zeile mit Tab */
+        {
+            Frag *f = doc_all(e);
+            int32_t len;
+            uint8_t *b = frag_to_bytes(f, ENC_LATIN1, &len);
+            CHECK(b && !strncmp((char *)b, "vorher\nA B\t\t\n", 13));
+            free(b);
+            frag_free(f);
+        }
+        CHECK(doc_table_op(e, TB_DEL_TABLE) && e->n == 2 && !e->p[0]->tbl && !e->p[1]->tbl);
+        doc_undo(e);
+        CHECK(e->n == 9);
+        doc_free(e);
+    }
     printf("doc: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

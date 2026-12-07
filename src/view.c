@@ -177,21 +177,61 @@ static LONG tabw64(void) { return tw64(709); }    /* 1,25 cm */
 
 /* Einzug links fuer Zeile l (1/64 px relativ zu textx): Absatzeinzug,
    Erstzeileneinzug, Listen wie Word (Zeichen bei 1,27 cm je Ebene, Text 0,63 cm weiter) */
+/* Tabellenzellen: Innenabstand links/rechts wie Word (0,19 cm) */
+#define CPAD 108
+static LONG cell_l64(Para *p) { return p->tbl ? tw64(p->cx + CPAD) : 0; }
+static LONG cell_r64(Para *p) { return p->tbl ? tw64(p->cx + p->cw - CPAD) : textw << 6; }
+
 static LONG pind(Para *p, LONG l)
 {
     LONG t = p->lind + (p->list ? 720 * p->level + 360 : l == 0 ? p->find : 0);
-    LONG x = tw64(t > 0 ? t : 0), max = (textw - 24) << 6;
+    LONG x = cell_l64(p) + tw64(t > 0 ? t : 0), max = cell_r64(p) - (24 << 6);
+    if (max < cell_l64(p)) max = cell_l64(p);
     return x < max ? x : max;
 }
 static LONG bullet_x(Para *p)
 {
-    return tw64(p->lind + 720 * p->level);
+    return cell_l64(p) + tw64(p->lind + 720 * p->level);
 }
 /* rechte Grenze der Zeilen (1/64 px relativ zu textx) */
 static LONG pright(Para *p)
 {
-    LONG r = (textw << 6) - tw64(p->rind > 0 ? p->rind : 0);
-    return r > (48 << 6) ? r : 48 << 6;
+    LONG r = cell_r64(p) - tw64(p->rind > 0 ? p->rind : 0), m = cell_l64(p) + (16 << 6);
+    return r > m ? r : m;
+}
+
+/* Tabellenzeilen: Absaetze derselben Zeile stehen nebeneinander */
+static BOOL same_row(const Para *a, const Para *b)
+{
+    return a->tbl && b->tbl && a->row == b->row && b->col >= a->col;
+}
+static LONG row_start(LONG i)
+{
+    while (i > 0 && same_row(D->p[i - 1], D->p[i]))
+        i--;
+    return i;
+}
+static LONG row_end(LONG i)
+{
+    while (i < D->n - 1 && same_row(D->p[i], D->p[i + 1]))
+        i++;
+    return i;
+}
+static BOOL cell_first(LONG i) { return i == 0 || !same_cell(D->p[i - 1], D->p[i]); }
+static LONG cell_last(LONG i)
+{
+    while (i < D->n - 1 && D->p[i]->tbl && same_cell(D->p[i], D->p[i + 1]))
+        i++;
+    return i;
+}
+/* erste Zelle (erster Absatz) der Zeile s..e unter Bildschirm-x */
+static LONG cell_at(LONG s, LONG e, LONG x)
+{
+    LONG xt = view_px2tw(x - textx), i, best = s;
+    for (i = s; i <= e; i++)
+        if (cell_first(i) && D->p[i]->cx <= xt)
+            best = i;
+    return best;
 }
 
 /* Vorschub von Zeichen i an x (1/64 px relativ zu textx) */
@@ -311,20 +351,21 @@ static LONG last_bottom(Para *p)
 /* Ueberschriften bleiben mit dem naechsten Absatz zusammen (wie Word) */
 static BOOL keepnext(const Para *p) { return ST_IS_HEAD(p->style); }
 
+static LONG bottom(LONG pi);
 static void tops(LONG from)
 {
     LONG i, l, y, pg = 0, s, cnt[LI_LEVELS];
     memset(cnt, 0, sizeof(cnt));
     if (from > 0 && keepnext(D->p[from - 1]))
         from--;
+    from = row_start(from);
     for (s = from; s > 0 && D->p[s - 1]->list; s--)
         ;
     for (; s < from; s++)
         count(D->p[s], cnt);
-    if (from > 0) {
-        Para *q = D->p[from - 1];
-        y = last_bottom(q) + after(q);
-    } else
+    if (from > 0)
+        y = bottom(from - 1);
+    else
         y = ctop_of(0);
     nnumdirty = 0;
     for (i = from; i < D->n; i++) {
@@ -332,6 +373,50 @@ static void tops(LONG from)
         LONG on = p->num;
         if (!p->nl)
             layout(p);
+        if (p->tbl) {                   /* ganze Tabellenzeile: Zellen nebeneinander */
+            LONG e = row_end(i), k, rt, rb = 0, try;
+            pg = y / pstride;
+            rt = y < ctop_of(pg) ? ctop_of(pg) : y;
+            if (p->pbb && i > 0 && rt > ctop_of(pg))
+                rt = ctop_of(++pg);
+            for (try = 0; try < 2; try++) {
+                LONG cy = 0;
+                rb = rt + nlh();
+                for (k = i; k <= e; k++) {
+                    Para *q = D->p[k];
+                    if (!q->nl)
+                        layout(q);
+                    if (k == i || !same_cell(D->p[k - 1], q))
+                        cy = rt + (q->row == 0 ? hl : 0) + 1;   /* oben Rahmen nur in Zeile 0 */
+                    else
+                        cy += before(q);
+                    for (l = 0; l < q->lnl; l++) {
+                        q->ly[l] = cy;
+                        cy += q->lh[l];
+                    }
+                    q->top = q->ly[0];
+                    cy += after(q);
+                    if (cy + 1 + hl > rb)
+                        rb = cy + 1 + hl;               /* unterer Rahmen liegt in der Zeile */
+                }
+                /* passt nicht mehr auf die Seite: ganze Zeile auf die naechste */
+                if (rb <= cbot_of(pg) || rt <= ctop_of(pg))
+                    break;
+                rt = ctop_of(++pg);
+            }
+            for (k = i; k <= e; k++) {
+                Para *q = D->p[k];
+                LONG qn = q->num;
+                count(q, cnt);
+                if (qn != q->num && nnumdirty < 16)
+                    numdirty[nnumdirty++] = k;
+                q->rtop = rt;
+                q->rh = rb - rt;
+            }
+            y = rb;
+            i = e;
+            continue;
+        }
         count(p, cnt);
         if (on != p->num && nnumdirty < 16)
             numdirty[nnumdirty++] = i;
@@ -362,7 +447,7 @@ static void tops(LONG from)
         p->top = p->ly[0];
         y += after(p);
     }
-    pg = (last_bottom(D->p[D->n - 1]) - 1) / pstride;
+    pg = ((D->p[D->n - 1]->tbl ? bottom(D->n - 1) : last_bottom(D->p[D->n - 1])) - 1) / pstride;
     npages = pg + 1;
     doc_h = npages * pstride;
 }
@@ -370,12 +455,16 @@ static void tops(LONG from)
 static LONG bottom(LONG pi)
 {
     Para *p = D->p[pi];
+    if (p->tbl)
+        return p->rtop + p->rh;
     return last_bottom(p) + after(p);
 }
 
-/* Beginn des Absatzbereichs (mit Abstand davor, ausser am Seitenanfang) */
+/* Beginn des Absatzbereichs (mit Abstand davor, ausser am Seitenanfang); Tabelle: Zeile */
 static LONG ptop(Para *p)
 {
+    if (p->tbl)
+        return p->rtop;
     return p->top % pstride == tmargin ? p->top : p->top - before(p);
 }
 
@@ -518,7 +607,11 @@ static void draw_line(LONG pi, LONG l)
     if (y >= vbot || y + lh <= vtop)
         return;
     page_clip();
-    gfx_fill(textx - 4, y, textw + 8 + caretw, lh, C_PAPER);
+    if (p->tbl) {                       /* nur das Zellinnere, Rahmen bleiben */
+        LONG x0 = textx + view_tw(p->cx) + 1, x1 = textx + view_tw(p->cx + p->cw);
+        gfx_fill(x0, y, x1 - x0, lh, C_PAPER);
+    } else
+        gfx_fill(textx - 4, y, textw + 8 + caretw, lh, C_PAPER);
     dirty(y, y + lh);
     base = y + p->la[l];
     if (!printing && doc_has_sel(D)) {
@@ -630,6 +723,19 @@ static void draw_pages(LONG y0, LONG y1)
     }
 }
 
+/* Rahmen einer Tabellenzelle (Raster wie Words "Tabellenraster") */
+static void draw_cell(Para *p, LONG y0, LONG y1)
+{
+    LONG x0 = textx + view_tw(p->cx), x1 = textx + view_tw(p->cx + p->cw);
+    LONG t = sy(p->rtop), b = sy(p->rtop + p->rh), col = printing ? C_TEXT : C_UIDIM;
+    gfx_clip(pagex, y0 > vtop || printing ? y0 : vtop, pagex + pagew + 2, y1);
+    if (p->row == 0)
+        gfx_fill(x0, t, x1 - x0 + 1, hl, col);
+    gfx_fill(x0, b - hl, x1 - x0 + 1, hl, col);
+    gfx_fill(x0, t, 1, b - t, col);
+    gfx_fill(x1, t, 1, b - t, col);
+}
+
 /* Bildschirmbereich y0..y1 der Seitenspalte komplett neu */
 static void draw_area(LONG y0, LONG y1)
 {
@@ -640,10 +746,12 @@ static void draw_area(LONG y0, LONG y1)
         return;
     draw_pages(y0, y1);
     dirty(y0, y1);
-    for (i = find_para(y0 - sy(0)); i < D->n; i++) {
+    for (i = row_start(find_para(y0 - sy(0))); i < D->n; i++) {
         Para *p = D->p[i];
-        if (sy(p->ly[0]) >= y1)
+        if (sy(p->tbl ? p->rtop : p->ly[0]) >= y1)
             break;
+        if (p->tbl && cell_first(i) && sy(p->rtop) < y1 && sy(p->rtop + p->rh) > y0)
+            draw_cell(p, y0, y1);
         for (l = 0; l < p->lnl; l++) {
             LONG ly = sy(p->ly[l]);
             if (ly + p->lh[l] > y0 && ly < y1)
@@ -794,7 +902,7 @@ static void redraw_between(Pos a, Pos b)
     for (i = a.p; i <= b.p; i++) {
         Para *p = D->p[i];
         LONG l0 = i == a.p ? line_of(p, a.o) : 0, l1 = i == b.p ? line_of(p, b.o) : p->lnl - 1;
-        if (sy(p->ly[0]) >= vbot)
+        if (sy(p->tbl ? p->rtop : p->ly[0]) >= vbot)
             break;
         for (l = l0; l <= l1; l++)
             draw_line(i, l);
@@ -835,10 +943,40 @@ static void redraw_numbers(void)
     nnumdirty = 0;
 }
 
+/* Aenderung in oder an einer Tabelle? */
+static BOOL tbl_near(const Change *c)
+{
+    LONG i;
+    for (i = c->p0 - 1; i <= c->p0 + c->n_new; i++)
+        if (i >= 0 && i < D->n && D->p[i]->tbl)
+            return TRUE;
+    return FALSE;
+}
+
+/* Tabelle: ab der (neuen) Zeile von p0 alles neu setzen und zeichnen */
+static void tbl_changed(const Change *c, LONG oldtop)
+{
+    LONG i, p0 = c->p0 < D->n ? c->p0 : D->n - 1, y;
+    for (i = c->p0; i < c->p0 + c->n_new && i < D->n; i++)
+        layout(D->p[i]);
+    tops(p0);
+    p0 = row_start(p0);
+    y = p0 > 0 ? bottom(p0 - 1) : 0;
+    if (ptop(D->p[p0]) < y)
+        y = ptop(D->p[p0]);
+    if (oldtop < y)
+        y = oldtop;
+    draw_area(sy(y), vbot);
+    redraw_numbers();
+}
+
 void view_changed(Pos oc, Pos oa)
 {
     Change c = D->chg;
     LONG oldb, i, l;
+    BOOL tb = tbl_near(&c);
+    /* Absaetze ab p0 sind neu (ohne Lage): die Zeile davor ist unveraendert */
+    LONG otop = c.p0 > 0 && c.p0 - 1 < D->n ? ptop(D->p[row_start(c.p0 - 1)]) : 0;
     LONG kp = c.p0 > 0 && c.p0 <= D->n && keepnext(D->p[c.p0 - 1]) ? c.p0 - 1 : -1;
     LONG kt = kp >= 0 ? D->p[kp]->top : 0;
     if (c.inplace) {
@@ -869,6 +1007,10 @@ void view_changed(Pos oc, Pos oa)
                 }
                 goto done;
             }
+            if (tb) {
+                tbl_changed(&c, otop);
+                goto done;
+            }
             /* Zeilen geaendert: ab der Zeile davor neu, Rest verschieben */
             tops(c.p0);
             shift_below(oldb, bottom(c.p0));
@@ -878,6 +1020,10 @@ void view_changed(Pos oc, Pos oa)
             goto done;
         }
         p->nl = 0;
+    }
+    if (tb) {
+        tbl_changed(&c, otop);
+        goto redraw_sel;
     }
     if (c.p0 + c.n_new < D->n)
         oldb = ptop(D->p[c.p0 + c.n_new]);
@@ -891,6 +1037,7 @@ void view_changed(Pos oc, Pos oa)
     shift_below(oldb, bottom(i));
     draw_area(sy(c.p0 ? bottom(c.p0 - 1) : 0), sy(bottom(i)));
     redraw_numbers();
+redraw_sel:
     if (pos_cmp(oc, oa))
         redraw_between(oc, oa);     /* alte Auswahl ausserhalb des Bereichs */
     else
@@ -926,6 +1073,13 @@ Pos view_hit(LONG x, LONG y)
     Para *p;
     r.p = find_para(cy);
     p = D->p[r.p];
+    if (p->tbl) {                       /* Zelle unter x, darin der Absatz unter y */
+        LONG k = cell_at(row_start(r.p), row_end(r.p), x), e = cell_last(k);
+        r.p = k;
+        while (r.p < e && D->p[r.p + 1]->ly[0] <= cy)
+            r.p++;
+        p = D->p[r.p];
+    }
     for (l = p->lnl - 1; l > 0 && p->ly[l] > cy; l--)
         ;
     r.o = offset_at(p, l, x);
@@ -998,13 +1152,29 @@ Pos view_move(LONG dir)
         while (n-- > 0) {
             if (dir == MV_UP || dir == MV_PGUP) {
                 if (--l < 0) {
-                    if (c.p == 0) { l = 0; break; }
-                    p = D->p[--c.p];
+                    LONG q = c.p;
+                    if (p->tbl && !cell_first(q))
+                        q--;                            /* Absatz davor in der Zelle */
+                    else {
+                        q = (p->tbl ? row_start(q) : q) - 1;
+                        if (q < 0) { l = 0; break; }
+                        if (D->p[q]->tbl)               /* Zeile darueber: Zelle unter x */
+                            q = cell_last(cell_at(row_start(q), row_end(q), goalx));
+                    }
+                    p = D->p[c.p = q];
                     l = p->lnl - 1;
                 }
             } else if (++l >= p->lnl) {
-                if (c.p == D->n - 1) { l = p->lnl - 1; break; }
-                p = D->p[++c.p];
+                LONG q = c.p;
+                if (p->tbl && q < D->n - 1 && D->p[q + 1]->tbl && same_cell(p, D->p[q + 1]))
+                    q++;
+                else {
+                    q = (p->tbl ? row_end(q) : q) + 1;
+                    if (q >= D->n) { l = p->lnl - 1; break; }
+                    if (D->p[q]->tbl)                   /* Zeile darunter: Zelle unter x */
+                        q = cell_at(q, row_end(q), goalx);
+                }
+                p = D->p[c.p = q];
                 l = 0;
             }
         }
