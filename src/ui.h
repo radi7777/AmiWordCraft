@@ -66,6 +66,7 @@ LONG   sys_ask(const char *body, const char *b1, const char *b2, const char *b3)
 BOOL   sys_file_req(const char *title, const char *cur, char *out, BOOL save);
 UBYTE *sys_load(const char *path, LONG *len);           /* malloc */
 void   sys_busy(BOOL on);                               /* Wartezeiger */
+BOOL   sys_esc(void);                                   /* Esc gedrueckt (liest das Fenster leer) */
 BOOL   sys_save(const char *path, const UBYTE *s, LONG len);
 void   clip_write(const UBYTE *s, LONG len);
 UBYTE *clip_read(LONG *len);                            /* malloc, Text */

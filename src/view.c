@@ -18,6 +18,7 @@
 #include "fontdb.h"
 #include "stb_image.h"
 #include "pdf.h"
+#include "proof.h"
 
 Doc *D;
 LONG pagex, pagew, textx, textw, vtop, vbot, sbx, sbw, caretw, hl;
@@ -788,6 +789,25 @@ static void draw_line(LONG pi, LONG l)
         }
         x += w;
     }
+    /* Rechtschreibfehler: Wellenlinie (nicht unter dem Wort, das gerade getippt wird) */
+    if (proof_show && !printing) {
+        LONG k2, ls0 = p->ls[l], ls1 = p->ls[l + 1];
+        proof_para(p);
+        for (k2 = 0; k2 + 1 < p->nsp; k2 += 2) {
+            LONG s = p->sp[k2], e = p->sp[k2 + 1], x0, x1, px, wy = base + (hl > 1 ? 3 : 2);
+            LONG wc = gfx_mode == GFX_RTG ? GFX_RGB(0xE81123) : C_ACCENT;
+            if (wy + 2 * hl > y + lh)
+                wy = y + lh - 2 * hl;
+            if (e <= ls0 || s >= ls1)
+                continue;
+            if (pi == D->caret.p && !doc_has_sel(D) && D->caret.o >= s && D->caret.o <= e)
+                continue;
+            x0 = textx + (char_x(p, l, s > ls0 ? s : ls0) >> 6);
+            x1 = textx + (char_x(p, l, e < ls1 ? e : ls1) >> 6);
+            for (px = x0; px < x1; px += 2)     /* Zickzack, 2 Pixel je Schritt */
+                gfx_fill(px, wy + ((px - x0) >> 1 & 1) * hl, px + 2 <= x1 ? 2 : 1, hl, wc);
+        }
+    }
     /* Absatzmarke am Ende der letzten Zeile */
     if (view_show_marks && !printing && l == p->lnl - 1) {
         UWORD al = p->len ? p->a[p->len - 1] : 0;
@@ -1204,6 +1224,22 @@ Pos view_hit(LONG x, LONG y)
 static BOOL wordch(wch c)
 {
     return c > ' ' && !strchr(".,;:!?()[]\"'", c < 128 ? (int)c : 'a');
+}
+
+void view_pos_xy(Pos c, LONG *x, LONG *y, LONG *h)
+{
+    Para *p = D->p[c.p];
+    LONG l;
+    if (!p->nl) {                       /* noch nicht gesetzt: ungefaehr */
+        *x = textx;
+        *y = vtop;
+        *h = 0;
+        return;
+    }
+    l = line_of(p, c.o);
+    *x = textx + (char_x(p, l, c.o) >> 6);
+    *y = sy(p->ly[l]);
+    *h = p->lh[l];
 }
 
 void view_word_at(Pos c, Pos *a, Pos *b)

@@ -95,6 +95,9 @@ typedef struct Para {
     int32_t  num;           /* Listennummer (von der Ansicht berechnet) */
     int32_t  rtop;          /* Tabellenzeile: Oberkante und Hoehe (Ansicht) */
     int32_t  rh;
+    /* Rechtschreibung (proof.c): Fehler als Paare Anfang/Ende; sph = Pruefsumme des Texts */
+    int32_t  *sp, nsp, spcap;
+    uint32_t sph;
 } Para;
 
 typedef struct Pos { int32_t p, o; } Pos;

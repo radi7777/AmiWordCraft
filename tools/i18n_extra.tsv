@@ -59,3 +59,13 @@
 	This picture format is not supported.	Dieses Bildformat wird nicht unterstützt.
 	Not enough memory.	Nicht genügend Speicher.
 	Insert Picture	Bild einfügen
+	Loading the dictionary...	Wörterbuch wird geladen ...
+	The dictionary could not be loaded.	Das Wörterbuch konnte nicht geladen werden.
+	Downloading the dictionary...	Wörterbuch wird heruntergeladen ...
+	The dictionary could not be downloaded.	Das Wörterbuch konnte nicht heruntergeladen werden.
+	German spelling needs the dictionary\nfrom LibreOffice (igerman98, GNU GPL,\nabout 4.4 MB from github.com).\nDownload it now?	Die deutsche Rechtschreibprüfung braucht\ndas Wörterbuch von LibreOffice\n(igerman98, GNU GPL, etwa 4,4 MB\nvon github.com). Jetzt herunterladen?
+	Download	Herunterladen
+	No dictionary is available for this language.	Für diese Sprache ist kein Wörterbuch vorhanden.
+	The spelling check is complete.	Die Rechtschreibprüfung ist abgeschlossen.
+	(No Spelling Suggestions)	(Keine Vorschläge)
+	Ignore Once	Einmal ignorieren

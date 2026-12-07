@@ -202,6 +202,7 @@ void para_free(Para *p)
     free(p->ly);
     free(p->lh);
     free(p->la);
+    free(p->sp);
     free(p);
 }
 

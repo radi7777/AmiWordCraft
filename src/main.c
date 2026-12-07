@@ -20,6 +20,7 @@
 #include "doc.h"
 #include "view.h"
 #include "ui.h"
+#include "proof.h"
 #include "update.h"
 #include "fontdb.h"
 #include "tpl.h"
@@ -115,6 +116,9 @@ static BOOL timed_key(struct IntuiMessage *m)
     case 0x52:                      /* Umschalt+F3: Gross/Klein wechseln */
         if (shift)
             ui_cycle_case();
+        return FALSE;
+    case 0x56:                      /* F7: Rechtschreibung wie in Word */
+        ui_run("review.spelling");
         return FALSE;
     case 0x50:                      /* F1: Deflicker (ECS) umschalten */
         font_deflicker = !font_deflicker;
@@ -298,6 +302,7 @@ static int app_main(int argc, char **argv)
     }
     ui_set_lang(lang);
     ui_load_zoom();
+    proof_init(lang_de);
     if (want < 0 && !bm) {              /* gespeicherter Modus; beim ersten Start fragen */
         char b[16];
         LONG n = GetVar((STRPTR)"AmiWordCraft/screenmode", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY);
@@ -341,7 +346,11 @@ static int app_main(int argc, char **argv)
             upd_check(FALSE);           /* im Hintergrund; ohne Netz passiert nichts */
     }
     while (run) {
-        ULONG got = Wait((1UL << win->UserPort->mp_SigBit) | upd_sigmask());
+        ULONG got = Wait((1UL << win->UserPort->mp_SigBit) | upd_sigmask() | proof_sigmask());
+        if ((got & proof_sigmask()) && proof_poll()) {   /* Woerterbuch geladen: Fehler zeigen */
+            view_draw_all();
+            view_flush();
+        }
         if (got & upd_sigmask()) {
             upd_poll();
             if (ui_quit_req)
@@ -418,6 +427,7 @@ static int app_main(int argc, char **argv)
     }
     ui_menus_free();
     view_fonts_free();
+    proof_free();
     fontdb_free();
     ui_free();
     doc_free(D);

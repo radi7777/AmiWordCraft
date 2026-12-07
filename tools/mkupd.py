@@ -11,6 +11,11 @@ import os, subprocess, sys, zlib
 
 files = [("AmiWordCraft", "build/AmiWordCraft"), ("AmiWordCraft030", "build/AmiWordCraft030"),
          ("LICENSE", "LICENSE"), ("NOTICE", "NOTICE"), ("README.md", "README.md")]
+# Schriften und englisches Woerterbuch (Deutsch laedt die App selbst, GPL)
+for d, pat in (("assets/fonts", (".ttf", ".txt")), ("assets/dict/en-us", ("",))):
+    for f in sorted(os.listdir(d)):
+        if f.endswith(pat):
+            files.append(((d.replace("assets/", "") + "/" + f), d + "/" + f))
 
 out = bytearray(b"AWCUPD1\n")
 for name, src in files:

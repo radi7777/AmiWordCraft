@@ -21,6 +21,7 @@ command ids and translations.
 - Character formats (font, bold, italic, underline, strikethrough, sub-/superscript, size, colour, highlight), clear formatting, change case, styles (Normal, No Spacing, Heading 1–3, Title), alignment, indents, spacing, line spacing, formatting marks
 - Fonts: Source Sans 3, Source Serif 4 and JetBrains Mono are included; TrueType/OpenType fonts in `FONTS:` are listed too
 - Bullets and numbering up to nine levels, tabs, page breaks, pages with margins and page numbers (A4 by default; other sizes and landscape come from opened documents)
+- Spelling: errors are underlined while you type, F7 (Review > Spelling & Grammar) steps through them with suggestions, ignore and add to dictionary; choose the language in the Review tab or by clicking it in the status bar. English (SCOWL) is included; the German dictionary (LibreOffice/igerman98, GPL) is downloaded on request and checked against its SHA-256
 - PDF export (File > Export): real text with embedded font subsets, pictures, tables; searchable and copyable
 - Pictures (PNG, JPEG, GIF, BMP) in line with text: Insert > Pictures, read and written in DOCX, exported to RTF; dithered on ECS
 - Tables: insert from a grid, Tab to the next cell, insert/delete rows and columns; read and written in DOCX, exported to Markdown, RTF and text
@@ -35,10 +36,11 @@ command ids and translations.
 Needs the [bebbo m68k-amigaos-gcc](https://github.com/bebbo/amiga-gcc) toolchain.
 
     make          # build/AmiWordCraft (68040+FPU) and build/AmiWordCraft030 (68020/030)
-    make test     # host tests for the document model and DOCX
+    make test     # host tests for the document model, DOCX and spelling
     make check    # the 030 build must not contain FPU instructions
 
-`make` also puts the fonts into `build/fonts`. Copy the program together with that `fonts` drawer.
+`make` also puts the fonts into `build/fonts`. Copy the program together with that `fonts` drawer
+and the `dict` drawer from `assets/dict` (English spelling dictionary).
 Start with `DE` or `EN` to choose the language; without it the system locale is used.
 On the first start AmiWordCraft asks for the screen mode (only modes it can use are listed);
 change it later under View > Screen Mode, or start with `SCREENMODE` to be asked again.

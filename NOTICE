@@ -19,3 +19,9 @@ Third-party components:
 - TweetNaCl (Bernstein, van Gastel, Janssen, Lange, Schwabe, Smetsers) - Public Domain
   (third_party/tweetnacl), Ed25519 check of update packages
 - zlib 1.3.1 (Jean-loup Gailly, Mark Adler) - zlib License (third_party/zlib/LICENSE)
+- English spelling dictionary (assets/dict/en-us) from craft-i18n language-data, based on
+  SCOWL / Hunspell en_US (Kevin Atkinson and others) - permissive, see
+  assets/dict/en-us/LICENCE-SCOWL.txt
+- The German spelling dictionary is not part of AmiWordCraft: on request the program downloads
+  de_DE_frami (igerman98 by Björn Jacke, LibreOffice dictionaries, GNU GPL v2/v3) together with
+  its README into PROGDIR:dict/de/

@@ -103,6 +103,18 @@ static void ssl_close(void)
     }
 }
 
+/* Zeitlimit fuer einzelne recv/send des blockierenden Sockets: sonst haengt SSL_read
+ * fuer immer, wenn die Verbindung mitten in einem TLS-Block stehen bleibt */
+static void sock_timeout(LONG s, LONG sec)
+{
+    struct timeval tv;
+    tv.tv_sec = sec;
+    tv.tv_usec = 0;
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    tv.tv_sec = 1;
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+}
+
 /* Wartet bis Socket lesbar/schreibbar; FALSE bei Abbruch oder Zeitueberschreitung */
 static BOOL wait_sock(LONG s, BOOL wr, NetCtl *ctl, LONG *idle)
 {
@@ -232,14 +244,23 @@ BOOL net_https(const char *host, const char *method, const char *path,
     SSL_set_tlsext_host_name(ssl, host);
     SSL_set1_host(ssl, host);
     SSL_set_fd(ssl, s);
-    if (SSL_connect(ssl) != 1) {
-        long v = SSL_get_verify_result(ssl);
+    sock_timeout(s, (ctl && ctl->timeout) ? ctl->timeout : 120);
+    for (;;) {                          /* Handschlag; WANT_READ = 1 s ohne Daten */
+        LONG k = SSL_connect(ssl);
+        long v;
+        if (k == 1)
+            break;
+        if (k < 0 && SSL_get_error(ssl, k) == SSL_ERROR_WANT_READ &&
+            !(ctl && ctl->cancel) && (idle += 4) <= 4 * ((ctl && ctl->timeout) ? ctl->timeout : 120))
+            continue;
+        v = SSL_get_verify_result(ssl);
         if (v != X509_V_OK)
             seterr(r, "Certificate error: ", X509_verify_cert_error_string(v));
         else
             seterr(r, "TLS handshake failed", NULL);
         goto out;
     }
+    idle = 0;
 
     /* Anfrage */
     if (!(req = net_alloc(512 + strlen(path) + (hdrs ? strlen(hdrs) : 0)))) {
@@ -310,8 +331,19 @@ BOOL net_https(const char *host, const char *method, const char *path,
             goto out;
         }
         k = SSL_read(ssl, buf + n, cap - n);
+        if (k < 0 && SSL_get_error(ssl, k) == SSL_ERROR_WANT_READ) {
+            /* Empfangs-Zeitlimit (1 s) abgelaufen, TLS-Block noch unvollstaendig:
+             * Abbruch und Gesamt-Zeitlimit pruefen, dann weiter warten */
+            idle += 4;
+            if ((ctl && ctl->cancel) || idle > 4 * ((ctl && ctl->timeout) ? ctl->timeout : 120)) {
+                seterr(r, (ctl && ctl->cancel) ? "Cancelled" : "Timeout", NULL);
+                goto out;
+            }
+            continue;
+        }
         if (k <= 0)
             break;
+        idle = 0;
         n += k;
         if (ctl)
             ctl->recvd = n;

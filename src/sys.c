@@ -249,3 +249,15 @@ void sys_busy(BOOL on)
     if (win)
         SetWindowPointer(win, WA_BusyPointer, on, WA_PointerDelay, TRUE, TAG_DONE);
 }
+
+BOOL sys_esc(void)
+{
+    struct IntuiMessage *m;
+    BOOL esc = FALSE;
+    while (win && (m = (struct IntuiMessage *)GetMsg(win->UserPort))) {
+        if ((m->Class == IDCMP_RAWKEY && m->Code == 0x45) || (m->Class == IDCMP_VANILLAKEY && m->Code == 27))
+            esc = TRUE;
+        ReplyMsg((struct Message *)m);
+    }
+    return esc;
+}

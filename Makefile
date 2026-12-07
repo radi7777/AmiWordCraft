@@ -12,7 +12,7 @@ LD040   = -noixemul -mcpu=68020 -m68881
 LD030   = -noixemul -m68030 -msoft-float
 LDLIBS  = -lamiga -lm
 
-SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx export print net update fontdb pdf
+SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx export print net update fontdb pdf spell proof
 ZSRCS   = adler32 crc32 deflate inffast inflate inftrees trees uncompr zutil
 ZC      = $(ZSRCS:%=third_party/zlib/%.c)
 B       = build
@@ -72,6 +72,7 @@ dist: all
 	cp dist/AmiWordCraft.info dist/AmiWordCraft030.info $(B)/dist/AmiWordCraft/
 	cp dist/drawer.info $(B)/dist/AmiWordCraft.info
 	cp $(FONTS) assets/fonts/OFL-*.txt $(B)/dist/AmiWordCraft/fonts/
+	mkdir -p $(B)/dist/AmiWordCraft/dict/en-us && cp assets/dict/en-us/* $(B)/dist/AmiWordCraft/dict/en-us/
 	cd $(B)/dist && rm -f ../AmiWordCraft.lha && lha ao5q ../AmiWordCraft.lha AmiWordCraft AmiWordCraft.info
 
 $(B)/fonts/%: assets/fonts/%
@@ -98,6 +99,8 @@ test: $(B)/test_doc030 $(B)/test_docx030
 	cc -std=c99 -Wall -Wextra -g -fsanitize=address,undefined -Wno-deprecated-declarations -Isrc -Ithird_party/zlib -o $(B)/test_docx_host \
 		tests/test_docx.c $(DOCXC) $(ZC) 2>&1 | grep -v "^third_party" || true
 	$(B)/test_docx_host $(B)/rt.docx $(wildcard $(B)/wordcraft/crates/validate/corpus/calibration/*.docx)
+	cc -std=c99 -Wall -Wextra -g -fsanitize=address,undefined -Isrc -o $(B)/test_spell_host tests/test_spell.c src/spell.c
+	$(B)/test_spell_host assets/dict/en-us/spelling.aff assets/dict/en-us/spelling.dic
 
 $(B)/test_doc030: tests/test_doc.c src/doc.c src/doc.h
 	$(CC) $(CF030) -O3 -o $@ tests/test_doc.c src/doc.c

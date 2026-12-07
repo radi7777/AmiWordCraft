@@ -318,6 +318,18 @@ Hinweis: Der PostScript-Treiber braucht `ENV:Sys/printerps.prefs`, sonst druckt 
 
 Offen für die Beta: Updater, Release auf GitHub und Aminet (braucht ein Repository).
 
+## 16. Rechtschreibung (08.12.2026)
+
+- Eigene Hunspell-Teilmenge (`src/spell.c`, portabel, Host-Tests): Affixe, Komposita, KEEPCASE,
+  CHECKSHARPS, REP/MAP/TRY. Englisch (SCOWL) liegt bei; Deutsch (igerman98, GPL) lädt die App
+  nur auf Wunsch von der im craft-i18n-Manifest festgelegten Adresse und prüft SHA-256.
+- Laden im Hintergrundprozess (Speicher per AllocVec). 68030: Deutsch etwa 20–35 s im
+  Hintergrund, Tippen bleibt flüssig (17 ms je Taste); Englisch wenige Sekunden.
+- Vorschläge: Korrekturart zuerst, dann Ähnlichkeit, einfache Wörter vor Zufallskomposita;
+  auf dem 68030 begrenzt ein Arbeitsbudget die Suche auf etwa 2 s.
+- Netz: Empfangs-Zeitlimit von 1 s am Socket, damit hängende TLS-Verbindungen abbrechen
+  (betrifft auch das Update).
+
 ## 9. Offene Fragen an dich
 
 ~~1./2.~~ geklärt 07.12.2026 (030 echt vorhanden; ECS = eigener Interlace-Screen, 4 Farben).

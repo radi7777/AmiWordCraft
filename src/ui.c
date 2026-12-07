@@ -30,6 +30,7 @@
 #include "i18n_tab.h"
 #include "stb_image.h"
 #include "pdf.h"
+#include "proof.h"
 
 /* ---------- Sprache ---------- */
 BOOL lang_de;
@@ -340,6 +341,9 @@ static LONG size_x, size_y, color_x, color_y, font_x, font_y;     /* Klapplisten
 static const char *ui_arg = "";      /* Teil nach "?" im Befehl */
 static LONG hil_x, case_x, case_y, style_x, style_y, zoom_x, zoom_y;
 static LONG zs_minus, zs_pct, zs_plus, zs_end;      /* Zoom in der Statusleiste */
+static LONG st_lang0, st_lang1;                     /* Sprache in der Statusleiste */
+static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im Ribbon */
+static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
 static LONG margins_x, linesp_x, linesp_y;
 
@@ -485,6 +489,24 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         spin(x, r2, lw, T("After:"), nb, "para.spacing?a-", "para.spacing?a+");
         x = w;
         grp_end(&x, N_("Paragraph"));
+        break;
+    case TAB_REVIEW:
+        /* Rechtschreibung: ABC mit Haken als Symbol */
+        w = text_btn(fui, x, r2, T("Spelling & Grammar"), "review.spelling", FALSE, FALSE);
+        font_text(fuib, x + 4, r1, "ABC", C_UITEXT, -1);
+        rfill(x + 6 + font_textw(fuib, "ABC"), r1 + fui->lineh - 4, 2, 2, C_ACCENT);
+        rfill(x + 8 + font_textw(fuib, "ABC"), r1 + fui->lineh - 2, 2, 2, C_ACCENT);
+        for (i = 0; i < 5; i++)
+            rfill(x + 10 + font_textw(fuib, "ABC") + i * 2, r1 + fui->lineh - 4 - i * 2, 2, 2, C_ACCENT);
+        radd(x, r1, w - x, r2 - r1, "review.spelling");
+        x = w;
+        grp_end(&x, N_("Proofing"));
+        lang_x = x;
+        lang_y = r1 + fui->lineh + 2;
+        w = text_btn(fui, x, r1, T("Language"), "proof.lang", FALSE, FALSE);
+        gw = text_btn(fui, x, r2, T("Check Spelling as You Type"), "proof.show", proof_show, FALSE);
+        x = w > gw ? w : gw;
+        grp_end(&x, N_("Language"));
         break;
     case TAB_VIEW:
         x = text_btn(fui, x, r1, T("Print Layout"), "view.printLayout", TRUE, FALSE);
@@ -930,8 +952,13 @@ void ui_status(void)
     if (smsg[0])
         strcpy(buf, smsg);
     else
-        sprintf(buf, "%s    %s    %s", b, a, lang_de ? "Deutsch (Deutschland)" : "English (United States)");
+        sprintf(buf, "%s    %s    ", b, a);
     font_text(fui, 10, y, buf, C_UIDIM, -1);
+    if (!smsg[0]) {                     /* Pruefsprache, anklickbar wie in Word */
+        st_lang0 = 10 + font_textw(fui, buf);
+        st_lang1 = font_text(fui, st_lang0, y, proof_name[proof_lang], C_UIDIM, -1);
+    } else
+        st_lang0 = st_lang1 = 0;
     /* rechts: Zoom "-  100 %  +" wie Word */
     {
         char z[16];
@@ -1016,6 +1043,8 @@ const char *ui_btn_at(LONG x, LONG y)
     LONG i;
     if (y < y_tabs && x >= SW - (gfx_mode == GFX_ECS ? 150 : 300) - gapx && x < SW - gapx)
         return "nav.find";                      /* Suchfeld in der Titelleiste */
+    if (y >= y_stat && x >= st_lang0 && x < st_lang1)
+        return "proof.lang?s";
     if (y >= y_stat && x >= zs_minus && x < zs_end)  /* Zoom in der Statusleiste */
         return x < zs_pct ? "view.zoomOut" : x < zs_plus ? "view.zoom?s" : "view.zoomIn";
     for (i = 0; i < nbtn; i++)
@@ -1731,6 +1760,184 @@ static void cmd_tab(void)
 static int pbreak(Doc *d) { return doc_page_break(d); }
 static void cmd_pagebreak(void) { edit(pbreak); }
 
+/* ---------- Rechtschreibung ---------- */
+/* Woerterbuch da? Deutsch fehlt: nach Zustimmung herunterladen (GPL, nicht im Archiv) */
+static BOOL offer_download(void)
+{
+    return proof_lang == PL_DE && !proof_have(PL_DE) &&
+           sys_ask(T("German spelling needs the dictionary\nfrom LibreOffice (igerman98, GNU GPL,\nabout 4.4 MB from github.com).\nDownload it now?"),
+                   T("Download"), T("Cancel"), NULL) == 1 && proof_download_de();
+}
+
+/* fuer F7: Woerterbuch muss da sein, notfalls laden bzw. herunterladen und warten */
+static BOOL proof_ready(void)
+{
+    if (proof_wait())
+        return TRUE;
+    if (offer_download())
+        return proof_wait() != NULL;
+    return FALSE;
+}
+
+/* Sprache gewechselt oder Pruefung eingeschaltet: nur anstossen, nicht warten */
+static void proof_start(void)
+{
+    if (!proof_get() && offer_download())
+        proof_get();
+}
+
+static void redraw_text(void)
+{
+    view_draw_all();
+    view_flush();
+    ui_status();
+}
+
+static void set_lang(LONG l)
+{
+    proof_set_lang(l);
+    proof_start();
+    redraw_text();
+}
+
+static void cmd_proof_lang(void)
+{
+    LONG i, x = lang_x, y = lang_y, r;
+    for (i = 0; i < PL_NUM; i++)
+        ptxt[i] = proof_name[i];
+    if (ui_arg && ui_arg[0] == 's') {   /* aus der Statusleiste: darueber aufklappen */
+        x = st_lang0;
+        y = y_stat - PL_NUM * (fui->lineh + 4) - 4;
+    }
+    r = popup_text(x, y, PL_NUM, proof_lang);
+    if (r >= 0)
+        set_lang(r);
+}
+
+static void cmd_proof_show(void)
+{
+    proof_show = !proof_show;
+    if (proof_show) {
+        DeleteVar((STRPTR)"AmiWordCraft/proofoff", GVF_GLOBAL_ONLY);
+        proof_start();
+    } else
+        SetVar((STRPTR)"AmiWordCraft/proofoff", (STRPTR)"1", -1, GVF_GLOBAL_ONLY | LV_VAR);
+    draw_ribbon(RB_ALL);
+    gfx_noclip();
+    gfx_flush(0, y_rib, SW, y_rib1 - y_rib);
+    redraw_text();
+}
+
+/* naechster Fehler ab c (bis zum Ende), Ergebnis in s, e */
+static BOOL next_error(Pos c, LONG upto_p, LONG *pi, LONG *s, LONG *e)
+{
+    LONG i;
+    for (i = c.p; i < D->n && i <= upto_p; i++) {
+        LONG o = i == c.p ? c.o : 0;
+        while (proof_token(D->p[i], o, s, e)) {
+            if (!proof_range_ok(D->p[i], *s, *e)) {
+                *pi = i;
+                return TRUE;
+            }
+            o = *e;
+        }
+    }
+    return FALSE;
+}
+
+static void select_range(LONG pi, LONG s, LONG e)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    Pos a = { pi, s }, b = { pi, e };
+    doc_set_caret(D, a, 0);
+    doc_set_caret(D, b, 1);
+    view_caret_moved(oc, oa);
+    view_ensure_caret();
+    view_flush();
+    ui_update();
+}
+
+static void cmd_spelling(void)
+{
+    static char sug[6][SPELL_WMAX];
+    Pos c, start;
+    BOOL wrapped = FALSE;
+    if (!proof_ready()) {
+        if (!proof_have(proof_lang) || proof_lang != PL_DE)
+            sys_ask(T("No dictionary is available for this language."), "OK", NULL, NULL);
+        return;
+    }
+    start = c = doc_has_sel(D) ? (D->caret.o < D->anchor.o || D->caret.p < D->anchor.p ? D->caret : D->anchor) : D->caret;
+    if (c.o > 0) {                      /* am Wortanfang beginnen */
+        Pos a, b;
+        view_word_at(c, &a, &b);
+        if (a.p == c.p) c = start = a;
+    }
+    for (;;) {
+        LONG pi, s, e, n, k, r, x, y, h, ns;
+        UBYTE w[SPELL_WMAX];
+        if (!next_error(c, wrapped ? start.p : D->n, &pi, &s, &e) ||
+            (wrapped && (pi > start.p || (pi == start.p && s >= start.o)))) {
+            if (!wrapped && (start.p > 0 || start.o > 0)) {
+                wrapped = TRUE;
+                c.p = c.o = 0;
+                continue;
+            }
+            sys_ask(T("The spelling check is complete."), "OK", NULL, NULL);
+            break;
+        }
+        select_range(pi, s, e);
+        for (k = s; k < e; k++)
+            w[k - s] = D->p[pi]->t[k] < 256 ? (UBYTE)D->p[pi]->t[k] : '?';
+        sys_busy(TRUE);
+        n = ns = proof_suggest(w, e - s, sug, 6);
+        sys_busy(FALSE);
+        for (k = 0; k < n; k++)
+            ptxt[k] = sug[k];
+        if (!n)
+            ptxt[n++] = T("(No Spelling Suggestions)");
+        ptxt[n] = T("Ignore Once");
+        ptxt[n + 1] = T("Ignore All");
+        ptxt[n + 2] = T("Add to Dictionary");
+        view_pos_xy(D->caret, &x, &y, &h);
+        y += h + 2;
+        if (y > vbot - (n + 3) * (fui->lineh + 4))
+            y -= h + 4 + (n + 3) * (fui->lineh + 4) + 4;
+        r = popup_text(x, y, n + 3, 0);
+        if (r < 0)
+            break;
+        if (r < ns) {
+            const char *q;                  /* ersetzen: ein Rueckgaengig-Schritt */
+            Pos oc = D->caret, oa = D->anchor;
+            doc_break_undo(D);
+            doc_delete_sel(D);
+            for (q = sug[r]; *q; q++)
+                doc_type(D, (UBYTE)*q);
+            doc_break_undo(D);
+            after_edit(oc, oa, TRUE);
+            ui_title();
+            c = D->caret;
+            if (c.p == start.p && c.o < start.o)
+                start.o += (LONG)strlen(sug[r]) - (e - s);
+        } else if (r == n) {
+            c.p = pi;
+            c.o = e;
+        } else if (r == n + 1 || r == n + 2) {
+            if (r == n + 1)
+                proof_ignore(w, e - s);
+            else
+                proof_add(w, e - s);
+            c.p = pi;
+            c.o = e;
+            redraw_text();
+        } else {                            /* "keine Vorschlaege": wie einmal ignorieren */
+            c.p = pi;
+            c.o = e;
+        }
+    }
+    redraw_text();
+}
+
 /* Einfuegen > Bilder: Datei waehlen, Groesse bei 96 dpi, hoechstens so breit wie Text/Zelle */
 static char pic_path[256];
 static int pic_id;
@@ -2247,7 +2454,8 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "para.indent", cmd_indent }, { "para.outdent", cmd_outdent },
     { "insert.pageNumber", cmd_pagenum },
     { "file.backstage", bs_run }, { "ui.tab", cmd_tab }, { "insert.pageBreak", cmd_pagebreak }, { "insert.blankPage", cmd_blankpage },
-    { "insert.dateTime", cmd_datetime }, { "insert.picture", cmd_picture }, { "layout.margins", cmd_margins },
+    { "insert.dateTime", cmd_datetime }, { "review.spelling", cmd_spelling },
+    { "proof.lang", cmd_proof_lang }, { "proof.show", cmd_proof_show }, { "insert.picture", cmd_picture }, { "layout.margins", cmd_margins },
     { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
     { "view.ruler", cmd_ruler }, { "view.screenMode", cmd_screenmode }, { "view.contrast", cmd_contrast }, { "view.printLayout", cmd_nothing },
@@ -2323,6 +2531,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Select All")), "A", "select.all");
     nmadd(NM_ITEM, 0, 0, 0);
     nmadd(NM_ITEM, L1(T("Find")), "F", "nav.find");
+    nmadd(NM_ITEM, L1(T("Spelling & Grammar")), 0, "review.spelling");
     nmadd(NM_ITEM, L1(T("Replace")), "H", "nav.replace");
     nmadd(NM_TITLE, L1(T("Insert")), 0, 0);
     nmadd(NM_ITEM, L1(T("Page numbering")), 0, "insert.pageNumber");

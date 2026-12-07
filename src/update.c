@@ -345,9 +345,9 @@ static BOOL install(const UBYTE *data, LONG len, char *err, BOOL dry)
         }
         strcpy(path, dir);
         AddPart((STRPTR)path, (STRPTR)name, sizeof(path) - 8);
-        {                               /* Unterverzeichnis bei Bedarf anlegen */
-            char *slash = strrchr(name, '/');
-            if (slash) {
+        {                               /* Unterverzeichnisse bei Bedarf anlegen, Ebene fuer Ebene */
+            char *slash;
+            for (slash = strchr(name, '/'); slash; slash = strchr(slash + 1, '/')) {
                 BPTR l;
                 strcpy(path2, dir);
                 *slash = 0;
