@@ -55,7 +55,9 @@ void gfx_clip(LONG x0, LONG y0, LONG x1, LONG y1);
 void gfx_noclip(void);
 void gfx_fill(LONG x, LONG y, LONG w, LONG h, LONG col);
 void gfx_flush(LONG x, LONG y, LONG w, LONG h);
-void gfx_target(ULONG *buf, LONG w, LONG h);    /* Drucken: in ARGB-Puffer zeichnen, NULL = Bildschirm */
+void gfx_target(ULONG *buf, LONG w, LONG h);
+extern BOOL gfx_hicontrast;
+void gfx_contrast(BOOL on);  /* RTG: dunklere Grautoene fuer Ribbon, Hintergrund, Linien */    /* Drucken: in ARGB-Puffer zeichnen, NULL = Bildschirm */
 /* Rechteck um dy Zeilen verschieben (Puffer + Bildschirm, Blitter) */
 void gfx_scroll(LONG x, LONG y, LONG w, LONG h, LONG dy);
 const char *gfx_name(void);

@@ -280,6 +280,11 @@ static int app_main(int argc, char **argv)
         return RETURN_FAIL;
     }
     t_start = tmr_us();
+    {
+        char b[4];
+        if (GetVar((STRPTR)"AmiWordCraft/contrast", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY) > 0 && b[0] == '1')
+            gfx_contrast(TRUE);
+    }
     ui_set_lang(lang);
     if (!(D = doc_new()) || !ui_setup() || !view_font(ST_NORMAL, 0)) {
         printf("AmiWordCraft: fonts missing (PROGDIR:fonts/) or no memory\n");

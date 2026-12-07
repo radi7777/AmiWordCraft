@@ -33,7 +33,7 @@ static struct Screen *scr;
 static LONG cx0, cy0, cx1, cy1;     /* Clip, x1/y1 exklusiv */
 
 /* ---- Farben ---- */
-static const ULONG rtg_col[C_NUM] = {
+static ULONG rtg_col[C_NUM] = {
     0xFFF3F3F3, /* C_CHROME */
     0xFFE6E6E6, /* C_CANVAS */
     0xFFFFFFFF, /* C_PAPER */
@@ -54,6 +54,24 @@ static const ULONG rtg_col[C_NUM] = {
     0xFF5D79E6, /* C_SIDEHOT */
     0xFF9FB0F0, /* C_SIDEDIM */
 };
+/* Mehr Kontrast fuer Monitore, die sehr helle Grautoene zu Weiss machen */
+static const struct { UBYTE c; ULONG std, hi; } hc_tab[] = {
+    { C_CHROME, 0xFFF3F3F3, 0xFFD2D2D2 }, { C_CANVAS, 0xFFE6E6E6, 0xFFB9B9B9 },
+    { C_STATUS, 0xFFF3F3F3, 0xFFD2D2D2 }, { C_SEP, 0xFFD1D1D1, 0xFF9E9E9E },
+    { C_SHADOW, 0xFFC8C8C8, 0xFF8C8C8C }, { C_THUMB, 0xFFB4B4B4, 0xFF8A8A8A },
+    { C_UIDIM, 0xFF616161, 0xFF4A4A4A }, { C_BTNON, 0xFFC5D7EE, 0xFFA9C4EA },
+    { C_SELBG, 0xFFC6DAF6, 0xFFA6C4F0 },
+};
+BOOL gfx_hicontrast;
+
+void gfx_contrast(BOOL on)
+{
+    LONG i;
+    gfx_hicontrast = on;
+    for (i = 0; i < (LONG)(sizeof(hc_tab) / sizeof(hc_tab[0])); i++)
+        rtg_col[hc_tab[i].c] = on ? hc_tab[i].hi : hc_tab[i].std;
+}
+
 /* ECS-Index: 0 Hellgrau, 1 Schwarz, 2 Weiss, 3 Blau */
 static const UBYTE ecs_col[C_NUM] = {
     0, 0, 2, 1, 1, 1, 3, 3, 2, 2, 0, 0, 3, 2, 2, 2, 3, 3, 0

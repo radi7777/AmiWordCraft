@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 169
+#define TR_N 171
 static const char *const tr_en[TR_N] = {
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
     "About",
@@ -34,6 +34,7 @@ static const char *const tr_en[TR_N] = {
     "Date & Time",
     "Decrease Indent",
     "Design",
+    "Display",
     "Do you want to save your changes?",
     "Document1",
     "Documents you open will show up here.",
@@ -59,6 +60,7 @@ static const char *const tr_en[TR_N] = {
     "Heading 1",
     "Heading 2",
     "Help",
+    "High Contrast",
     "Home",
     "Increase Indent",
     "Insert",
@@ -205,6 +207,7 @@ static const char *const tr_de[TR_N] = {
     "Datum und Uhrzeit",
     "Einzug verkleinern",
     "Entwurf",
+    "Anzeige",
     "M\303\266chten Sie die \303\204nderungen speichern?",
     "Dokument1",
     "Ge\303\266ffnete Dokumente werden hier angezeigt.",
@@ -230,6 +233,7 @@ static const char *const tr_de[TR_N] = {
     "\303\234berschrift 1",
     "\303\234berschrift 2",
     "Hilfe",
+    "Hoher Kontrast",
     "Start",
     "Einzug vergr\303\266\303\237ern",
     "Einf\303\274gen",

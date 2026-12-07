@@ -412,6 +412,10 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         gw = text_btn(fui, x, r2, T("Navigation Pane"), "view.navigationPane", navw > 0, FALSE);
         x = w > gw ? w : gw;
         grp_end(&x, N_("Show"));
+        if (gfx_mode == GFX_RTG) {
+            x = text_btn(fui, x, r1, T("High Contrast"), "view.contrast", gfx_hicontrast, FALSE);
+            grp_end(&x, N_("Display"));
+        }
         break;
     default:
         font_text(fui, x, r1 + 2, T("Not available in this version yet."), C_UIDIM, -1);
@@ -1354,6 +1358,19 @@ static void cmd_ruler(void)
     ui_draw_all();
 }
 
+/* Einstellung bleibt in ENVARC:AmiWordCraft/contrast */
+static void cmd_contrast(void)
+{
+    gfx_contrast(!gfx_hicontrast);
+    if (gfx_hicontrast)
+        SetVar((STRPTR)"AmiWordCraft/contrast", (STRPTR)"1", -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+    else {
+        DeleteVar((STRPTR)"AmiWordCraft/contrast", GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+        DeleteVar((STRPTR)"AmiWordCraft/contrast", GVF_GLOBAL_ONLY);
+    }
+    ui_draw_all();
+}
+
 static void cmd_nothing(void) { }
 
 /* ---------- Dateien ---------- */
@@ -1598,7 +1615,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "insert.dateTime", cmd_datetime }, { "layout.margins", cmd_margins },
     { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
-    { "view.ruler", cmd_ruler }, { "view.printLayout", cmd_nothing },
+    { "view.ruler", cmd_ruler }, { "view.contrast", cmd_contrast }, { "view.printLayout", cmd_nothing },
     { "view.navigationPane", cmd_navpane }, { "nav.find", nav_find }, { "nav.replace", nav_replace },
 };
 
