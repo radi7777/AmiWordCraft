@@ -37,7 +37,8 @@ void ui_export(LONG kind);
 void ui_status_msg(const char *s);      /* Statusleiste links: Meldung, NULL = normal */
 void ui_save_mode(ULONG id);            /* Bildschirmmodus merken (INVALID_ID = automatisch) */
 extern BOOL ui_mode_changed;
-void ui_cycle_case(void);            /* Umschalt+F3 */
+void ui_cycle_case(void);
+void ui_load_zoom(void);             /* vor dem ersten Zeichnen */            /* Umschalt+F3 */
 void ui_after_edit(Pos oc, Pos oa, BOOL ok);   /* nach einer doc_*-Aenderung neu zeichnen */      /* 0 docx, 1 txt, 2 md, 3 rtf - Kopie, Datei bleibt */
 void ui_new_from(LONG kind);    /* 0 leer, 1 Beispiel, 2 Brief (ohne Neuzeichnen) */
 

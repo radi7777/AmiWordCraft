@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 198
+#define TR_N 203
 static const char *const tr_en[TR_N] = {
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
     "About",
@@ -107,6 +107,7 @@ static const char *const tr_en[TR_N] = {
     "Numbering",
     "OK",
     "Office 2003 Default",
+    "One Page",
     "Open",
     "Open...",
     "Options",
@@ -115,6 +116,7 @@ static const char *const tr_en[TR_N] = {
     "Page Break",
     "Page Number",
     "Page Setup",
+    "Page Width",
     "Page numbering",
     "Page {page} of {pages}",
     "Pages",
@@ -191,6 +193,9 @@ static const char *const tr_en[TR_N] = {
     "Word document (*.docx)",
     "Yellow",
     "You have the latest version ({current}).",
+    "Zoom",
+    "Zoom In",
+    "Zoom Out",
     "lowercase",
     "not enough memory",
     "printer error",
@@ -307,6 +312,7 @@ static const char *const tr_de[TR_N] = {
     "Nummerierung",
     "OK",
     "Office-2003-Standard",
+    "Eine Seite",
     "\303\226ffnen",
     "\303\226ffnen...",
     "Optionen",
@@ -315,6 +321,7 @@ static const char *const tr_de[TR_N] = {
     "Seitenumbruch",
     "Seitenzahl",
     "Seite einrichten",
+    "Seitenbreite",
     "Seitenzahlen",
     "Seite {page} von {pages}",
     "Seiten",
@@ -391,6 +398,9 @@ static const char *const tr_de[TR_N] = {
     "Word-Dokument (*.docx)",
     "Gelb",
     "Sie haben die neueste Version ({current}).",
+    "Zoom",
+    "Vergr\303\266\303\237ern",
+    "Verkleinern",
     "kleinbuchstaben",
     "zu wenig Speicher",
     "Druckerfehler",

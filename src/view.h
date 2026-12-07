@@ -11,6 +11,8 @@ enum { MV_LEFT, MV_RIGHT, MV_UP, MV_DOWN, MV_WORDLEFT, MV_WORDRIGHT, MV_HOME, MV
 
 void  view_setup(LONG top, LONG bot);          /* Geometrie nach Ribbon/Statusleiste */
 void  view_geom(void);
+enum { ZM_PCT, ZM_WIDTH, ZM_PAGE };
+extern LONG view_zoom, view_zoom_mode, view_zoom_eff;   /* Zoom: Prozent, Art, tatsaechlich */
 void  view_area(LONG top, LONG bot);           /* Lineal ein/aus */                         /* Seiteneinrichtung/Navigation geaendert: neu setzen */
 LONG  view_tw(LONG twips);                     /* Twips -> Pixel */
 LONG  view_px2tw(LONG px);

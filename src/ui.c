@@ -319,7 +319,9 @@ void ui_title(void)
 }
 
 static LONG size_x, size_y, color_x, color_y, font_x, font_y;     /* Klapplisten-Anker */
-static LONG hil_x, case_x, case_y, style_x, style_y;
+static const char *ui_arg = "";      /* Teil nach "?" im Befehl */
+static LONG hil_x, case_x, case_y, style_x, style_y, zoom_x, zoom_y;
+static LONG zs_minus, zs_pct, zs_plus, zs_end;      /* Zoom in der Statusleiste */
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
 static LONG margins_x, linesp_x, linesp_y;
 
@@ -435,6 +437,14 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         }
         x = w;
         grp_end(&x, N_("Display"));
+        w = text_btn(fui, x, r1, T("Zoom"), "view.zoom", FALSE, FALSE);
+        w = text_btn(fui, w + 4, r1, "100%", "view.zoom100", view_zoom_mode == ZM_PCT && view_zoom == 100, FALSE);
+        gw = text_btn(fui, x, r2, T("One Page"), "view.onePage", view_zoom_mode == ZM_PAGE, FALSE);
+        gw = text_btn(fui, gw + 4, r2, T("Page Width"), "view.pageWidth", view_zoom_mode == ZM_WIDTH, FALSE);
+        zoom_x = x;
+        zoom_y = r1 + fui->lineh + 2;
+        x = w > gw ? w : gw;
+        grp_end(&x, N_("Zoom"));
         break;
     default:
         font_text(fui, x, r1 + 2, T("Not available in this version yet."), C_UIDIM, -1);
@@ -859,6 +869,22 @@ void ui_status(void)
     else
         sprintf(buf, "%s    %s    %s", b, a, lang_de ? "Deutsch (Deutschland)" : "English (United States)");
     font_text(fui, 10, y, buf, C_UIDIM, -1);
+    /* rechts: Zoom "-  100 %  +" wie Word */
+    {
+        char z[16];
+        LONG zw;
+        sprintf(z, "%ld %%", (long)view_zoom_eff);
+        LONG s = u / 2 | 1, cy = y + u / 2, t = hl;     /* Zeichen: s breit, Strich t */
+        zw = font_textw(fui, "000 %");
+        zs_end = SW - 6;
+        zs_plus = zs_end - s - 10;
+        zs_pct = zs_plus - zw - 10;
+        zs_minus = zs_pct - s - 10;
+        gfx_fill(zs_minus + 5, cy - t / 2, s, t, C_UITEXT);
+        font_text(fui, zs_pct + (zw - font_textw(fui, z)) / 2 + 5, y, z, C_UITEXT, -1);
+        gfx_fill(zs_plus + 5, cy - t / 2, s, t, C_UITEXT);
+        gfx_fill(zs_plus + 5 + s / 2, cy - s / 2, 1, s, C_UITEXT);
+    }
     if (ui_t_n)
         sprintf(buf, "%ld.%ld ms  (%ld.%ld / %ld.%ld)   %s %ldx%ld",
                 (long)(ui_t_last / 1000), (long)(ui_t_last / 100 % 10),
@@ -867,7 +893,7 @@ void ui_status(void)
                 gfx_name(), (long)SW, (long)SH);
     else
         sprintf(buf, "%s %ldx%ld", gfx_name(), (long)SW, (long)SH);
-    font_text(fui, SW - font_textw(fui, buf) - 10, y, buf, C_UIDIM, -1);
+    font_text(fui, zs_minus - font_textw(fui, buf) - 16, y, buf, C_UIDIM, -1);
     gfx_flush(0, y_stat, SW, SH - y_stat);
 }
 
@@ -927,6 +953,8 @@ const char *ui_btn_at(LONG x, LONG y)
     LONG i;
     if (y < y_tabs && x >= SW - (gfx_mode == GFX_ECS ? 150 : 300) - gapx && x < SW - gapx)
         return "nav.find";                      /* Suchfeld in der Titelleiste */
+    if (y >= y_stat && x >= zs_minus && x < zs_end)  /* Zoom in der Statusleiste */
+        return x < zs_pct ? "view.zoomOut" : x < zs_plus ? "view.zoom?s" : "view.zoomIn";
     for (i = 0; i < nbtn; i++)
         if (x >= btn[i].x && x < btn[i].x + btn[i].w && y >= btn[i].y && y < btn[i].y + btn[i].h)
             return btn[i].cmd;
@@ -1357,6 +1385,75 @@ static void cmd_hilitepick(void)
     gfx_flush(rx0, y_rib, rx1 - rx0, y_rib1 - y_rib);
 }
 
+/* ---------- Zoom ---------- */
+static void set_zoom(LONG mode, LONG pct)
+{
+    char b[8];
+    if (pct < 30) pct = 30;
+    if (pct > 400) pct = 400;
+    view_zoom_mode = mode;
+    view_zoom = pct;
+    if (mode == ZM_WIDTH) strcpy(b, "W");
+    else if (mode == ZM_PAGE) strcpy(b, "P");
+    else sprintf(b, "%ld", (long)pct);
+    SetVar((STRPTR)"AmiWordCraft/zoom", (STRPTR)b, -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+    ui_draw_all();
+    view_ensure_caret();
+    view_flush();
+}
+
+/* Gespeicherten Zoom beim Start lesen */
+void ui_load_zoom(void)
+{
+    char b[8];
+    if (GetVar((STRPTR)"AmiWordCraft/zoom", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY) <= 0)
+        return;
+    if (b[0] == 'W') view_zoom_mode = ZM_WIDTH;
+    else if (b[0] == 'P') view_zoom_mode = ZM_PAGE;
+    else if (atol(b) >= 30 && atol(b) <= 400) view_zoom = atol(b);
+}
+
+static void cmd_zoom100(void)    { set_zoom(ZM_PCT, 100); }
+static void cmd_onepage(void)    { set_zoom(ZM_PAGE, view_zoom); }
+static void cmd_pagewidth(void)  { set_zoom(ZM_WIDTH, view_zoom); }
+/* +/- in 10-%-Schritten vom tatsaechlichen Wert aus; ueber "Seitenbreite" hinaus geht es nicht */
+static void cmd_zoomin(void)
+{
+    LONG z = (view_zoom_eff / 10 + 1) * 10, old = view_zoom_eff;
+    set_zoom(ZM_PCT, z);
+    if (view_zoom_eff == old && view_zoom_eff < z)   /* schon maximal: Prozentwert nicht hochzaehlen */
+        view_zoom = view_zoom_eff;
+}
+static void cmd_zoomout(void)    { set_zoom(ZM_PCT, (view_zoom_eff + 9) / 10 * 10 - 10); }
+
+static void cmd_zoompick(void)
+{
+    static const UWORD pct[7] = { 50, 75, 100, 125, 150, 200, 300 };
+    static char lb[7][8];
+    LONG k, cur = -1, r, x = zoom_x, y = zoom_y;
+    for (k = 0; k < 7; k++) {
+        sprintf(lb[k], "%ld %%", (long)pct[k]);
+        ptxt[k] = lb[k];
+        if (view_zoom_mode == ZM_PCT && view_zoom == pct[k])
+            cur = k;
+    }
+    ptxt[7] = T("Page Width");
+    ptxt[8] = T("One Page");
+    if (view_zoom_mode == ZM_WIDTH) cur = 7;
+    if (view_zoom_mode == ZM_PAGE) cur = 8;
+    if (ui_arg[0] == 's') {                 /* aus der Statusleiste: ueber dem Prozentwert */
+        x = zs_pct;
+        y = y_stat - 9 * (fui->lineh + 4) - 4;
+    }
+    r = popup_text(x, y, 9, cur);
+    if (r < 0)
+        return;
+    if (r < 7)
+        set_zoom(ZM_PCT, pct[r]);
+    else
+        set_zoom(r == 7 ? ZM_WIDTH : ZM_PAGE, view_zoom);
+}
+
 /* Formatvorlage aus der Klappliste (schmales Menueband) */
 static void cmd_stylepick(void)
 {
@@ -1433,7 +1530,6 @@ void ui_cycle_case(void)
 }
 
 /* ---------- Reiter-Befehle ---------- */
-static const char *ui_arg = "";
 
 static void ribbon_redraw(void)
 {
@@ -1884,6 +1980,8 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
     { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
     { "format.highlight", cmd_hilite }, { "format.highlightPicker", cmd_hilitepick },
+    { "view.zoom", cmd_zoompick }, { "view.zoom100", cmd_zoom100 }, { "view.onePage", cmd_onepage },
+    { "view.pageWidth", cmd_pagewidth }, { "view.zoomIn", cmd_zoomin }, { "view.zoomOut", cmd_zoomout },
     { "format.changeCase", cmd_case }, { "para.stylePicker", cmd_stylepick }, { "para.heading3", cmd_h3 }, { "view.formattingMarks", cmd_marks },
     { "para.normal", cmd_normal }, { "para.noSpacing", cmd_nosp },
     { "para.heading1", cmd_h1 }, { "para.heading2", cmd_h2 }, { "para.title", cmd_title },
@@ -1920,7 +2018,7 @@ BOOL ui_run(const char *id)
 /* ---------- Menues (rechte Maustaste) ---------- */
 static struct Menu *menu;
 static APTR vi;
-static struct NewMenu nm[64];
+static struct NewMenu nm[100];
 
 static void nmadd(UBYTE type, const char *label, const char *key, const char *cmd)
 {
@@ -1930,7 +2028,8 @@ static void nmadd(UBYTE type, const char *label, const char *key, const char *cm
     nm[n].nm_Label = label ? (STRPTR)label : NM_BARLABEL;
     nm[n].nm_CommKey = (STRPTR)key;
     nm[n].nm_UserData = (APTR)cmd;
-    n++;
+    if (n < (LONG)(sizeof(nm) / sizeof(nm[0])) - 2)
+        n++;
     nm[n].nm_Type = NM_END;
 }
 
@@ -2006,6 +2105,12 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Ruler")), 0, "view.ruler");
     nmadd(NM_ITEM, L1(T("Navigation Pane")), 0, "view.navigationPane");
     nmadd(NM_ITEM, L1(T("Formatting Marks")), "*", "view.formattingMarks");
+    nmadd(NM_ITEM, 0, 0, 0);
+    nmadd(NM_ITEM, L1(T("Zoom In")), "+", "view.zoomIn");
+    nmadd(NM_ITEM, L1(T("Zoom Out")), "-", "view.zoomOut");
+    nmadd(NM_ITEM, L1("100%"), 0, "view.zoom100");
+    nmadd(NM_ITEM, L1(T("Page Width")), 0, "view.pageWidth");
+    nmadd(NM_ITEM, L1(T("One Page")), 0, "view.onePage");
     if (gfx_mode == GFX_RTG)
         nmadd(NM_ITEM, L1(T("High Contrast")), 0, "view.contrast");
     nmadd(NM_ITEM, L1(T("Screen Mode...")), 0, "view.screenMode");

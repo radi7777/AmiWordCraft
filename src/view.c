@@ -25,7 +25,9 @@ static void geom(void);
 LONG navw;                           /* Breite des Navigationsbereichs links (0 = aus) */
 static LONG pageh, pstride;         /* Seitenhoehe, Seitenabstand (Seite + Luecke) */
 static LONG sc_num = 1, sc_den = 1;  /* Bildschirmpixel je Twip = sc_num / sc_den */
-static LONG basew;                   /* Seitenbreite in Pixeln fuer A4 hoch */
+static LONG basew;                   /* Seitenbreite in Pixeln fuer A4 hoch bei 100 % */
+LONG view_zoom = 100, view_zoom_mode = ZM_PCT;  /* gewaehlter Zoom */
+LONG view_zoom_eff = 100;            /* tatsaechlicher Zoom in Prozent */
 
 /* Twips -> Pixel bzw. 1/64 Pixel (Seitenmasse: Raender, Einzuege, Tabs) */
 LONG view_tw(LONG t)   { return t * sc_num / sc_den; }
@@ -87,9 +89,12 @@ static LONG pr_px11;                 /* Drucken: Pixel fuer 11 pt, sonst 0 */
 static BOOL printing;
 static LONG px11(void)
 {
+    LONG b;
     if (pr_px11)
         return pr_px11;
-    return gfx_mode == GFX_ECS ? 14 : SH >= 1000 ? 17 : 16;
+    b = gfx_mode == GFX_ECS ? 14 : SH >= 1000 ? 17 : 16;
+    b = (b * view_zoom_eff + 50) / 100;
+    return b > 4 ? b : 4;
 }
 
 LONG view_pt_px(LONG pt)
@@ -1036,13 +1041,22 @@ void view_area(LONG top, LONG bot)
 /* Seitengeometrie aus der Seiteneinrichtung des Dokuments */
 static void geom(void)
 {
-    LONG room = SW - sbw - navw - 16;
-    sc_num = basew;
-    sc_den = 11906;
-    if (D->pg_w * sc_num / sc_den > room) {     /* Querformat auf kleinem Schirm: einpassen */
+    LONG room = SW - sbw - navw - 16, vh = vbot - vtop - 2 * gap;
+    BOOL fit = TRUE;
+    switch (view_zoom_mode) {
+    case ZM_WIDTH: sc_num = room; sc_den = D->pg_w; break;
+    case ZM_PAGE:  sc_num = vh > 50 ? vh : 50; sc_den = D->pg_h; break;
+    default:       sc_num = basew * view_zoom / 100; sc_den = 11906; fit = FALSE;
+    }
+    if (D->pg_w * sc_num / sc_den > room) {     /* breiter als der Platz: einpassen */
         sc_num = room;
         sc_den = D->pg_w;
+        fit = TRUE;
     }
+    if (fit)        /* Prozent fuer Anzeige und Schriftgroesse; Ueberlauf vermeiden */
+        view_zoom_eff = (sc_num * 100000 / sc_den) * 11906 / (basew * 1000);
+    else
+        view_zoom_eff = view_zoom;
     pagew = view_tw(D->pg_w);
     pageh = view_tw(D->pg_h);
     pagex = navw + (SW - sbw - navw - pagew) / 2;
@@ -1055,11 +1069,16 @@ static void geom(void)
 
 void view_geom(void)
 {
-    LONG i, ow = textw, on = sc_num, od = sc_den;
+    LONG i, ow = textw, on = sc_num, od = sc_den, oz = view_zoom_eff;
     geom();
-    if (ow != textw || on != sc_num || od != sc_den)
+    if (ow != textw || on != sc_num || od != sc_den || oz != view_zoom_eff) {
+        memo_s = memo_a = -1;               /* Schriftgroessen haengen am Zoom */
+        memo_f = NULL;
         for (i = 0; i < D->n; i++)
             D->p[i]->nl = 0;
+        if (oz != view_zoom_eff && oz > 0)   /* ungefaehr an derselben Stelle bleiben */
+            scrolly = scrolly * view_zoom_eff / oz;
+    }
 }
 
 static void reset_fonts(void)

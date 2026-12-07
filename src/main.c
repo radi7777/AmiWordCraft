@@ -105,8 +105,13 @@ static BOOL timed_key(struct IntuiMessage *m)
     case 0x4C: ui_move(alt ? MV_TOP : ctrl ? MV_PGUP : MV_UP, shift); return TRUE;
     case 0x4D: ui_move(alt ? MV_BOTTOM : ctrl ? MV_PGDN : MV_DOWN, shift); return TRUE;
     case 0x42: ui_tab(shift); return TRUE;     /* Shift+Tab kommt nicht als VANILLAKEY */
-    case 0x7A: view_scroll_by(-3 * view_font(ST_NORMAL, 0)->lineh); return FALSE;
-    case 0x7B: view_scroll_by(3 * view_font(ST_NORMAL, 0)->lineh); return FALSE;
+    case 0x7A:                      /* Rad; mit Strg: Zoom */
+    case 0x7B:
+        if (ctrl)
+            ui_run(c == 0x7A ? "view.zoomIn" : "view.zoomOut");
+        else
+            view_scroll_by((c == 0x7A ? -3 : 3) * view_font(ST_NORMAL, 0)->lineh);
+        return FALSE;
     case 0x52:                      /* Umschalt+F3: Gross/Klein wechseln */
         if (shift)
             ui_cycle_case();
@@ -292,6 +297,7 @@ static int app_main(int argc, char **argv)
         } else file = argv[i];
     }
     ui_set_lang(lang);
+    ui_load_zoom();
     if (want < 0 && !bm) {              /* gespeicherter Modus; beim ersten Start fragen */
         char b[16];
         LONG n = GetVar((STRPTR)"AmiWordCraft/screenmode", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY);
