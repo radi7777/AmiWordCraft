@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Werkzeug fuer beide Test-Amigas ueber amiagent.
+
+  tools/ami.py <030|pi> deploy            Programm + Fonts nach Work:AmiWordCraft/
+  tools/ami.py <030|pi> sh '<Befehl>'     AmigaDOS-Befehl
+  tools/ami.py <030|pi> shot <datei.png>  Bildschirmfoto (vorderster Screen)
+  tools/ami.py <030|pi> key esc | type 'Text' | click x y
+Token kommen aus .mcp.json (030) bzw. ~/.claude.json (pi) - nicht im Repo.
+"""
+import json, os, sys
+SRV = os.environ.get("AMIMCP_SERVER", os.path.expanduser("~/Documents/CLAUDE/AmiHomeassist/amimcp/server"))
+sys.path.insert(0, SRV)
+sys.path.insert(0, os.path.join(SRV, '..'))
+from amiga import Amiga          # noqa: E402
+import png                       # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+def client(which):
+    if which == "030":
+        env = json.load(open(os.path.join(ROOT, ".mcp.json")))["mcpServers"]["amiga030"]["env"]
+    else:
+        env = json.load(open(os.path.expanduser("~/.claude.json")))["mcpServers"]["amiga"]["env"]
+    return Amiga(host=env["AMIGA_HOST"], port=int(env["AMIGA_PORT"]), token=env["AMIGA_TOKEN"], timeout=60)
+
+def sh(a, cmd, timeout=120):
+    rc, out = a.exec_command(cmd, timeout=timeout)
+    return f"[rc {rc}]\n{out}"
+
+def main():
+    which, op = sys.argv[1], sys.argv[2]
+    a = client(which)
+    if op == "deploy":
+        exe = "AmiWordCraft030" if which == "030" else "AmiWordCraft"
+        a.exec_command("MakeDir >NIL: Work:AmiWordCraft Work:AmiWordCraft/fonts")
+        files = [(f"build/{exe}", f"Work:AmiWordCraft/{exe}")]
+        for f in sorted(os.listdir(os.path.join(ROOT, "build/fonts"))):
+            files.append((f"build/fonts/{f}", f"Work:AmiWordCraft/fonts/{f}"))
+        for src, dst in files:
+            data = open(os.path.join(ROOT, src), "rb").read()
+            a.write_file(dst, data)
+            print(f"{dst}: {len(data)} bytes")
+        a.exec_command(f"Protect Work:AmiWordCraft/{exe} +rwed")
+    elif op == "sh":
+        print(sh(a, sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 120))
+    elif op == "key":                  # tools/ami.py pi key esc
+        a.input_key(sys.argv[3])
+    elif op == "type":                 # tools/ami.py 030 type 'Hallo'
+        a.input_text(sys.argv[3])
+    elif op == "click":                # tools/ami.py 030 click x y
+        a.input_click(int(sys.argv[3]), int(sys.argv[4]))
+    elif op == "shot":
+        s = a.screenshot()
+        out = sys.argv[3]
+        open(out, "wb").write(png.screenshot_png(s))
+        print(out, s.width, s.height)
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,495 @@
+/*
+ * gfx.c - Bildschirm und Zeichnen, zwei Backends
+ *
+ * RTG: ARGB32-Hintergrundpuffer im Fast-RAM, Uebertragung per
+ *      p96WritePixelArray (Fallback CyberGraphX WritePixelArray).
+ * ECS: eigener Screen PAL Hires-Interlace 640x512, 2 Bitplanes.
+ *      Gezeichnet wird planar in einen Puffer im Fast-RAM, gflusht werden
+ *      nur geaenderte Rechtecke (Worte) per CPU ins Chip-RAM.
+ */
+#include <exec/types.h>
+#include <exec/memory.h>
+#include <intuition/intuition.h>
+#include <intuition/screens.h>
+#include <graphics/modeid.h>
+#include <graphics/displayinfo.h>
+#include <devices/timer.h>
+#include <libraries/Picasso96.h>
+#include <cybergraphx/cybergraphics.h>
+#include <proto/exec.h>
+#include <proto/intuition.h>
+#include <proto/graphics.h>
+#include <proto/timer.h>
+#include <proto/Picasso96.h>
+#include <proto/cybergraphics.h>
+#include <string.h>
+#include "awc.h"
+
+LONG SW, SH, gfx_mode;
+struct Window *win;
+struct Library *P96Base, *CyberGfxBase;
+static struct Screen *scr;
+
+static LONG cx0, cy0, cx1, cy1;     /* Clip, x1/y1 exklusiv */
+
+/* ---- Farben ---- */
+static const ULONG rtg_col[C_NUM] = {
+    0xFFF3F3F3, /* C_CHROME */
+    0xFFE6E6E6, /* C_CANVAS */
+    0xFFFFFFFF, /* C_PAPER */
+    0xFF1A1A1A, /* C_TEXT */
+    0xFF242424, /* C_UITEXT */
+    0xFF616161, /* C_UIDIM */
+    0xFF185ABD, /* C_ACCENT */
+    0xFF0F4761, /* C_HEADING */
+    0xFFFFFFFF, /* C_FIELD */
+    0xFFD1D1D1, /* C_SEP */
+    0xFFC8C8C8, /* C_SHADOW */
+    0xFFF3F3F3, /* C_STATUS */
+};
+/* ECS-Index: 0 Hellgrau, 1 Schwarz, 2 Weiss, 3 Blau */
+static const UBYTE ecs_col[C_NUM] = {
+    0, 0, 2, 1, 1, 1, 3, 3, 2, 2, 0, 0
+};
+static const ULONG ecs_rgb[4] = { 0xB8B8B8, 0x000000, 0xFFFFFF, 0x2A5BB0 };
+
+/* ======================= RTG ======================= */
+static ULONG *bb;
+
+static void rtg_fill(LONG x0, LONG y0, LONG x1, LONG y1, ULONG c)
+{
+    LONG y, x;
+    for (y = y0; y < y1; y++) {
+        ULONG *p = bb + y * SW + x0;
+        for (x = x1 - x0; x > 0; x--)
+            *p++ = c;
+    }
+}
+
+static void rtg_glyph(LONG x, LONG y, Glyph *g, ULONG c)
+{
+    LONG i, j, i0 = 0, j0 = 0, i1 = g->w, j1 = g->h;
+    LONG cr = (c >> 16) & 255, cg = (c >> 8) & 255, cb = c & 255;
+    if (x < cx0) i0 = cx0 - x;
+    if (y < cy0) j0 = cy0 - y;
+    if (x + i1 > cx1) i1 = cx1 - x;
+    if (y + j1 > cy1) j1 = cy1 - y;
+    for (j = j0; j < j1; j++) {
+        const UBYTE *s = g->cov + j * g->w;
+        ULONG *d = bb + (y + j) * SW + x;
+        for (i = i0; i < i1; i++) {
+            LONG a = s[i], r, gg, b;
+            ULONG v;
+            if (!a)
+                continue;
+            if (a == 255) {
+                d[i] = c;
+                continue;
+            }
+            v = d[i];
+            r = (v >> 16) & 255; gg = (v >> 8) & 255; b = v & 255;
+            r  += ((cr - r) * a) >> 8;
+            gg += ((cg - gg) * a) >> 8;
+            b  += ((cb - b) * a) >> 8;
+            d[i] = 0xFF000000 | ((ULONG)r << 16) | ((ULONG)gg << 8) | (ULONG)b;
+        }
+    }
+}
+
+static void rtg_flush(LONG x, LONG y, LONG w, LONG h)
+{
+    if (P96Base) {
+        struct RenderInfo ri;
+        ri.Memory = bb;
+        ri.BytesPerRow = SW * 4;
+        ri.pad = 0;
+        ri.RGBFormat = RGBFB_A8R8G8B8;
+        p96WritePixelArray(&ri, x, y, win->RPort, x, y, w, h);
+    } else
+        WritePixelArray(bb, x, y, SW * 4, win->RPort, x, y, w, h, RECTFMT_ARGB);
+}
+
+/* ======================= ECS ======================= */
+static UBYTE *pl[2];        /* planarer Puffer im Fast-RAM */
+static LONG bpr;            /* Bytes pro Zeile im Puffer */
+
+/* erlaubte Bits des Wortes wi nach Clip */
+static inline UWORD clipw(LONG wi)
+{
+    LONG lo = wi << 4;
+    UWORD m = 0xFFFF;
+    if (lo >= cx1 || lo + 16 <= cx0)
+        return 0;
+    if (cx0 > lo)
+        m &= 0xFFFF >> (cx0 - lo);
+    if (cx1 < lo + 16)
+        m &= (UWORD)(0xFFFF << (lo + 16 - cx1));
+    return m;
+}
+
+static inline void put(LONG y, LONG wi, UWORD m, LONG c)
+{
+    UWORD *p0 = (UWORD *)(pl[0] + y * bpr) + wi;
+    UWORD *p1 = (UWORD *)(pl[1] + y * bpr) + wi;
+    if (c & 1) *p0 |= m; else *p0 &= ~m;
+    if (c & 2) *p1 |= m; else *p1 &= ~m;
+}
+
+static void ecs_fill(LONG x0, LONG y0, LONG x1, LONG y1, LONG c)
+{
+    LONG y, wi, w0 = x0 >> 4, w1 = (x1 - 1) >> 4;
+    for (wi = w0; wi <= w1; wi++) {
+        UWORD m = clipw(wi);
+        LONG lo = wi << 4;
+        if (x0 > lo) m &= 0xFFFF >> (x0 - lo);
+        if (x1 < lo + 16) m &= (UWORD)(0xFFFF << (lo + 16 - x1));
+        if (!m)
+            continue;
+        for (y = y0; y < y1; y++)
+            put(y, wi, m, c);
+    }
+}
+
+/* eine Maskenzeile (32 Pixel, MSB links) an x setzen */
+static inline void ecs_row(LONG y, LONG x, ULONG mask, LONG c)
+{
+    LONG wi = x >> 4, sh = x & 15;
+    ULONG hi = mask >> sh;
+    UWORD m;
+    if (!mask)
+        return;
+    if ((m = (UWORD)(hi >> 16) & clipw(wi)))
+        put(y, wi, m, c);
+    if ((m = (UWORD)hi & clipw(wi + 1)))
+        put(y, wi + 1, m, c);
+    if (sh && (m = (UWORD)(mask << (16 - sh)) & clipw(wi + 2)))
+        put(y, wi + 2, m, c);
+}
+
+/* ein Wort beider Planes: F = Vordergrund, M = Halbton */
+#define PUT2(k, F, M) do { UWORD f_ = (F), m_ = (M), a_ = f_ | m_; \
+        if (a_) { \
+            r0[k] = (r0[k] & ~a_) | (f_ & c0) | (m_ & h0); \
+            r1[k] = (r1[k] & ~a_) | (f_ & c1) | (m_ & h1); } } while (0)
+
+static void ecs_glyph(LONG x, LONG y, Glyph *g, LONG c, LONG mid)
+{
+    LONG j, wi = x >> 4, sh = x & 15, gw = g->w > 32 ? 32 : g->w;
+    UWORD c0 = c & 1 ? 0xFFFF : 0, c1 = c & 2 ? 0xFFFF : 0;
+    UWORD h0 = mid & 1 ? 0xFFFF : 0, h1 = mid & 2 ? 0xFFFF : 0;
+    ULONG *mf = mid >= 0 ? g->m_full : g->m_mono, *mm = g->m_mid;
+    if (x < cx0 || x + gw > cx1) {          /* Rand: langsamer Weg mit Clip */
+        for (j = 0; j <= g->h; j++) {
+            LONG yy = y + j;
+            if (yy < cy0 || yy >= cy1)
+                continue;
+            if (mid >= 0)
+                ecs_row(yy, x, mm[j], mid);
+            ecs_row(yy, x, mf[j], c);
+        }
+        return;
+    }
+    for (j = 0; j <= g->h; j++) {
+        LONG yy = y + j;
+        ULONG f, m;
+        UWORD *r0, *r1;
+        if (yy < cy0 || yy >= cy1)
+            continue;
+        f = mf[j];
+        m = mid >= 0 ? mm[j] : 0;
+        if (!(f | m))
+            continue;
+        r0 = (UWORD *)(pl[0] + yy * bpr) + wi;
+        r1 = (UWORD *)(pl[1] + yy * bpr) + wi;
+        {
+            ULONG fh = f >> sh, mh = m >> sh;
+            PUT2(0, fh >> 16, mh >> 16);
+            PUT2(1, fh, mh);
+            if (sh)
+                PUT2(2, f << (16 - sh), m << (16 - sh));
+        }
+    }
+}
+
+static void ecs_flush(LONG x, LONG y, LONG w, LONG h)
+{
+    struct BitMap *bm = scr->RastPort.BitMap;
+    LONG k, j, b0 = (x >> 4) << 1, b1 = ((x + w + 15) >> 4) << 1;
+    WaitBlit();
+    for (k = 0; k < 2; k++)
+        for (j = y; j < y + h; j++) {
+            ULONG *s = (ULONG *)(pl[k] + j * bpr + b0);
+            ULONG *d = (ULONG *)(bm->Planes[k] + j * bm->BytesPerRow + b0);
+            LONG n = (b1 - b0) >> 1;    /* Worte */
+            while (n >= 2) { *d++ = *s++; n -= 2; }
+            if (n)
+                *(UWORD *)d = *(UWORD *)s;
+        }
+}
+
+/* ======================= gemeinsam ======================= */
+void gfx_clip(LONG x0, LONG y0, LONG x1, LONG y1)
+{
+    cx0 = x0 < 0 ? 0 : x0;
+    cy0 = y0 < 0 ? 0 : y0;
+    cx1 = x1 > SW ? SW : x1;
+    cy1 = y1 > SH ? SH : y1;
+}
+
+void gfx_noclip(void)
+{
+    gfx_clip(0, 0, SW, SH);
+}
+
+void gfx_fill(LONG x, LONG y, LONG w, LONG h, LONG col)
+{
+    LONG x1 = x + w, y1 = y + h;
+    if (x < cx0) x = cx0;
+    if (y < cy0) y = cy0;
+    if (x1 > cx1) x1 = cx1;
+    if (y1 > cy1) y1 = cy1;
+    if (x >= x1 || y >= y1)
+        return;
+    if (gfx_mode == GFX_RTG)
+        rtg_fill(x, y, x1, y1, rtg_col[col]);
+    else
+        ecs_fill(x, y, x1, y1, ecs_col[col]);
+}
+
+void gfx_glyph(LONG x, LONG y, Glyph *g, LONG col, LONG mid)
+{
+    if (gfx_mode == GFX_RTG) {
+        if (g->cov)
+            rtg_glyph(x, y, g, rtg_col[col]);
+    } else if (g->m_full)
+        ecs_glyph(x, y, g, ecs_col[col], mid >= 0 ? ecs_col[mid] : -1);
+}
+
+void gfx_flush(LONG x, LONG y, LONG w, LONG h)
+{
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > SW) w = SW - x;
+    if (y + h > SH) h = SH - y;
+    if (w <= 0 || h <= 0)
+        return;
+    if (gfx_mode == GFX_RTG)
+        rtg_flush(x, y, w, h);
+    else
+        ecs_flush(x, y, w, h);
+}
+
+void gfx_scroll(LONG x, LONG y, LONG w, LONG h, LONG dy)
+{
+    LONG j, n, ad = dy < 0 ? -dy : dy;
+    if (x < cx0) { w -= cx0 - x; x = cx0; }
+    if (x + w > cx1) w = cx1 - x;
+    if (y < 0) { h += y; y = 0; }
+    if (y + h > SH) h = SH - y;
+    if (w <= 0 || ad >= h)
+        return;
+    n = h - ad;                             /* bewegte Zeilen */
+    if (gfx_mode == GFX_RTG) {
+        for (j = 0; j < n; j++) {
+            LONG r = dy > 0 ? n - 1 - j : j;    /* Reihenfolge je Richtung */
+            LONG src = dy > 0 ? y + r : y + ad + r, dst = src + dy;
+            memmove(bb + dst * SW + x, bb + src * SW + x, w * 4);
+        }
+        /* PiStorm-RTG: Blitter (ClipBlit) war langsamer als neu uebertragen */
+        rtg_flush(x, dy > 0 ? y + ad : y, w, n);
+        return;
+    } else {
+        LONG b0 = (x >> 4) << 1, b1 = ((x + w + 15) >> 4) << 1, k;
+        for (k = 0; k < 2; k++)
+            for (j = 0; j < n; j++) {
+                LONG r = dy > 0 ? n - 1 - j : j;
+                LONG src = dy > 0 ? y + r : y + ad + r, dst = src + dy;
+                memmove(pl[k] + dst * bpr + b0, pl[k] + src * bpr + b0, b1 - b0);
+            }
+        /* der Blitter arbeitet auf ganzen Worten: Rand mitnehmen */
+        w = (b1 - b0) << 3;
+        x = b0 << 3;
+    }
+    ClipBlit(win->RPort, x, dy > 0 ? y : y + ad, win->RPort, x, dy > 0 ? y + ad : y, w, n, 0xC0);
+}
+
+const char *gfx_name(void)
+{
+    if (gfx_mode == GFX_ECS)
+        return "ECS";
+    return P96Base ? "RTG P96" : "RTG CGX";
+}
+
+static BOOL open_window(void)
+{
+    win = OpenWindowTags(NULL,
+        WA_CustomScreen, (ULONG)scr,
+        WA_Left, 0, WA_Top, 0, WA_Width, SW, WA_Height, SH,
+        WA_Backdrop, TRUE, WA_Borderless, TRUE,
+        WA_Activate, TRUE, WA_RMBTrap, TRUE,
+        WA_IDCMP, IDCMP_VANILLAKEY | IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS,
+        TAG_DONE);
+    return win != NULL;
+}
+
+static BOOL open_ecs(void)
+{
+    static ULONG pal[1 + 4 * 3 + 1];
+    ULONG id = PAL_MONITOR_ID | HIRESLACE_KEY;
+    LONG i, h = 512;
+    pal[0] = 4L << 16;
+    for (i = 0; i < 4; i++) {
+        pal[1 + i * 3] = ((ecs_rgb[i] >> 16) & 255) * 0x01010101;
+        pal[2 + i * 3] = ((ecs_rgb[i] >> 8) & 255) * 0x01010101;
+        pal[3 + i * 3] = (ecs_rgb[i] & 255) * 0x01010101;
+    }
+    pal[13] = 0;
+    if (ModeNotAvailable(id)) {
+        id = HIRESLACE_KEY;
+        h = 400;
+    }
+    scr = OpenScreenTags(NULL,
+        SA_DisplayID, id,
+        SA_Width, 640, SA_Height, h, SA_Depth, 2,
+        SA_Colors32, (ULONG)pal,
+        SA_Quiet, TRUE, SA_ShowTitle, FALSE,
+        SA_Type, CUSTOMSCREEN, SA_Draggable, FALSE,
+        SA_Interleaved, FALSE,
+        SA_Title, (ULONG)"AmiWordCraft",
+        TAG_DONE);
+    if (!scr)
+        return FALSE;
+    SW = scr->Width & ~15;
+    SH = scr->Height;
+    bpr = SW >> 3;
+    for (i = 0; i < 2; i++)
+        if (!(pl[i] = AllocVec(bpr * SH, MEMF_ANY | MEMF_CLEAR)))
+            return FALSE;
+    gfx_mode = GFX_ECS;
+    return open_window();
+}
+
+static BOOL open_rtg(void)
+{
+    struct Screen *wb = LockPubScreen(NULL);
+    struct TagItem t[5];
+    ULONG id;
+    if (!wb)
+        return FALSE;
+    SW = wb->Width > 1920 ? 1920 : wb->Width;
+    SH = wb->Height > 1080 ? 1080 : wb->Height;
+    UnlockPubScreen(NULL, wb);
+    if (P96Base) {
+        t[0].ti_Tag = P96BIDTAG_NominalWidth;  t[0].ti_Data = SW;
+        t[1].ti_Tag = P96BIDTAG_NominalHeight; t[1].ti_Data = SH;
+        t[2].ti_Tag = P96BIDTAG_Depth;         t[2].ti_Data = 32;
+        t[3].ti_Tag = P96BIDTAG_FormatsAllowed;
+        t[3].ti_Data = RGBFF_A8R8G8B8 | RGBFF_B8G8R8A8 | RGBFF_R8G8B8A8;
+        t[4].ti_Tag = TAG_DONE;
+        id = p96BestModeIDTagList(t);
+    } else {
+        t[0].ti_Tag = CYBRBIDTG_NominalWidth;  t[0].ti_Data = SW;
+        t[1].ti_Tag = CYBRBIDTG_NominalHeight; t[1].ti_Data = SH;
+        t[2].ti_Tag = CYBRBIDTG_Depth;         t[2].ti_Data = 32;
+        t[3].ti_Tag = TAG_DONE;
+        id = BestCModeIDTagList(t);
+    }
+    if (id == (ULONG)INVALID_ID)
+        return FALSE;
+    scr = OpenScreenTags(NULL,
+        SA_DisplayID, id,
+        SA_Width, SW, SA_Height, SH, SA_Depth, 24,
+        SA_Quiet, TRUE, SA_ShowTitle, FALSE,
+        SA_Type, CUSTOMSCREEN,
+        SA_Title, (ULONG)"AmiWordCraft",
+        SA_LikeWorkbench, TRUE,
+        TAG_DONE);
+    if (!scr)
+        return FALSE;
+    SW = scr->Width;
+    SH = scr->Height;
+    if (!(bb = AllocVec(SW * SH * 4, MEMF_ANY)))
+        return FALSE;
+    gfx_mode = GFX_RTG;
+    return open_window();
+}
+
+/* Workbench auf RTG? (dann gibt es eine Grafikkarte) */
+static BOOL wb_is_rtg(void)
+{
+    struct Screen *wb = LockPubScreen(NULL);
+    BOOL r = FALSE;
+    if (wb) {
+        r = GetBitMapAttr(wb->RastPort.BitMap, BMA_DEPTH) > 8;
+        UnlockPubScreen(NULL, wb);
+    }
+    return r;
+}
+
+BOOL gfx_open(LONG want)
+{
+    P96Base = OpenLibrary("Picasso96API.library", 2);
+    if (!P96Base)
+        CyberGfxBase = OpenLibrary("cybergraphics.library", 41);
+    if (want < 0)
+        want = (P96Base || CyberGfxBase) && wb_is_rtg() ? GFX_RTG : GFX_ECS;
+    if (want == GFX_RTG && (P96Base || CyberGfxBase)) {
+        if (open_rtg())
+            goto ok;
+        gfx_close();
+        P96Base = OpenLibrary("Picasso96API.library", 2);
+        if (!P96Base)
+            CyberGfxBase = OpenLibrary("cybergraphics.library", 41);
+    }
+    if (!open_ecs())
+        return FALSE;
+ok:
+    gfx_noclip();
+    return TRUE;
+}
+
+void gfx_close(void)
+{
+    LONG i;
+    if (win) { CloseWindow(win); win = NULL; }
+    if (scr) { CloseScreen(scr); scr = NULL; }
+    if (bb) { FreeVec(bb); bb = NULL; }
+    for (i = 0; i < 2; i++)
+        if (pl[i]) { FreeVec(pl[i]); pl[i] = NULL; }
+    if (P96Base) { CloseLibrary(P96Base); P96Base = NULL; }
+    if (CyberGfxBase) { CloseLibrary(CyberGfxBase); CyberGfxBase = NULL; }
+}
+
+/* ======================= Zeit ======================= */
+struct Device *TimerBase;
+static struct timerequest tr;
+static ULONG efreq;
+
+BOOL tmr_open(void)
+{
+    struct EClockVal ev;
+    if (OpenDevice("timer.device", UNIT_ECLOCK, (struct IORequest *)&tr, 0))
+        return FALSE;
+    TimerBase = tr.tr_node.io_Device;
+    efreq = ReadEClock(&ev);
+    return TRUE;
+}
+
+void tmr_close(void)
+{
+    if (TimerBase) {
+        CloseDevice((struct IORequest *)&tr);
+        TimerBase = NULL;
+    }
+}
+
+ULONG tmr_us(void)
+{
+    struct EClockVal ev;
+    unsigned long long t;
+    if (!TimerBase)
+        return 0;
+    ReadEClock(&ev);
+    t = ((unsigned long long)ev.ev_hi << 32) | ev.ev_lo;
+    return (ULONG)(t * 1000000ULL / efreq);
+}

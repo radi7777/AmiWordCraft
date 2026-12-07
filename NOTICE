@@ -1,0 +1,12 @@
+AmiWordCraft
+Copyright (c) 2026 radi7777 - MIT License (see LICENSE)
+
+AmiWordCraft is an independent reimplementation for AmigaOS, inspired by and
+modelled on WordCraft (https://github.com/storytold/wordcraft) by the ArtCraft
+team, which is licensed MIT OR Apache-2.0. Upstream data (command ids, ribbon
+layout, feature catalog, translations) is taken from the revision in
+upstream.rev. AmiWordCraft is not affiliated with the ArtCraft team.
+
+Third-party components:
+- stb_truetype (Sean Barrett) - Public Domain / MIT (third_party/stb)
+- Source Sans 3 (Adobe) - SIL Open Font License 1.1 (assets/fonts/OFL-SourceSans3.txt)

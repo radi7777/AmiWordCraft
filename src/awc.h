@@ -1,0 +1,92 @@
+/*
+ * awc.h - AmiWordCraft, gemeinsame Definitionen
+ *
+ * Zwei Builds aus einem Quellbaum:
+ *   AmiWordCraft     68040 + FPU (PiStorm/Emu68), RTG
+ *   AmiWordCraft030  68020/030 ohne FPU, ECS 4 Farben oder RTG
+ * Layout und Zeichnen rechnen nur mit Ganzzahlen (1/64 Pixel).
+ */
+#ifndef AWC_H
+#define AWC_H
+
+#include <exec/types.h>
+
+/* ---- Logische Farben ----
+ * RTG bildet sie auf ARGB ab, ECS auf 4 Paletteneintraege:
+ *   0 Hellgrau (Rahmen, Ribbon, Arbeitsflaeche)  1 Schwarz (Text)
+ *   2 Weiss (Papier, Felder)                       3 Blau (Akzent) */
+enum {
+    C_CHROME,       /* Titel-, Tab- und Ribbonflaeche */
+    C_CANVAS,       /* Flaeche hinter der Seite */
+    C_PAPER,        /* Seite */
+    C_TEXT,         /* Dokumenttext */
+    C_UITEXT,       /* Beschriftungen */
+    C_UIDIM,        /* Gruppennamen, Statusleiste */
+    C_ACCENT,       /* aktiver Tab, Hervorhebung */
+    C_HEADING,      /* Ueberschriften */
+    C_FIELD,        /* Eingabefelder, Galerie */
+    C_SEP,          /* senkrechte Trenner */
+    C_SHADOW,       /* Seitenschatten (nur RTG sichtbar) */
+    C_STATUS,       /* Statusleiste */
+    C_NUM
+};
+
+#define GFX_ECS 0
+#define GFX_RTG 1
+
+extern LONG SW, SH;         /* Bildschirmgroesse */
+extern LONG gfx_mode;       /* GFX_ECS / GFX_RTG */
+extern struct Window *win;
+
+/* gfx.c */
+BOOL gfx_open(LONG want);   /* want: -1 automatisch, sonst GFX_ECS/GFX_RTG */
+void gfx_close(void);
+void gfx_clip(LONG x0, LONG y0, LONG x1, LONG y1);
+void gfx_noclip(void);
+void gfx_fill(LONG x, LONG y, LONG w, LONG h, LONG col);
+void gfx_flush(LONG x, LONG y, LONG w, LONG h);
+/* Rechteck um dy Zeilen verschieben (Puffer + Bildschirm, Blitter) */
+void gfx_scroll(LONG x, LONG y, LONG w, LONG h, LONG dy);
+const char *gfx_name(void);
+
+/* Zeitmessung in Mikrosekunden (timer.device EClock) */
+BOOL  tmr_open(void);
+void  tmr_close(void);
+ULONG tmr_us(void);
+
+/* font.c */
+typedef struct Glyph {
+    WORD  w, h;             /* Bitmapgroesse */
+    WORD  xoff, yoff;       /* Versatz zur Grundlinie */
+    LONG  adv;              /* Vorschub in 1/64 Pixel */
+    UBYTE *cov;             /* RTG: Deckung 0..255, w*h */
+    ULONG *m_full;          /* ECS: Masken je Zeile (h+1), MSB = links */
+    ULONG *m_mid;           /*      Halbton (Kantenglaettung, Deflicker) */
+    ULONG *m_mono;          /*      einfarbig, wenn kein Halbton passt */
+} Glyph;
+
+typedef struct Font {
+    UBYTE *data;
+    void  *info;            /* stbtt_fontinfo */
+    LONG  px;               /* Pixelgroesse (em) */
+    LONG  ascent, descent, lineh;   /* Pixel */
+    LONG  scale16;          /* Skalierung * 65536 */
+    Glyph *g[256];          /* Latin-1 (M0) */
+    char  path[100];
+    BOOL  dirty;            /* neue Glyphen, Cache-Datei schreiben */
+} Font;
+
+Font  *font_load(const char *path, LONG px);
+void   font_flush(Font *f);          /* Cache leeren und von Disk neu laden */
+void   font_free(Font *f);
+Glyph *font_glyph(Font *f, UBYTE c);
+LONG   font_width(Font *f, const UBYTE *s, LONG n);    /* 1/64 px */
+/* zeichnet Text, gibt neue x-Position in 1/64 px zurueck.
+   mid: Farbe fuer Halbton-Pixel (ECS) oder -1 */
+LONG   font_draw(Font *f, LONG x64, LONG y, const UBYTE *s, LONG n, LONG col, LONG mid);
+LONG   font_text(Font *f, LONG x, LONG y, const char *s, LONG col, LONG mid);
+
+/* gfx.c, von font.c benutzt */
+void gfx_glyph(LONG x, LONG y, Glyph *g, LONG col, LONG mid);
+
+#endif
