@@ -21,10 +21,11 @@
 #include "doc.h"
 #include "view.h"
 #include "ui.h"
+#include "tpl.h"
 #include "i18n_tab.h"
 
 /* ---------- Sprache ---------- */
-static BOOL lang_de;
+BOOL lang_de;
 
 void ui_set_lang(LONG de)
 {
@@ -71,7 +72,7 @@ static void fmt1(char *out, const char *pat, const char *name, LONG v)
 }
 
 /* ---------- Masse ---------- */
-static Font *fui, *fuib, *fuii;
+Font *fui, *fuib, *fuii;
 static LONG y_tabs, y_rib, y_rib1, y_ruler, y_stat, gapx;
 char ui_file[256];
 ULONG ui_t_last, ui_t_sum, ui_t_max, ui_t_n;
@@ -99,6 +100,7 @@ BOOL ui_setup(void)
 
 void ui_free(void)
 {
+    bs_free();
     if (fuii && fuii != fui) font_free(fuii);
     font_free(fui);
     font_free(fuib);
@@ -1304,6 +1306,7 @@ static void cmd_nothing(void) { }
 /* ---------- Dateien ---------- */
 BOOL ui_quit_req;
 
+LONG ui_ask_save(void);
 static LONG ask_save(void)
 {
     char body[200];
@@ -1344,6 +1347,7 @@ static void load_into(const char *path)
         D = n;
     }
     strncpy(ui_file, path, sizeof(ui_file) - 1);
+    bs_recent_add(ui_file);
     scrolly = 0;
     ui_draw_all();
 }
@@ -1384,9 +1388,28 @@ BOOL ui_save(BOOL as)
         return FALSE;
     }
     strncpy(ui_file, path, sizeof(ui_file) - 1);
+    bs_recent_add(ui_file);
     D->modified = 0;
     ui_title();
     return TRUE;
+}
+
+LONG ui_ask_save(void) { return ask_save(); }
+
+/* Neues Dokument aus einer Vorlage: 0 leer, 1 Beispiel, 2 Brief */
+void ui_new_from(LONG kind)
+{
+    Doc *n = doc_new();
+    if (!n)
+        return;
+    if (kind == 1)
+        tpl_sample(n);
+    else if (kind == 2)
+        tpl_letter(n, lang_de);
+    doc_free(D);
+    D = n;
+    ui_file[0] = 0;
+    scrolly = 0;
 }
 
 static void cmd_save(void)   { ui_save(FALSE); }
@@ -1427,7 +1450,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "para.bullets", cmd_bullets }, { "para.numbering", cmd_numbering },
     { "para.indent", cmd_indent }, { "para.outdent", cmd_outdent },
     { "insert.pageNumber", cmd_pagenum },
-    { "ui.tab", cmd_tab }, { "insert.pageBreak", cmd_pagebreak }, { "insert.blankPage", cmd_blankpage },
+    { "file.backstage", bs_run }, { "ui.tab", cmd_tab }, { "insert.pageBreak", cmd_pagebreak }, { "insert.blankPage", cmd_blankpage },
     { "insert.dateTime", cmd_datetime }, { "layout.margins", cmd_margins },
     { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
@@ -1525,7 +1548,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Numbering")), 0, "para.numbering");
     nmadd(NM_ITEM, L1(T("Increase Indent")), 0, "para.indent");
     nmadd(NM_ITEM, L1(T("Decrease Indent")), 0, "para.outdent");
-    if (!(vi = GetVisualInfo(scr, TAG_DONE)))
+    if (!(vi = GetVisualInfoA(scr, NULL)   /* Varargs-Form: 27 s beim ersten Aufruf auf dem 030 */))
         return FALSE;
     if (!(menu = CreateMenus(nm, TAG_DONE)))
         return FALSE;

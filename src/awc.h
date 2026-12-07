@@ -32,6 +32,9 @@ enum {
     C_SELTEXT,      /* Auswahl Text */
     C_BTNON,        /* aktiver Knopf */
     C_THUMB,        /* Rollbalken */
+    C_SIDE,         /* Backstage: Leiste */
+    C_SIDEHOT,      /* Backstage: gewaehlter Eintrag */
+    C_SIDEDIM,      /* Backstage: gesperrter Eintrag */
     C_NUM
 };
 

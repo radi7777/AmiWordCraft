@@ -50,10 +50,13 @@ static const ULONG rtg_col[C_NUM] = {
     0xFF1A1A1A, /* C_SELTEXT */
     0xFFC5D7EE, /* C_BTNON */
     0xFFB4B4B4, /* C_THUMB */
+    0xFF3B5BDB, /* C_SIDE */
+    0xFF5D79E6, /* C_SIDEHOT */
+    0xFF9FB0F0, /* C_SIDEDIM */
 };
 /* ECS-Index: 0 Hellgrau, 1 Schwarz, 2 Weiss, 3 Blau */
 static const UBYTE ecs_col[C_NUM] = {
-    0, 0, 2, 1, 1, 1, 3, 3, 2, 2, 0, 0, 3, 2, 2, 2
+    0, 0, 2, 1, 1, 1, 3, 3, 2, 2, 0, 0, 3, 2, 2, 2, 3, 3, 0
 };
 static const ULONG ecs_rgb[4] = { 0xB8B8B8, 0x000000, 0xFFFFFF, 0x2A5BB0 };
 

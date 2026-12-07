@@ -12,7 +12,7 @@ LD040   = -noixemul -mcpu=68020 -m68881
 LD030   = -noixemul -m68030 -msoft-float
 LDLIBS  = -lamiga -lm
 
-SRCS    = main gfx font stb_impl doc view ui sys
+SRCS    = main gfx font stb_impl doc view ui sys tpl bs
 B       = build
 OBJ040  = $(SRCS:%=$(B)/o040/%.o)
 OBJ030  = $(SRCS:%=$(B)/o030/%.o)

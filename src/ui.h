@@ -7,6 +7,8 @@
 const char *T(const char *s);
 
 extern char  ui_file[256];
+extern BOOL  lang_de;
+extern Font *fui, *fuib, *fuii;
 extern BOOL  ui_quit_req;
 extern ULONG ui_t_last, ui_t_sum, ui_t_max, ui_t_n;
 
@@ -30,6 +32,13 @@ void ui_move(LONG dir, BOOL extend);
 void ui_set_sel(Pos anchor, Pos caret);
 BOOL ui_save(BOOL as);
 void ui_open_file(const char *path);
+LONG ui_ask_save(void);         /* 0 = abgebrochen */
+void ui_new_from(LONG kind);    /* 0 leer, 1 Beispiel, 2 Brief (ohne Neuzeichnen) */
+
+/* bs.c - Backstage (Reiter "Datei") */
+void bs_run(void);
+void bs_recent_add(const char *path);
+void bs_free(void);
 BOOL ui_menus(struct Screen *scr);
 void ui_menus_free(void);
 void ui_menupick(UWORD code);

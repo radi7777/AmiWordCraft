@@ -10,3 +10,8 @@
 	Shrink Font	Schrift verkleinern
 	Light Green	Hellgrün
 	Not available in this version yet.	In dieser Version noch nicht verfügbar.
+	A word processor for AmigaOS 3 in the spirit of WordCraft.	Eine Textverarbeitung für AmigaOS 3 im Stil von WordCraft.
+	Font: Source Sans 3 (SIL Open Font License).	Schrift: Source Sans 3 (SIL Open Font License).
+	Native C port of github.com/storytold/wordcraft (MIT/Apache-2.0).	Native C-Portierung von github.com/storytold/wordcraft (MIT/Apache-2.0).
+	Runs on a 68030 with ECS and on PiStorm with RTG.	Läuft auf einem 68030 mit ECS und auf PiStorm mit RTG.
+	Sample document	Beispieldokument
