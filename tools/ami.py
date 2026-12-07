@@ -34,6 +34,9 @@ def main():
         exe = "AmiWordCraft030" if which == "030" else "AmiWordCraft"
         a.exec_command("MakeDir >NIL: Work:AmiWordCraft Work:AmiWordCraft/fonts")
         files = [(f"build/{exe}", f"Work:AmiWordCraft/{exe}")]
+        files.append((f"dist/{exe}.info", f"Work:AmiWordCraft/{exe}.info"))
+        if a.exec_command("List >NIL: Work:AmiWordCraft.info")[0]:     # Schubladen-Icon nur, wenn keins da ist
+            files.append(("dist/drawer.info", "Work:AmiWordCraft.info"))
         for f in sorted(os.listdir(os.path.join(ROOT, "build/fonts"))):
             files.append((f"build/fonts/{f}", f"Work:AmiWordCraft/fonts/{f}"))
         for src, dst in files:

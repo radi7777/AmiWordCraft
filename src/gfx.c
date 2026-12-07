@@ -176,7 +176,8 @@ static inline void put(LONG y, LONG wi, UWORD m, LONG c)
     if (c & 2) *p1 |= m; else *p1 &= ~m;
 }
 
-static void ecs_fill(LONG x0, LONG y0, LONG x1, LONG y1, LONG c)
+/* pat: Pixel mit Farbe c2 statt c (senkrechte Streifen, flimmern im Interlace nicht) */
+static void ecs_fill2(LONG x0, LONG y0, LONG x1, LONG y1, LONG c, UWORD pat, LONG c2)
 {
     LONG y, wi, w0 = x0 >> 4, w1 = (x1 - 1) >> 4;
     for (wi = w0; wi <= w1; wi++) {
@@ -186,9 +187,18 @@ static void ecs_fill(LONG x0, LONG y0, LONG x1, LONG y1, LONG c)
         if (x1 < lo + 16) m &= (UWORD)(0xFFFF << (lo + 16 - x1));
         if (!m)
             continue;
-        for (y = y0; y < y1; y++)
-            put(y, wi, m, c);
+        for (y = y0; y < y1; y++) {
+            if (m & ~pat)
+                put(y, wi, m & ~pat, c);
+            if (m & pat)
+                put(y, wi, m & pat, c2);
+        }
     }
+}
+
+static void ecs_fill(LONG x0, LONG y0, LONG x1, LONG y1, LONG c)
+{
+    ecs_fill2(x0, y0, x1, y1, c, 0, c);
 }
 
 /* eine Maskenzeile (32 Pixel, MSB links) an x setzen */
@@ -317,6 +327,8 @@ void gfx_fill(LONG x, LONG y, LONG w, LONG h, LONG col)
         return;
     if (gfx_mode == GFX_RTG)
         rtg_fill(x, y, x1, y1, rcol(col));
+    else if (col == C_CANVAS)       /* heller als das Ribbon: Grau/Weiss im Wechsel */
+        ecs_fill2(x, y, x1, y1, ecs_col[C_CANVAS], 0x5555, 2);
     else
         ecs_fill(x, y, x1, y1, ecol(col));
 }
