@@ -765,6 +765,14 @@ static void draw_ribbon(LONG mask)
             rfill(x + 4 * 22 - 3, r1 - 1, 22, u + 2, C_BTNON);
         rtext(fui, x + 4 * 22 + 2, r1 + 1, "\xC2\xB6", C_UITEXT, view_show_marks ? C_CHROME : -1);
         radd(x + 4 * 22 - 3, r1 - 1, 22, u + 2, "view.formattingMarks");
+        if (!ecs) {                         /* Sortieren: "AZ" mit Pfeil nach unten */
+            LONG bx = x + 5 * 22, ay = r1 + 2, k;
+            LONG ex = rtext(fui, bx, r1 + 1, "AZ", C_UITEXT, -1);
+            rfill(ex + 3, ay, 1, u - 4, C_ACCENT);
+            for (k = 1; k <= 2; k++)
+                rfill(ex + 3 - k, ay + u - 5 - k, 2 * k + 1, 1, C_ACCENT);
+            radd(bx - 3, r1 - 1, ex - bx + 10, u + 2, "para.sort");
+        }
     }
     for (i = 0; i < 4; i++) {
         LONG bx = x + i * 22;
@@ -785,7 +793,7 @@ static void draw_ribbon(LONG mask)
         linesp_x = bx - 3;
         linesp_y = r2 + u + 2;
     }
-    x += 5 * 22 - 6;
+    x += ecs ? 5 * 22 - 6 : 5 * 22 + 30;
     GROUP_END(N_("Paragraph"));
 
     /* Formatvorlagen */
@@ -1302,6 +1310,17 @@ static void cmd_sup(void)    { toggle(A_SUP); }
 static void cmd_h3(void)     { edit(st_h3); }
 static int f_clear(Doc *d)   { return doc_clear_format(d); }
 static void cmd_clear(void)  { edit(f_clear); }
+static void cmd_sort(void)
+{
+    LONG r = sys_ask(T("Sort the selected paragraphs (without a selection: the whole document)."),
+                     T("Ascending"), T("Descending"), T("Cancel"));
+    Pos oc = D->caret, oa = D->anchor;
+    if (r == 0)
+        return;
+    after_edit(oc, oa, doc_sort_paras(D, r == 2));
+    view_draw_all();
+    view_flush();
+}
 static void tog_fx(UBYTE fx)
 {
     Pos oc = D->caret, oa = D->anchor;
@@ -1359,6 +1378,16 @@ static void cmd_pagenum(void)
     D->modified = 1;
     ar_touch();
     view_draw_all();
+    ui_title();
+}
+
+static void cmd_titlepg(void)
+{
+    D->titlepg = !D->titlepg;
+    D->modified = 1;
+    ar_touch();
+    view_draw_all();
+    view_flush();
     ui_title();
 }
 
@@ -3033,6 +3062,7 @@ static void load_into(const char *path)
         D->pg_w = pg.pg_w; D->pg_h = pg.pg_h;
         D->m_t = pg.m_t; D->m_b = pg.m_b; D->m_l = pg.m_l; D->m_r = pg.m_r;
         D->pagenum = pg.pagenum;
+        D->titlepg = pg.titlepg;
         doc_set_hf(D, 0, pg.hf[0]);
         doc_set_hf(D, 1, pg.hf[1]);
         free(pg.hf[0]);
@@ -3051,6 +3081,7 @@ static void load_into(const char *path)
         doc_replace_all(D, f);
         frag_free(f);
         D->enc = enc;
+        D->titlepg = 0;
         doc_set_hf(D, 0, NULL);
         doc_set_hf(D, 1, NULL);
     } else {
@@ -3076,6 +3107,36 @@ static void cmd_open(void)
         return;
     if (sys_file_req(T("Open"), ui_file, path, FALSE))
         load_into(path);
+}
+
+/* Einfuegen > Text aus Datei: DOCX mit Formatierung, sonst Text */
+static void cmd_insert_file(void)
+{
+    char path[256];
+    LONG len;
+    UBYTE *s;
+    Frag *f = NULL;
+    Pos oc = D->caret, oa = D->anchor;
+    if (!sys_file_req(T("Text from File"), ui_file, path, FALSE) || !(s = sys_load(path, &len)))
+        return;
+    if (docx_sniff(s, len)) {
+        DocxPage pg;
+        if ((f = docx_read(s, len, &pg))) {
+            free(pg.hf[0]);
+            free(pg.hf[1]);
+        }
+    } else if (len)
+        f = frag_from_bytes(s, len, ENC_AUTO, NULL);
+    free(s);
+    if (!f) {
+        if (len)
+            sys_ask(T("The file could not be opened."), "OK", NULL, NULL);
+        return;
+    }
+    after_edit(oc, oa, doc_insert_frag(D, f));
+    frag_free(f);
+    view_draw_all();
+    view_flush();
 }
 
 void ui_open_file(const char *path)
@@ -3263,6 +3324,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.bold", cmd_bold }, { "format.italic", cmd_italic },
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
     { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
+    { "para.sort", cmd_sort }, { "layout.differentFirstPage", cmd_titlepg }, { "insert.textFromFile", cmd_insert_file },
     { "format.allCaps", cmd_caps }, { "format.smallCaps", cmd_scaps },
     { "format.doubleUnderline", cmd_dunder }, { "format.doubleStrikethrough", cmd_dstrike },
     { "format.highlight", cmd_hilite }, { "format.highlightPicker", cmd_hilitepick },
@@ -3376,12 +3438,14 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Table of Contents")), 0, "references.toc");
     nmadd(NM_ITEM, L1(T("Update Table")), 0, "references.updateToc");
     nmadd(NM_ITEM, L1(T("Remove Table of Contents")), 0, "references.removeToc");
+    nmadd(NM_ITEM, L1(T("Text from File")), 0, "insert.textFromFile");
     nmadd(NM_ITEM, L1(T("Insert Hyperlink")), "K", "insert.link");
     nmadd(NM_ITEM, L1(T("Open Hyperlink")), 0, "insert.openLink");
     nmadd(NM_ITEM, L1(T("Remove Hyperlink")), 0, "insert.removeLink");
     nmadd(NM_ITEM, L1(T("Edit Header")), 0, "insert.header");
     nmadd(NM_ITEM, L1(T("Edit Footer")), 0, "insert.footer");
     nmadd(NM_ITEM, L1(T("Page numbering")), 0, "insert.pageNumber");
+    nmadd(NM_ITEM, L1(T("Different First Page")), 0, "layout.differentFirstPage");
     nmadd(NM_ITEM, L1(T("Insert Picture")), 0, "insert.picture");
     nmadd(NM_ITEM, L1(T("Symbol")), 0, "insert.symbol");
     nmadd(NM_ITEM, L1(T("Nonbreaking Space")), 0, "text.nbsp");
@@ -3411,6 +3475,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Text Highlight Color")), 0, "format.highlightPicker");
     nmadd(NM_ITEM, L1(T("Change Case")), 0, "format.changeCase");
     nmadd(NM_ITEM, L1(T("Clear All Formatting")), 0, "format.clear");
+    nmadd(NM_ITEM, L1(T("Sort")), 0, "para.sort");
     nmadd(NM_ITEM, L1(T("Grow Font")), ">", "format.growFont");
     nmadd(NM_ITEM, L1(T("Shrink Font")), "<", "format.shrinkFont");
     nmadd(NM_ITEM, L1(T("Font Color")), 0, "format.colorPicker");

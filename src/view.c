@@ -924,7 +924,7 @@ static void draw_hf(int which, LONG pg, LONG fy, LONG y0, LONG y1)
     char col[3][140], raw[120];
     LONG i, c = printing ? C_TEXT : C_UIDIM;
     BOOL tok = D->hf[which] && strstr(D->hf[which], "{PAGE}");
-    if (fy >= y1 || fy + f->lineh <= y0)
+    if (fy >= y1 || fy + f->lineh <= y0 || (pg == 0 && D->titlepg))
         return;
     for (i = 0; i < 3; i++) {           /* {PAGE} -> Seitenzahl (bzw. nichts, wenn aus) */
         char *o = col[i], *q;

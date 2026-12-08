@@ -367,6 +367,18 @@ int main(void)
         CHECK(!fmt_get(e->p[0]->a[7])->link && !(FL(e, 0, 7) & A_UNDER) && !fmt_get(e->p[0]->a[7])->color);
         doc_free(e);
     }
+    /* Sortieren: Umlaute wie Grundbuchstaben, Gross/klein egal, ein Undo-Schritt */
+    {
+        Doc *e = doc_new();
+        type(e, "Zebra|äpfel|Birne|apfel");
+        CHECK(doc_sort_paras(e, 0) && !strcmp(str(e), "apfel|äpfel|Birne|Zebra"));
+        CHECK(doc_sort_paras(e, 1) && !strcmp(str(e), "Zebra|Birne|äpfel|apfel"));
+        doc_undo(e);
+        CHECK(!strcmp(str(e), "apfel|äpfel|Birne|Zebra"));
+        doc_undo(e);
+        CHECK(!strcmp(str(e), "Zebra|äpfel|Birne|apfel"));
+        doc_free(e);
+    }
     /* Absaetze ersetzen (Inhaltsverzeichnis): ein Undo-Schritt, auch nach squash */
     {
         Doc *e = doc_new();

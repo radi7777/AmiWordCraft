@@ -113,6 +113,7 @@ int main(int argc, char **argv)
     doc_set_link(d, "#Ziel");
     doc_set_hf(d, 0, "Firma & Co <AG>\t\tEntwurf");
     doc_set_hf(d, 1, "Seite {PAGE}\t\tvertraulich");
+    d->titlepg = 1;
     d->pg_w = 16838; d->pg_h = 11906; d->m_l = 1134;
     /* Tabelle 2x3 am Ende, eine Zelle mit zwei Absaetzen, eine Spalte schmaler */
     doc_set_caret(d, P(d->n - 1, d->p[d->n - 1]->len), 0);
@@ -168,6 +169,7 @@ int main(int argc, char **argv)
         CHECK(!pg.lossy);           /* eigene Dateien verlieren nichts */
         CHECK(pg.hf[0] && !strcmp(pg.hf[0], "Firma & Co <AG>\t\tEntwurf"));
         CHECK(pg.hf[1] && !strcmp(pg.hf[1], "Seite {PAGE}\t\tvertraulich"));
+        CHECK(pg.titlepg == 1 && !pg.lossy);
         free(pg.hf[0]);
         free(pg.hf[1]);
         CHECK(fmt_get(f->p[1]->a[5])->face == doc_face_id("times & \"co\" <new>"));

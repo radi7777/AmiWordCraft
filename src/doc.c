@@ -524,6 +524,84 @@ int doc_replace_paras(Doc *d, int32_t at, int32_t ndel, const Frag *f)
     return 1;
 }
 
+/* ---------- Absaetze sortieren (Start > Sortieren) ---------- */
+static wch fold(wch c)
+{
+    if (c >= 'A' && c <= 'Z') return c + 32;
+    if (c >= 0xC0 && c <= 0xDE && c != 0xD7) c += 32;
+    if (c >= 0xE0 && c <= 0xE5) return 'a';
+    if (c == 0xE7) return 'c';
+    if (c >= 0xE8 && c <= 0xEB) return 'e';
+    if (c >= 0xEC && c <= 0xEF) return 'i';
+    if (c == 0xF1) return 'n';
+    if ((c >= 0xF2 && c <= 0xF6) || c == 0xF8) return 'o';
+    if (c >= 0xF9 && c <= 0xFC) return 'u';
+    if (c == 0xFD || c == 0xFF) return 'y';
+    if (c == 0xDF) return 's';
+    return c;
+}
+
+int doc_para_cmp(const Para *x, const Para *y)
+{
+    int32_t i, n = x->len < y->len ? x->len : y->len;
+    for (i = 0; i < n; i++) {
+        wch a = fold(x->t[i]), b = fold(y->t[i]);
+        if (a != b)
+            return a < b ? -1 : 1;
+    }
+    if (x->len != y->len)
+        return x->len < y->len ? -1 : 1;
+    for (i = 0; i < n; i++)
+        if (x->t[i] != y->t[i])
+            return x->t[i] < y->t[i] ? -1 : 1;
+    return 0;
+}
+
+static int sort_desc;
+static int sort_cmp(const void *a, const void *b)
+{
+    int r = doc_para_cmp(*(Para *const *)a, *(Para *const *)b);
+    return sort_desc ? -r : r;
+}
+
+/* markierte Absaetze (ohne Markierung: alle) alphabetisch; Tabellen bleiben, wie sie sind */
+int doc_sort_paras(Doc *d, int desc)
+{
+    Pos a, b;
+    int32_t i, n;
+    Frag f;
+    int ok;
+    if (doc_has_sel(d)) {
+        doc_sel(d, &a, &b);
+        if (b.o == 0 && b.p > a.p)      /* Markierung endet am Absatzanfang */
+            b.p--;
+    } else {
+        a.p = 0;
+        b.p = d->n - 1;
+    }
+    n = b.p - a.p + 1;
+    if (n < 2)
+        return 0;
+    for (i = a.p; i <= b.p; i++)
+        if (d->p[i]->tbl)
+            return 0;
+    if (!(f.p = malloc(n * sizeof(Para *))))
+        return 0;
+    memcpy(f.p, d->p + a.p, n * sizeof(Para *));
+    f.n = n;
+    sort_desc = desc;
+    qsort(f.p, n, sizeof(Para *), sort_cmp);
+    ok = doc_replace_paras(d, a.p, n, &f);
+    free(f.p);
+    if (ok) {
+        d->anchor.p = a.p;
+        d->anchor.o = 0;
+        d->caret.p = a.p + n - 1;
+        d->caret.o = d->p[d->caret.p]->len;
+    }
+    return ok;
+}
+
 void doc_undo_squash(Doc *d)
 {
     if (d->nundo >= 2) {

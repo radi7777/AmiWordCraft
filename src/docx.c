@@ -667,6 +667,8 @@ static void read_sect(R *r, Xml *x, const char *wp)
             if (xml_is(t.name, wp, "pgSz")) {
                 int w = ival(&t, wp, "w", 0), h = ival(&t, wp, "h", 0);
                 if (w > 1000 && h > 1000 && w < 32000 && h < 32000) { r->pg->pg_w = w; r->pg->pg_h = h; }
+            } else if (xml_is(t.name, wp, "titlePg")) {
+                r->pg->titlepg = onoff(&t, wp);
             } else if (xml_is(t.name, wp, "pgMar")) {
                 int v;
                 if ((v = abs(ival(&t, wp, "top", -1))) >= 0 && v < 8000) r->pg->m_t = v;
@@ -677,8 +679,15 @@ static void read_sect(R *r, Xml *x, const char *wp)
                 int which = xml_is(t.name, wp, "footerReference");
                 const char *ty = wval(&t, wp, "type");
                 const Rel *rl = rel_by_id(r, xml_attr(&t, "r:id"));
-                if (ty && strcmp(ty, "default")) {
-                    r->pg->lossy = 1;       /* erste/gerade Seiten: nicht unterstuetzt */
+                if (ty && !strcmp(ty, "first") && rl) {    /* erste Seite: nur leer unterstuetzt */
+                    char path[160], *h;
+                    int page = 0;
+                    rel_path(r, rl->target, path, sizeof(path));
+                    if ((h = read_hf(r, path, &page)) || page)
+                        r->pg->lossy = 1;
+                    free(h);
+                } else if (ty && strcmp(ty, "default")) {
+                    r->pg->lossy = 1;       /* gerade Seiten: nicht unterstuetzt */
                 } else if (rl) {
                     char path[160];
                     int page = 0;
@@ -989,6 +998,7 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     pg->pg_w = 11906; pg->pg_h = 16838;
     pg->m_t = pg->m_b = pg->m_l = pg->m_r = 1440;
     pg->pagenum = 0;
+    pg->titlepg = 0;
     pg->lossy = 0;
     pg->hf[0] = pg->hf[1] = NULL;
     if (!r)
@@ -1423,6 +1433,8 @@ static void w_document(SB *s, Doc *d, int *nnum)
     sb_i(s, " w:right=\"%ld\"", (long)d->m_r);
     sb_i(s, " w:bottom=\"%ld\"", (long)d->m_b);
     sb_i(s, " w:left=\"%ld\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/>", (long)d->m_l);
+    if (d->titlepg && (d->hf[0] || d->hf[1] || d->pagenum))
+        sb_s(s, "<w:titlePg/>");
     sb_s(s, "</w:sectPr></w:body></w:document>");
     *nnum = num;
 }

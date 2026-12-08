@@ -150,6 +150,7 @@ typedef struct Doc {
     int      enc;               /* Textkodierung beim Laden/Speichern */
     int      pagenum;           /* Seitenzahlen in der Fusszeile */
     char    *hf[2];             /* Kopf-/Fusszeile (UTF-8): "links\tMitte\trechts", NULL = keine */
+    int      titlepg;           /* erste Seite anders: ohne Kopf-/Fusszeile und Seitenzahl */
     int32_t  pg_w, pg_h;        /* Seite in Twips (A4 hoch: 11906 x 16838) */
     int32_t  m_t, m_b, m_l, m_r;/* Raender in Twips */
 } Doc;
@@ -197,6 +198,8 @@ int   hf_col(const char *s, int col, char *out, int max);         /* Spalte 0..2
 #define TOC_HEAD 9
 int   doc_replace_paras(Doc *d, int32_t at, int32_t ndel, const Frag *f);   /* mit Undo */
 void  doc_undo_squash(Doc *d);  /* letzten Schritt verwerfen (gleiche Absatzzahl wie der davor) */
+int   doc_sort_paras(Doc *d, int desc);     /* markierte (sonst alle) Absaetze; ein Undo-Schritt */
+int   doc_para_cmp(const Para *x, const Para *y);
 int   doc_toc_block(Doc *d, int32_t near, int32_t *t0, int32_t *t1);    /* Verzeichnis finden */
 int   doc_set_link(Doc *d, const char *url);     /* Auswahl verlinken; NULL/"" = Link entfernen */
 int   doc_link_range(Doc *d, Pos at, Pos *a, Pos *b);   /* Link um at: Grenzen, 0 = keiner */

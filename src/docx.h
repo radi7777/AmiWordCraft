@@ -8,6 +8,7 @@ typedef struct DocxPage {
     int     pagenum;                            /* Fusszeile mit Seitenzahl */
     int     lossy;                              /* Inhalte weggelassen (Tabellen, Bilder ...) */
     char   *hf[2];                              /* Kopf-/Fusszeile wie Doc.hf (malloc) */
+    int     titlepg;                            /* erste Seite anders (leer) */
 } DocxPage;
 
 int      docx_sniff(const uint8_t *d, int32_t len);     /* ZIP mit word/document.xml? */
