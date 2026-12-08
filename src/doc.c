@@ -147,6 +147,31 @@ const char *doc_link_url(int id)
     return id > 0 && id < link_n ? link_tab[id] : NULL;
 }
 
+/* ---------- Fussnoten ---------- */
+static char *fn_tab[FN_MAX];
+static int fn_n = 1;
+
+int doc_fn_new(const char *s)
+{
+    if (fn_n == FN_MAX || !(fn_tab[fn_n] = malloc(strlen(s ? s : "") + 1)))
+        return 0;
+    strcpy(fn_tab[fn_n], s ? s : "");
+    return fn_n++;
+}
+
+const char *doc_fn_text(int id) { return id > 0 && id < fn_n && fn_tab[id] ? fn_tab[id] : ""; }
+int doc_fn_count(void) { return fn_n - 1; }
+
+void doc_fn_set(int id, const char *s)
+{
+    char *n;
+    if (id <= 0 || id >= fn_n || !(n = malloc(strlen(s ? s : "") + 1)))
+        return;
+    strcpy(n, s ? s : "");
+    free(fn_tab[id]);
+    fn_tab[id] = n;
+}
+
 /* ================= Absatz ================= */
 void para_copy_fmt(Para *dst, const Para *src)
 {
@@ -406,6 +431,8 @@ int32_t doc_words(Doc *d)
         int in = 0;
         for (j = 0; j < d->p[i]->len; j++) {
             int w = d->p[i]->t[j] > ' ' && !IS_IMG(d->p[i]->t[j]);
+            if (IS_FN(d->p[i]->t[j]))       /* Verweis trennt kein Wort */
+                continue;
             if (w && !in)
                 n++;
             in = w;
@@ -1938,7 +1965,7 @@ uint8_t *frag_to_bytes(const Frag *f, int enc, int32_t *len)
         Para *p = f->p[i];
         for (j = 0; j < p->len; j++) {
             wch c = p->t[j];
-            if (IS_IMG(c))                  /* Bilder gibt es in Text nicht */
+            if (IS_IMG(c) || IS_FN(c))     /* Bilder/Fussnotenzeichen gibt es in Text nicht */
                 continue;
             if (enc == ENC_UTF8 && c >= 0x80) {
                 if (c < 0x800) {

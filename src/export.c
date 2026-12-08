@@ -89,6 +89,17 @@ static void sb_url(SB *s, const char *u, int rtf)
     }
 }
 
+/* UTF-8 -> Zeichen (fuer Fussnotentexte) */
+static wch u8next(const char **p)
+{
+    const unsigned char *s = (const unsigned char *)*p;
+    wch c = *s++;
+    if (c >= 0xE0 && s[0] && s[1]) { c = ((c & 15) << 12) | ((s[0] & 63) << 6) | (s[1] & 63); s += 2; }
+    else if (c >= 0xC0 && s[0]) { c = ((c & 31) << 6) | (s[0] & 63); s++; }
+    *p = (const char *)s;
+    return c;
+}
+
 /* ---------- Markdown ---------- */
 static int md_flags(uint16_t a) { return fmt_get(a)->flags & (A_BOLD | A_ITALIC | A_STRIKE); }
 
@@ -110,7 +121,7 @@ uint8_t *export_md(Doc *d, int32_t *len)
 {
     SB s;
     int32_t i, j, cnt[LI_LEVELS], num;
-    int prev_list = 0;
+    int prev_list = 0, nfn = 0, fnl[FN_MAX];
     memset(&s, 0, sizeof(s));
     memset(cnt, 0, sizeof(cnt));
     for (i = 0; i < d->n; i++) {
@@ -144,6 +155,12 @@ uint8_t *export_md(Doc *d, int32_t *len)
             int f = md_flags(p->a[j]);
             if (IS_IMG(c))                  /* Markdown kann keine Bilder einbetten */
                 continue;
+            if (IS_FN(c)) {                 /* [^n], Text am Ende */
+                if (nfn < FN_MAX)
+                    fnl[nfn++] = FN_ID(c);
+                sb_i(&s, "[^%ld]", (long)nfn);
+                continue;
+            }
             if (fmt_get(p->a[j])->link != lk) {     /* [Text](Adresse) */
                 md_marks(&s, cur, 0);
                 cur = 0;
@@ -196,6 +213,15 @@ uint8_t *export_md(Doc *d, int32_t *len)
         }
         sb_s(&s, "\n");
     }
+    for (i = 0; i < nfn; i++) {         /* Fussnoten: [^n]: Text */
+        const char *t = doc_fn_text(fnl[i]);
+        sb_i(&s, i ? "[^%ld]: " : "\n[^%ld]: ", (long)i + 1);
+        while (*t) {
+            wch c = u8next(&t);
+            sb_utf8(&s, c);
+        }
+        sb_s(&s, "\n");
+    }
     return done(&s, len);
 }
 
@@ -217,8 +243,22 @@ static int col_idx(uint32_t c)
     return 0;
 }
 
+static void rtf_ch(SB *s, wch c);
+static void rtf_fn(SB *s, int id)       /* Fussnote mit automatischer Nummer */
+{
+    const char *t = doc_fn_text(id);
+    sb_s(s, "{\\super\\chftn}{\\footnote\\pard\\plain\\fs20 {\\super\\chftn} ");
+    while (*t)
+        rtf_ch(s, u8next(&t));
+    sb_s(s, "}");
+}
+
 static void rtf_ch(SB *s, wch c)
 {
+    if (IS_FN(c)) {
+        rtf_fn(s, FN_ID(c));
+        return;
+    }
     if (IS_IMG(c)) {                    /* RTF kennt PNG und JPEG */
         Img *im = doc_img(IMG_ID(c));
         int32_t k;

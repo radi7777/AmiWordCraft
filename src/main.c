@@ -42,6 +42,10 @@ static BOOL timed_key(struct IntuiMessage *m)
     if (m->Class == IDCMP_VANILLAKEY) {
         if (!ctrl && nav_key(c, shift))
             return FALSE;
+        if (ctrl && alt && (c & 0x1F) == 6) {               /* Strg+Alt+F: Fussnote (Word) */
+            ui_run("references.footnote");
+            return FALSE;
+        }
         if (ctrl && c == 6) {
             ui_run("nav.find");
             return FALSE;
@@ -188,6 +192,10 @@ static void mouse_down(struct IntuiMessage *m)
             clicks = 1;
         last_s = m->Seconds;
         last_m = m->Micros;
+        if (clicks == 2 && ui_footnote_at(p)) {     /* Doppelklick auf Fussnotenverweis */
+            clicks = 0;
+            return;
+        }
         if (clicks == 2) {          /* Doppelklick: Wort */
             Pos a, b;
             view_word_at(p, &a, &b);
@@ -374,7 +382,9 @@ static int app_main(int argc, char **argv)
             upd_check(FALSE);           /* im Hintergrund; ohne Netz passiert nichts */
     }
     while (run) {
-        ULONG got = Wait((1UL << win->UserPort->mp_SigBit) | upd_sigmask() | proof_sigmask());
+        ULONG got = Wait((1UL << win->UserPort->mp_SigBit) | upd_sigmask() | proof_sigmask() | SIGBREAKF_CTRL_C);
+        if (got & SIGBREAKF_CTRL_C)         /* Break: beenden, AutoRecover-Kopie bleibt */
+            run = FALSE;
         if ((got & proof_sigmask()) && proof_poll()) {   /* Woerterbuch geladen: Fehler zeigen */
             view_draw_all();
             view_flush();

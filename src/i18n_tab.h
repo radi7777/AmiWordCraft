@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 296
+#define TR_N 300
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -74,6 +74,7 @@ static const char *const tr_en[TR_N] = {
     "Draw",
     "Edit",
     "Edit Footer",
+    "Edit Footnote",
     "Edit Header",
     "Editing",
     "Export",
@@ -83,6 +84,8 @@ static const char *const tr_en[TR_N] = {
     "Font Color",
     "Font: Source Sans 3 (SIL Open Font License).",
     "Footer",
+    "Footnote text:",
+    "Footnotes",
     "Format",
     "Format Painter",
     "Formatting Marks",
@@ -111,6 +114,7 @@ static const char *const tr_en[TR_N] = {
     "Insert",
     "Insert Above",
     "Insert Below",
+    "Insert Footnote",
     "Insert Hyperlink",
     "Insert Left",
     "Insert Picture",
@@ -372,6 +376,7 @@ static const char *const tr_de[TR_N] = {
     "Zeichnen",
     "Bearbeiten",
     "Fu\303\237zeile bearbeiten",
+    "Fu\303\237note bearbeiten",
     "Kopfzeile bearbeiten",
     "Bearbeitung",
     "Exportieren",
@@ -381,6 +386,8 @@ static const char *const tr_de[TR_N] = {
     "Schriftfarbe",
     "Schrift: Source Sans 3 (SIL Open Font License).",
     "Fu\303\237zeile",
+    "Fu\303\237notentext:",
+    "Fu\303\237noten",
     "Format",
     "Format \303\274bertragen",
     "Formatierungszeichen",
@@ -409,6 +416,7 @@ static const char *const tr_de[TR_N] = {
     "Einf\303\274gen",
     "Oberhalb einf\303\274gen",
     "Unterhalb einf\303\274gen",
+    "Fu\303\237note einf\303\274gen",
     "Hyperlink einf\303\274gen",
     "Links einf\303\274gen",
     "Bild einf\303\274gen",

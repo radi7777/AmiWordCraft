@@ -53,6 +53,15 @@ uint16_t   fmt_id(const Fmt *f);
 #define IMG_CH(id) ((wch)(0xE000 + (id)))
 #define IS_IMG(c)  ((c) >= 0xE000 && (c) < 0xE000 + IMG_MAX)
 #define IMG_ID(c)  ((c) - 0xE000)
+/* Fussnoten: Verweis = Zeichen U+E100+id im Text, der Text (UTF-8) steht in einer Tabelle */
+#define FN_MAX   256
+#define FN_CH(id) ((wch)(0xE100 + (id)))
+#define IS_FN(c)  ((c) > 0xE100 && (c) < 0xE100 + FN_MAX)
+#define FN_ID(c)  ((c) - 0xE100)
+int         doc_fn_new(const char *utf8);       /* 0: Tabelle voll */
+const char *doc_fn_text(int id);                /* "" wenn unbekannt */
+void        doc_fn_set(int id, const char *utf8);
+int         doc_fn_count(void);                 /* je angelegt (0: keine Fussnoten im Spiel) */
 typedef struct Img {
     uint8_t *data;
     int32_t  len;

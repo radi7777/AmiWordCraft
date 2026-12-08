@@ -231,6 +231,41 @@ int main(int argc, char **argv)
         doc_free(e);
     }
 
+    /* Fussnoten: Verweis im Text, Text in footnotes.xml */
+    {
+        Doc *e = doc_new();
+        uint8_t *b;
+        Frag *g;
+        int f1 = doc_fn_new("Erste Note & <mehr>"), f2 = doc_fn_new("Zweite");
+        type(e, "Text");
+        doc_type(e, FN_CH(f1));
+        type(e, " mehr");
+        doc_type(e, FN_CH(f2));
+        b = docx_write(e, &len);
+        CHECK(b != NULL);
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && g->n == 1 && g->p[0]->len == 11 && IS_FN(g->p[0]->t[4]) && IS_FN(g->p[0]->t[10]) && !pg.lossy);
+        if (g && IS_FN(g->p[0]->t[4]) && IS_FN(g->p[0]->t[10])) {
+            CHECK(!strcmp(doc_fn_text(FN_ID(g->p[0]->t[4])), "Erste Note & <mehr>"));
+            CHECK(!strcmp(doc_fn_text(FN_ID(g->p[0]->t[10])), "Zweite"));
+        }
+        if (argc > 1 && b) {
+            char path[300];
+            FILE *o;
+            sprintf(path, "%.280s.fn.docx", argv[1]);
+            if ((o = fopen(path, "wb"))) { fwrite(b, 1, len, o); fclose(o); }
+        }
+        frag_free(g);
+        free(b);
+        b = export_md(e, &len);
+        CHECK(b && strstr((char *)b, "Text[^1] mehr[^2]") && strstr((char *)b, "[^1]: Erste Note & <mehr>\n[^2]: Zweite"));
+        free(b);
+        b = export_rtf(e, &len);
+        CHECK(b && strstr((char *)b, "{\\footnote\\pard\\plain\\fs20 {\\super\\chftn} Zweite}"));
+        free(b);
+        doc_free(e);
+    }
+
     /* Absatzrahmen und Schattierung */
     {
         Doc *e = doc_new();

@@ -348,6 +348,123 @@ static const ULONG *img_px(int id, LONG w, LONG h)
     return e->px;
 }
 
+/* ---------- Fussnoten ---------- */
+static UWORD fnnum[FN_MAX];             /* laufende Nummer je Fussnote (Reihenfolge im Text) */
+static LONG fn_seen;                    /* Anzahl Verweise beim letzten Zaehlen */
+static BOOL fn_changed;                 /* Fussnotenbereich einer Seite hat sich geaendert */
+#define FNP 1024
+static LONG fnh[FNP];                   /* Hoehe der Fussnoten je Seite (ohne Trennlinie) */
+
+/* neu durchzaehlen; TRUE, wenn sich Nummern oder Anzahl geaendert haben */
+static BOOL fn_renumber(void)
+{
+    LONG i, j, n = 0;
+    BOOL ch = FALSE;
+    for (i = 0; i < D->n; i++) {
+        Para *p = D->p[i];
+        for (j = 0; j < p->len; j++)
+            if (IS_FN(p->t[j])) {
+                int id = FN_ID(p->t[j]);
+                if (fnnum[id] != ++n)
+                    ch = TRUE;
+                fnnum[id] = n;
+            }
+    }
+    if (n != fn_seen)
+        ch = TRUE;
+    fn_seen = n;
+    return ch;
+}
+
+static uint16_t fn_attr(BOOL sup)
+{
+    Fmt f;
+    memset(&f, 0, sizeof(f));
+    f.size = 10;                        /* Words "Funotentext": 10 pt */
+    f.flags = sup ? A_SUP : 0;
+    return fmt_id(&f);
+}
+static uint16_t sup_attr(uint16_t a)
+{
+    Fmt f = *fmt_get(a);
+    f.flags = (f.flags | A_SUP) & ~A_SUB;
+    f.link = 0;
+    return fmt_id(&f);
+}
+static LONG digits64(Font *f, LONG n)
+{
+    char b[12], *s;
+    LONG w = 0;
+    sprintf(b, "%ld", n);
+    for (s = b; *s; s++) {
+        Glyph *g = font_glyph(f, (UBYTE)*s);
+        w += g ? g->adv : 0;
+    }
+    return w;
+}
+static LONG fn_sep(void) { return view_font(ST_NORMAL, fn_attr(FALSE))->lineh; }
+
+/* Fussnote id umbrechen (Breite textw); zeichnen, wenn draw; liefert die Hoehe */
+static LONG fn_wrap(int id, LONG y, BOOL draw)
+{
+    Font *nf = view_font(ST_NORMAL, fn_attr(FALSE)), *sf = view_font(ST_NORMAL, fn_attr(TRUE));
+    const char *s = doc_fn_text(id);
+    wch b[400];
+    LONG n = 0, i, lines = 1, x, max = textw << 6, ws = 0, wx = 0, base = y + nf->ascent;
+    LONG x0 = digits64(sf, fnnum[id]) + (4 << 6);
+    while (*s && n < 399)
+        b[n++] = utf8_next(&s);
+    if (draw) {
+        char nb[12], *q;
+        LONG dx = textx << 6;
+        sprintf(nb, "%ld", (long)fnnum[id]);
+        for (q = nb; *q; q++)
+            dx += font_char(sf, dx, base - nf->ascent / 3, (UBYTE)*q, C_TEXT, -1);
+    }
+    x = x0;
+    /* Woerter: bis zum naechsten Leerzeichen messen, dann ggf. umbrechen */
+    for (i = 0; i <= n; i++) {
+        if (i == n || b[i] == ' ') {
+            LONG k;
+            if (x + wx > max && x > x0) {
+                lines++;
+                base += nf->lineh;
+                x = x0;
+            }
+            if (draw)
+                for (k = ws; k < i; k++) {
+                    font_char(nf, (textx << 6) + x, base, b[k], C_TEXT, -1);
+                    { Glyph *g = font_glyph(nf, b[k]); x += g ? g->adv : 0; }
+                }
+            else
+                x += wx;
+            if (i < n) {
+                Glyph *g = font_glyph(nf, ' ');
+                x += g ? g->adv : 0;
+            }
+            ws = i + 1;
+            wx = 0;
+        } else {
+            Glyph *g = font_glyph(nf, b[i]);
+            wx += g ? g->adv : 0;
+        }
+    }
+    return lines * nf->lineh;
+}
+
+/* Hoehe der Fussnoten, deren Verweise in Zeile l stehen */
+static LONG fn_line_h(Para *p, LONG l)
+{
+    LONG i, h = 0;
+    if (p->tbl)
+        return 0;
+    for (i = p->ls[l]; i < p->ls[l + 1]; i++)
+        if (IS_FN(p->t[i]))
+            h += fn_wrap(FN_ID(p->t[i]), 0, FALSE);
+    return h;
+}
+static LONG fn_area(LONG pg) { return pg >= 0 && pg < FNP && fnh[pg] ? fnh[pg] + fn_sep() : 0; }
+
 static inline LONG adv(Para *p, LONG i, LONG x)
 {
     Glyph *g;
@@ -355,6 +472,8 @@ static inline LONG adv(Para *p, LONG i, LONG x)
         Img *im = doc_img(IMG_ID(p->t[i]));
         return im ? tw64(im->w) : 0;
     }
+    if (IS_FN(p->t[i]))
+        return digits64(view_font(p->style, sup_attr(p->a[i])), fnnum[FN_ID(p->t[i])]);
     if (p->t[i] == '\t') {
         LONG tw = tabw64();
         if (p->toc && p->toc != TOC_HEAD) {     /* Verzeichnis: letzter Tab rechtsbuendig bis zum Rand */
@@ -484,6 +603,14 @@ static LONG last_bottom(Para *p)
 /* Ueberschriften bleiben mit dem naechsten Absatz zusammen (wie Word) */
 static BOOL keepnext(const Para *p) { return ST_IS_HEAD(p->style); }
 
+static LONG fn_prev[FNP];
+static void fn_old_save(const LONG *old) { memcpy(fn_prev, old, sizeof(fn_prev)); }
+static void fn_old_cmp(void)
+{
+    if (memcmp(fn_prev, fnh, sizeof(fn_prev)))
+        fn_changed = TRUE;
+}
+
 static LONG bottom(LONG pi);
 static void tops(LONG from)
 {
@@ -501,6 +628,23 @@ static void tops(LONG from)
     else
         y = ctop_of(0);
     nnumdirty = 0;
+    if (doc_fn_count()) {               /* Fussnoten der Seite vor from neu zusammenzaehlen */
+        LONG pg0 = y / pstride, k, old[FNP];
+        memcpy(old, fnh, sizeof(old));
+        for (k = pg0 < 0 ? 0 : pg0; k < FNP; k++)
+            fnh[k] = 0;
+        for (k = from - 1; k >= 0 && pg0 >= 0 && pg0 < FNP; k--) {
+            Para *q = D->p[k];
+            if (!q->lnl || q->tbl)
+                continue;
+            if (q->ly[q->lnl - 1] / pstride < pg0)
+                break;
+            for (l = 0; l < q->lnl; l++)
+                if (q->ly[l] / pstride == pg0)
+                    fnh[pg0] += fn_line_h(q, l);
+        }
+        fn_old_save(old);
+    }
     for (i = from; i < D->n; i++) {
         Para *p = D->p[i];
         LONG on = p->num;
@@ -554,12 +698,13 @@ static void tops(LONG from)
         if (on != p->num && nnumdirty < 16)
             numdirty[nnumdirty++] = i;
         for (l = 0; l < p->lnl; l++) {
-            LONG h = p->lh[l], yy;
+            LONG h = p->lh[l], yy, lf = doc_fn_count() ? fn_line_h(p, l) : 0;
             pg = y / pstride;
             if (y < ctop_of(pg))
                 y = ctop_of(pg);
             yy = l == 0 && y != ctop_of(pg) ? y + before(p) : y;
-            if ((yy + h > cbot_of(pg) || (l == 0 && p->pbb && i > 0)) && yy > ctop_of(pg)) {
+            if ((yy + h > cbot_of(pg) - (lf ? fn_area(pg) + lf + (fn_area(pg) ? 0 : fn_sep()) : fn_area(pg)) ||
+                 (l == 0 && p->pbb && i > 0)) && yy > ctop_of(pg)) {
                 pg++;
                 yy = ctop_of(pg);
             } else if (l == 0 && keepnext(p) && i + 1 < D->n && yy > ctop_of(pg)) {
@@ -576,10 +721,14 @@ static void tops(LONG from)
             }
             p->ly[l] = yy;
             y = yy + h;
+            if (lf && yy / pstride < FNP)
+                fnh[yy / pstride] += lf;
         }
         p->top = p->ly[0];
         y += after(p);
     }
+    if (doc_fn_count())
+        fn_old_cmp();
     pg = ((D->p[D->n - 1]->tbl ? bottom(D->n - 1) : last_bottom(D->p[D->n - 1])) - 1) / pstride;
     npages = pg + 1;
     doc_h = npages * pstride;
@@ -865,6 +1014,14 @@ static void draw_line(LONG pi, LONG l)
         if (p->t[i] == 0xA0 && view_show_marks && !printing) {     /* geschuetztes Leerzeichen: ° */
             Glyph *mg = font_glyph(f, 0xB0);
             font_char(f, (textx << 6) + x + (mg ? (w - mg->adv) / 2 : 0), base, 0xB0, C_UIDIM, -1);
+        } else if (IS_FN(p->t[i])) {      /* Fussnotenverweis: hochgestellte Nummer */
+            char nb[12], *q;
+            LONG dx = (textx << 6) + x;
+            UWORD sa = sup_attr(at);
+            Font *sf = view_font(p->style, sa);
+            sprintf(nb, "%ld", (long)fnnum[FN_ID(p->t[i])]);
+            for (q = nb; *q; q++)
+                dx += font_char(sf, dx, base + vshift(p->style, sa), (UBYTE)*q, col, mid);
         } else if (p->t[i] != '\t' && p->t[i] != ' ')
             font_char(f, (textx << 6) + x, bs, dch(p, i), col, mid);
         else if (view_show_marks && !printing) {   /* Leerzeichen als Punkt, Tab als Pfeil */
@@ -937,6 +1094,28 @@ static LONG find_para(LONG cy)
     return lo;
 }
 
+/* Fussnoten am Fuss der Seite pg: Trennlinie, dann die Noten in Verweisreihenfolge */
+static void draw_fns(LONG pg)
+{
+    LONG y = cbot_of(pg) - fn_area(pg), i, l, j, sep = fn_sep();
+    gfx_fill(textx, sy(y) + sep / 2, textw / 3, hl, C_TEXT);
+    y += sep;
+    for (i = find_para(ctop_of(pg)); i < D->n; i++) {
+        Para *p = D->p[i];
+        if (p->tbl || !p->lnl)
+            continue;
+        if (p->ly[0] / pstride > pg)
+            break;
+        for (l = 0; l < p->lnl; l++) {
+            if (p->ly[l] / pstride != pg)
+                continue;
+            for (j = p->ls[l]; j < p->ls[l + 1]; j++)
+                if (IS_FN(p->t[j]))
+                    y += fn_wrap(FN_ID(p->t[j]), sy(y), TRUE);
+        }
+    }
+}
+
 /* Seiten (Papier, Schatten, Seitenzahl) im Bildschirmbereich y0..y1 */
 static void draw_hf(int which, LONG pg, LONG fy, LONG y0, LONG y1);
 static void draw_pages(LONG y0, LONG y1)
@@ -960,6 +1139,8 @@ static void draw_pages(LONG y0, LONG y1)
             gfx_fill(pagex + pagew, t + 3, 2, pageh, C_SHADOW);
             gfx_fill(pagex + 3, t + pageh, pagew - 1, 2, C_SHADOW);
         }
+        if (fn_area(pg))
+            draw_fns(pg);
         draw_hf(0, pg, t + tmargin / 2 - view_font(ST_NORMAL, 0)->lineh / 2, y0, y1);
         draw_hf(1, pg, t + pageh - bmargin / 2 - view_font(ST_NORMAL, 0)->lineh / 2, y0, y1);
     }
@@ -1060,6 +1241,9 @@ void view_draw_all(void)
 {
     LONG i;
     view_geom();
+    if (doc_fn_count() && fn_renumber())
+        for (i = 0; i < D->n; i++)
+            D->p[i]->nl = 0;
     maxlh = 0;
     for (i = 0; i < D->n; i++)
         if (!D->p[i]->nl)
@@ -1259,6 +1443,7 @@ void view_changed(Pos oc, Pos oa)
     LONG otop = c.p0 > 0 && c.p0 - 1 < D->n ? ptop(D->p[row_start(c.p0 - 1)]) : 0;
     LONG kp = c.p0 > 0 && c.p0 <= D->n && keepnext(D->p[c.p0 - 1]) ? c.p0 - 1 : -1;
     LONG kt = kp >= 0 ? D->p[kp]->top : 0;
+    BOOL fnc = doc_fn_count() && fn_renumber();
     if (c.inplace) {
         Para *p = D->p[c.p0];
         LONG oldnl = p->lnl, ocl = oc.p == c.p0 && oldnl ? 0 : -1;
@@ -1276,7 +1461,7 @@ void view_changed(Pos oc, Pos oa)
                 for (l = 0; l < oldnl; l++)
                     if (olh[l] != p->lh[l])
                         same = FALSE;
-            if (p->lnl == oldnl && same) {
+            if (p->lnl == oldnl && same && !fnc) {
                 LONG ncl = line_of(p, D->caret.o);
                 for (l = 0; l < p->lnl; l++) {
                     LONG a = ols[l] > c.pos ? ols[l] + c.delta : ols[l];
@@ -1323,8 +1508,18 @@ redraw_sel:
     else
         redraw_pos(oc);
 done:
-    if (kp >= 0 && D->p[kp]->top != kt)        /* Ueberschrift ist mitgewandert */
+    if (fnc)                            /* Nummern verschoben: alle Absaetze neu messen */
+        for (i = 0; i < D->n; i++)
+            if (!D->p[i]->tbl)
+                D->p[i]->nl = 0;
+    if (fnc) {
+        tops(0);
+        fn_changed = TRUE;
+    }
+    if ((kp >= 0 && D->p[kp]->top != kt) || fn_changed) {     /* Ueberschrift ist mitgewandert */
+        fn_changed = FALSE;
         draw_area(vtop, vbot);
+    }
     goalx = -1;
 }
 

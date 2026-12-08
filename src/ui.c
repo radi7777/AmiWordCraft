@@ -560,6 +560,15 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         }
         x = text_btn(fui, x + 4, r1, T("Update Table"), "references.updateToc", FALSE, !st->hastoc);
         grp_end(&x, N_("Table of Contents"));
+        {                                   /* Fussnote: "ab" mit hochgestellter 1 */
+            LONG fx0 = x;
+            w = text_btn(fui, x, r2, T("Insert Footnote"), "references.footnote", FALSE, FALSE);
+            rtext(fui, x + 4, r1 + 1, "ab", C_UITEXT, -1);
+            rtext(fui, x + 4 + font_textw(fui, "ab") + 1, r1 - 3, "1", C_ACCENT, -1);
+            radd(fx0, r1, w - fx0, r2 - r1, "references.footnote");
+            x = w;
+        }
+        grp_end(&x, N_("Footnotes"));
         break;
     case TAB_REVIEW:
         /* Rechtschreibung: ABC mit Haken als Symbol */
@@ -1561,12 +1570,76 @@ static void cmd_unlink(void)
 
 static BOOL toc_jump(LONG pi);
 /* Strg+Klick auf einen Link (main.c); TRUE: war einer */
+/* ---------- Fussnoten ---------- */
+static BOOL fn_edit(int id)
+{
+    static const char *lab[1];
+    char val[1][256];
+    lab[0] = T("Footnote text:");
+    strncpy(val[0], doc_fn_text(id), 255);
+    val[0][255] = 0;
+    if (!ui_form(T("Edit Footnote"), 1, lab, val))
+        return FALSE;
+    doc_fn_set(id, val[0]);
+    D->modified = 1;
+    ar_touch();
+    view_draw_all();
+    view_flush();
+    ui_title();
+    return TRUE;
+}
+
+static void cmd_footnote(void)
+{
+    static const char *lab[1];
+    char val[1][256];
+    Pos oc = D->caret, oa = D->anchor;
+    int id;
+    lab[0] = T("Footnote text:");
+    val[0][0] = 0;
+    if (!ui_form(T("Insert Footnote"), 1, lab, val))
+        return;
+    if (doc_has_sel(D)) {               /* wie Word: hinter die Markierung */
+        Pos a, b;
+        doc_sel(D, &a, &b);
+        D->caret = D->anchor = b;
+    }
+    if (!(id = doc_fn_new(val[0])))
+        return;
+    after_edit(oc, oa, doc_type(D, FN_CH(id)));
+    view_draw_all();
+    view_flush();
+}
+
+/* Verweis an der Schreibmarke (davor oder dahinter) bearbeiten */
+static void cmd_footnote_edit(void)
+{
+    Para *p = D->p[D->caret.p];
+    LONG o = D->caret.o;
+    if (o < p->len && IS_FN(p->t[o]))
+        fn_edit(FN_ID(p->t[o]));
+    else if (o > 0 && IS_FN(p->t[o - 1]))
+        fn_edit(FN_ID(p->t[o - 1]));
+}
+
+BOOL ui_footnote_at(Pos at)
+{
+    Para *p = D->p[at.p];
+    if (at.o < p->len && IS_FN(p->t[at.o]))
+        return fn_edit(FN_ID(p->t[at.o]));
+    if (at.o > 0 && IS_FN(p->t[at.o - 1]))
+        return fn_edit(FN_ID(p->t[at.o - 1]));
+    return FALSE;
+}
+
 BOOL ui_follow_link(Pos at)
 {
     Pos a, b;
     int id = doc_link_range(D, at, &a, &b);
     const char *u;
     if (toc_jump(at.p))
+        return TRUE;
+    if (ui_footnote_at(at))
         return TRUE;
     if (!id || !(u = doc_link_url(id)))
         return FALSE;
@@ -3477,6 +3550,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.color", cmd_color }, { "format.colorPicker", cmd_colorpick },
     { "para.bullets", cmd_bullets }, { "para.numbering", cmd_numbering },
     { "para.indent", cmd_indent }, { "para.outdent", cmd_outdent },
+    { "references.footnote", cmd_footnote }, { "references.editFootnote", cmd_footnote_edit },
     { "references.toc", cmd_toc }, { "references.updateToc", cmd_toc_update },
     { "references.removeToc", cmd_toc_remove },
     { "insert.link", cmd_link }, { "insert.removeLink", cmd_unlink }, { "insert.openLink", cmd_open_link },
@@ -3570,6 +3644,8 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Go To")), "G", "edit.goto");
     nmadd(NM_ITEM, L1(T("Word Count")), 0, "review.wordCount");
     nmadd(NM_TITLE, L1(T("Insert")), 0, 0);
+    nmadd(NM_ITEM, L1(T("Insert Footnote")), 0, "references.footnote");
+    nmadd(NM_ITEM, L1(T("Edit Footnote")), 0, "references.editFootnote");
     nmadd(NM_ITEM, L1(T("Table of Contents")), 0, "references.toc");
     nmadd(NM_ITEM, L1(T("Update Table")), 0, "references.updateToc");
     nmadd(NM_ITEM, L1(T("Remove Table of Contents")), 0, "references.removeToc");

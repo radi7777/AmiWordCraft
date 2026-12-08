@@ -50,6 +50,7 @@ typedef struct R {
     uint8_t  absfmt[NABS][LI_LEVELS];       /* LI_* je Ebene */
     int      absid[NABS], nabs;
     int      numid[NNUM], numabs[NNUM], nnum;
+    int      fn_docx[FN_MAX], fn_our[FN_MAX], nfn;  /* Fussnoten: DOCX-id -> unsere id */
     /* Ausgabe */
     Para   **p;
     int32_t  np, cap;
@@ -567,6 +568,64 @@ static void hf_add(char *col, const char *s, int n, int sep)
     }
 }
 
+/* footnotes.xml: Text jeder Note (Absaetze mit Leerzeichen verbunden, hoechstens 254 Bytes) */
+static void read_footnotes(R *r, const char *path)
+{
+    int32_t len;
+    char *s = (char *)part(r, path, &len), buf[256], wp[16] = "w";
+    int in_t = 0, cur = -1, first = 1;
+    Xml x;
+    XTok t;
+    if (!s)
+        return;
+    xml_init(&x, s, len);
+    while (xml_next(&x, &t) != X_EOF) {
+        if (t.type == X_START) {
+            const char *n = t.name;
+            if (first) {
+                const char *c = strchr(n, ':');
+                first = 0;
+                if (c && c - n < (int)sizeof(wp)) { memcpy(wp, n, c - n); wp[c - n] = 0; }
+            }
+            if (xml_is(n, wp, "footnote")) {
+                const char *ty = wval(&t, wp, "type");
+                cur = ty && strcmp(ty, "normal") ? -1 : ival(&t, wp, "id", -1);
+                buf[0] = 0;
+            } else if (cur > 0 && xml_is(n, wp, "p") && buf[0]) {
+                hf_add(buf, " ", 1, 0);
+            } else if (cur > 0 && (xml_is(n, wp, "tab") || xml_is(n, wp, "ptab"))) {
+                hf_add(buf, " ", 1, 0);
+            } else if (cur > 0 && xml_is(n, wp, "t") && !t.empty)
+                in_t = 1;
+            else if (xml_is(n, wp, "drawing") || xml_is(n, wp, "pict"))
+                xml_skip(&x, &t);
+        } else if (t.type == X_END) {
+            const char *n = t.name;
+            if (xml_is(n, wp, "t"))
+                in_t = 0;
+            else if (xml_is(n, wp, "footnote") && cur > 0 && r->nfn < FN_MAX) {
+                int l = strlen(buf), id;
+                while (l > 0 && ((unsigned char)buf[l - 1] & 0xC0) == 0x80)    /* angeschnittenes Zeichen */
+                    l--;
+                if (l > 0 && (unsigned char)buf[l - 1] >= 0xC0 && l == 254)
+                    l--;
+                buf[l] = 0;
+                {
+                    char *b = buf;              /* fuehrendes Leerzeichen hinter der Nummer */
+                    while (*b == ' ') b++;
+                    if ((id = doc_fn_new(b))) {
+                        r->fn_docx[r->nfn] = cur;
+                        r->fn_our[r->nfn++] = id;
+                    }
+                }
+                cur = -1;
+            }
+        } else if (t.type == X_TEXT && in_t && cur > 0)
+            hf_add(buf, t.text, t.tlen, 0);
+    }
+    free(s);
+}
+
 static char *read_hf(R *r, const char *path, int *page)
 {
     int32_t len;
@@ -780,8 +839,18 @@ static void read_body(R *r, char *s, int32_t len)
             } else if (tbl == 1 && xml_is(n, wp, "gridCol")) {
                 if (ngrid < 64)
                     grid[ngrid++] = ival(&t, wp, "w", 0);
-            } else if (xml_is(n, wp, "commentReference") || xml_is(n, wp, "footnoteReference") ||
-                       xml_is(n, wp, "endnoteReference")) {
+            } else if (xml_is(n, wp, "footnoteReference")) {
+                int k, id = ival(&t, wp, "id", -1);
+                for (k = 0; k < r->nfn && r->fn_docx[k] != id; k++)
+                    ;
+                if (k < r->nfn) {
+                    RP plain = rp;              /* hochgestellt zeichnet die Ansicht selbst */
+                    plain.flags &= ~(A_SUP | A_SUB);
+                    put_ch(r, FN_CH(r->fn_our[k]), attr_of(&plain, &pp));
+                }
+                else
+                    r->pg->lossy = 1;
+            } else if (xml_is(n, wp, "commentReference") || xml_is(n, wp, "endnoteReference")) {
                 r->pg->lossy = 1;
             } else if (tbl == 1 && xml_is(n, wp, "tr")) {
                 trow++;
@@ -1061,6 +1130,11 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
         rel_path(r, rl->target, path, sizeof(path));
         read_numbering(r, path, wp);
     }
+    r->nfn = 0;
+    if ((rl = rel_by_type(r, "footnotes"))) {
+        rel_path(r, rl->target, path, sizeof(path));
+        read_footnotes(r, path);
+    }
     if (!(s = (char *)part(r, main, &n)))
         goto out;
     read_body(r, s, n);
@@ -1268,6 +1342,31 @@ static void w_image(SB *s, int id)
 
 static uint8_t link_used[LINK_MAX];
 
+static uint8_t fn_used[FN_MAX];
+static int fn_any;
+
+/* footnotes.xml: Trenner (-1, 0) und die benutzten Noten als ein Absatz je Note */
+static void w_footnotes(SB *s)
+{
+    int i;
+    sb_s(s, XHDR "<w:footnotes xmlns:w=\"" W_NS "\" xmlns:r=\"" R_NS "\">"
+            "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>"
+            "<w:r><w:separator/></w:r></w:p></w:footnote>"
+            "<w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>"
+            "<w:r><w:continuationSeparator/></w:r></w:p></w:footnote>");
+    for (i = 1; i < FN_MAX; i++)
+        if (fn_used[i]) {
+            const char *t = doc_fn_text(i);
+            sb_i(s, "<w:footnote w:id=\"%ld\">", (long)i);
+            sb_s(s, "<w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>");
+            sb_s(s, "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/><w:sz w:val=\"20\"/></w:rPr><w:footnoteRef/></w:r>"
+                    "<w:r><w:rPr><w:sz w:val=\"20\"/></w:rPr><w:t xml:space=\"preserve\"> ");
+            sb_attr(s, t);                  /* UTF-8, Sonderzeichen maskiert */
+            sb_s(s, "</w:t></w:r></w:p></w:footnote>");
+        }
+    sb_s(s, "</w:footnotes>");
+}
+
 static void w_runs(SB *s, const Para *p)
 {
     int32_t i = 0;
@@ -1299,6 +1398,13 @@ static void w_runs(SB *s, const Para *p)
             } else if (IS_IMG(p->t[i])) {
                 if (open) { sb_s(s, "</w:t>"); open = 0; }
                 w_image(s, IMG_ID(p->t[i]));
+            } else if (IS_FN(p->t[i])) {    /* eigener Lauf, hochgestellt */
+                if (open) { sb_s(s, "</w:t>"); open = 0; }
+                sb_s(s, "</w:r><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr>");
+                sb_i(s, "<w:footnoteReference w:id=\"%ld\"/></w:r><w:r>", (long)FN_ID(p->t[i]));
+                w_rpr(s, a);
+                fn_used[FN_ID(p->t[i])] = 1;
+                fn_any = 1;
             } else {
                 if (!open) { sb_s(s, "<w:t xml:space=\"preserve\">"); open = 1; }
                 sb_wch(s, p->t[i]);
@@ -1594,6 +1700,8 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     memset(&doc, 0, sizeof(doc));
     memset(img_used, 0, sizeof(img_used));
     memset(link_used, 0, sizeof(link_used));
+    memset(fn_used, 0, sizeof(fn_used));
+    fn_any = 0;
     pic_no = 0;
     w_document(&doc, d, &nnum);         /* zuerst: sammelt die benutzten Bilder */
     sb_s(&s, XHDR "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
@@ -1621,6 +1729,8 @@ uint8_t *docx_write(Doc *d, int32_t *len)
         sb_s(&s, "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>");
     if (d->pagenum || d->hf[1])
         sb_s(&s, "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>");
+    if (fn_any)
+        sb_s(&s, "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>");
     sb_s(&s, "</Types>");
     ok &= add_sb(z, "[Content_Types].xml", &s);
     sb_s(&s, XHDR "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
@@ -1642,6 +1752,8 @@ uint8_t *docx_write(Doc *d, int32_t *len)
         sb_s(&s, "<Relationship Id=\"rId4\" Type=\"" REL_T "footer\" Target=\"footer1.xml\"/>");
     if (d->hf[0])
         sb_s(&s, "<Relationship Id=\"rId5\" Type=\"" REL_T "header\" Target=\"header1.xml\"/>");
+    if (fn_any)
+        sb_s(&s, "<Relationship Id=\"rId6\" Type=\"" REL_T "footnotes\" Target=\"footnotes.xml\"/>");
     for (i = 1; i < LINK_MAX; i++)
         if (link_used[i] && doc_link_url(i)) {
             sb_i(&s, "<Relationship Id=\"rIdLink%ld\"", (long)i);
@@ -1666,13 +1778,19 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     sb_s(&s, XHDR "<w:settings xmlns:w=\"" W_NS "\">");
     if (d->pagecolor)
         sb_s(&s, "<w:displayBackgroundShape/>");
-    sb_s(&s, "<w:defaultTabStop w:val=\"709\"/>"
-             "<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat>"
+    sb_s(&s, "<w:defaultTabStop w:val=\"709\"/>");
+    if (fn_any)
+        sb_s(&s, "<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>");
+    sb_s(&s, "<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat>"
              "</w:settings>");
     ok &= add_sb(z, "word/settings.xml", &s);
     if (d->hf[0]) {
         w_hf(&s, d, 0);
         ok &= add_sb(z, "word/header1.xml", &s);
+    }
+    if (fn_any) {
+        w_footnotes(&s);
+        ok &= add_sb(z, "word/footnotes.xml", &s);
     }
     if (d->pagenum || d->hf[1]) {
         w_hf(&s, d, 1);
