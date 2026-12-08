@@ -1114,10 +1114,13 @@ const char *ui_btn_at(LONG x, LONG y)
 }
 
 /* ---------- Befehle ---------- */
+static void ar_touch(void);
 static void after_edit(Pos oc, Pos oa, BOOL ok)
 {
-    if (ok)
+    if (ok) {
         view_changed(oc, oa);
+        ar_touch();
+    }
     view_ensure_caret();
     view_flush();
     ui_update();
@@ -1341,6 +1344,7 @@ static void cmd_pagenum(void)
 {
     D->pagenum = !D->pagenum;
     D->modified = 1;
+    ar_touch();
     view_draw_all();
     ui_title();
 }
@@ -1368,6 +1372,7 @@ static void hf_edit(int which)
         free(s);
     }
     D->modified = 1;
+    ar_touch();
     view_draw_all();
     ui_update();
     ui_title();
@@ -2920,6 +2925,77 @@ static LONG ask_save(void)
 
 static BOOL lossy;                      /* geladene DOCX hatte Unbekanntes */
 
+/* ---------- Automatisch speichern (wie Words AutoWiederherstellen) ----------
+   Nach einer Aenderung und 3 s Ruhe, hoechstens alle 3 Minuten, eine Kopie nach
+   PROGDIR:; regulaeres Speichern, Neu, Oeffnen und Beenden loeschen sie. */
+#define AR_FILE "PROGDIR:AutoRecover.docx"
+#define AR_NAME "PROGDIR:AutoRecover.txt"
+#define AR_EVERY (3 * 60 * 10)              /* IntuiTicks (10 je Sekunde) */
+static ULONG ar_ticks, ar_edit, ar_saved;
+static BOOL ar_dirty, ar_loading;
+
+static void ar_touch(void)
+{
+    ar_dirty = TRUE;
+    ar_edit = ar_ticks;
+}
+
+static void ar_clear(void)
+{
+    ar_dirty = FALSE;
+    DeleteFile((STRPTR)AR_FILE);
+    DeleteFile((STRPTR)AR_NAME);
+}
+
+void ui_tick(void)
+{
+    UBYTE *s;
+    LONG len;
+    ar_ticks++;
+    if (!ar_dirty || !D->modified || ar_ticks - ar_edit < 30 || (ar_saved && ar_ticks - ar_saved < AR_EVERY))
+        return;
+    ar_dirty = FALSE;
+    ar_saved = ar_ticks;
+    sys_busy(TRUE);
+    if ((s = docx_write(D, (int32_t *)&len))) {
+        if (sys_save(AR_FILE, s, len))
+            sys_save(AR_NAME, (const UBYTE *)ui_file, strlen(ui_file));
+        free(s);
+    }
+    sys_busy(FALSE);
+}
+
+static void load_into(const char *path);
+/* beim Start: liegt noch eine Kopie da, war das Programm nicht sauber beendet */
+void ui_recover_check(void)
+{
+    BPTR l = Lock((STRPTR)AR_FILE, ACCESS_READ);
+    char name[256];
+    LONG n = 0;
+    BPTR fh;
+    if (!l)
+        return;
+    UnLock(l);
+    if (sys_ask(T("AmiWordCraft was not closed properly.\nRestore the automatically saved document?"),
+                T("Restore"), T("Discard"), NULL) != 1) {
+        ar_clear();
+        return;
+    }
+    name[0] = 0;
+    if ((fh = Open((STRPTR)AR_NAME, MODE_OLDFILE))) {
+        n = Read(fh, name, sizeof(name) - 1);
+        Close(fh);
+    }
+    name[n > 0 ? n : 0] = 0;
+    ar_loading = TRUE;
+    load_into(AR_FILE);
+    ar_loading = FALSE;
+    strcpy(ui_file, name);              /* Original (oder unbenannt); Speichern schreibt dorthin */
+    D->modified = 1;
+    ar_dirty = FALSE;
+    ui_title();
+}
+
 static void load_into(const char *path)
 {
     LONG len;
@@ -2972,7 +3048,10 @@ static void load_into(const char *path)
     }
 loaded:
     strncpy(ui_file, path, sizeof(ui_file) - 1);
-    bs_recent_add(ui_file);
+    if (!ar_loading) {
+        bs_recent_add(ui_file);
+        ar_clear();
+    }
     scrolly = 0;
     ui_draw_all();
 }
@@ -3042,6 +3121,7 @@ BOOL ui_save(BOOL as)
     bs_recent_add(ui_file);
     lossy = FALSE;
     D->modified = 0;
+    ar_clear();
     ui_title();
     return TRUE;
 }
@@ -3147,6 +3227,7 @@ static void cmd_new(void)
     ui_file[0] = 0;
     lossy = FALSE;
     scrolly = 0;
+    ar_clear();
     ui_draw_all();
 }
 
@@ -3154,8 +3235,10 @@ static void cmd_updates(void) { upd_check(TRUE); }
 
 static void cmd_quit(void)
 {
-    if (ask_save())
+    if (ask_save()) {
         ui_quit_req = TRUE;
+        ar_clear();
+    }
 }
 
 static const struct { const char *id; void (*fn)(void); } cmds[] = {

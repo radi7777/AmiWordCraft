@@ -24,6 +24,8 @@ const char *ui_btn_at(LONG x, LONG y);
 BOOL ui_run(const char *id);
 void ui_type(UWORD c);
 void ui_mouse_up(void);
+void ui_tick(void);             /* IntuiTicks: automatisch speichern */
+void ui_recover_check(void);    /* beim Start: Wiederherstellung anbieten */
 BOOL ui_follow_link(Pos at);    /* Strg+Klick: Link oeffnen */         /* Maustaste im Text losgelassen (Format uebertragen) */
 void ui_tab(BOOL shift);
 BOOL ui_ruler_down(LONG x, LONG y);

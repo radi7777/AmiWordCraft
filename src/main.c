@@ -360,6 +360,8 @@ static int app_main(int argc, char **argv)
             tpl_sample(D);
             ui_draw_all();
         }
+        if (!bm)
+            ui_recover_check();
         if (bm) {
             printf("start to first screen: %lu us\n", (unsigned long)(tmr_us() - t_start));
             bench();
@@ -409,6 +411,7 @@ static int app_main(int argc, char **argv)
                 break;
             case IDCMP_INTUITICKS:
                 upd_tick();
+                ui_tick();
                 if (drag == DR_TEXT && (my < vtop || my >= vbot))
                     mouse_drag();   /* automatisch scrollen beim Ziehen */
                 break;

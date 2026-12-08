@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 269
+#define TR_N 272
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -9,6 +9,7 @@ static const char *const tr_en[TR_N] = {
     "After:",
     "Align Left",
     "Align Right",
+    "AmiWordCraft was not closed properly.\012Restore the automatically saved document?",
     "AmiWordCraft {version} is available (you have {current}).\012Download and install it now?\012AmiWordCraft restarts afterwards.",
     "AmiWordCraft {version} is available.\012Please download it from\012github.com/radi7777/AmiWordCraft",
     "AmiWordCraft {version} is installed.\012The program restarts now.",
@@ -52,6 +53,7 @@ static const char *const tr_en[TR_N] = {
     "Delete Rows",
     "Delete Table",
     "Design",
+    "Discard",
     "Display",
     "Do you want to save your changes?",
     "Document1",
@@ -191,6 +193,7 @@ static const char *const tr_en[TR_N] = {
     "Replace All",
     "Replace with:",
     "Restart",
+    "Restore",
     "Results",
     "Review",
     "Rich Text Format (*.rtf)",
@@ -280,6 +283,7 @@ static const char *const tr_de[TR_N] = {
     "Nach:",
     "Linksb\303\274ndig",
     "Rechtsb\303\274ndig",
+    "AmiWordCraft wurde nicht ordnungsgem\303\244\303\237 beendet.\012Automatisch gespeichertes Dokument wiederherstellen?",
     "AmiWordCraft {version} ist verf\303\274gbar (installiert: {current}).\012Jetzt herunterladen und installieren?\012AmiWordCraft startet danach neu.",
     "AmiWordCraft {version} ist verf\303\274gbar.\012Bitte von github.com/radi7777/AmiWordCraft\012herunterladen.",
     "AmiWordCraft {version} ist installiert.\012Das Programm startet jetzt neu.",
@@ -323,6 +327,7 @@ static const char *const tr_de[TR_N] = {
     "Zeilen l\303\266schen",
     "Tabelle l\303\266schen",
     "Entwurf",
+    "Verwerfen",
     "Anzeige",
     "M\303\266chten Sie die \303\204nderungen speichern?",
     "Dokument1",
@@ -462,6 +467,7 @@ static const char *const tr_de[TR_N] = {
     "Alle ersetzen",
     "Ersetzen durch:",
     "Neu starten",
+    "Wiederherstellen",
     "Ergebnisse",
     "\303\234berpr\303\274fen",
     "Rich Text Format (*.rtf)",
