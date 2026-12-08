@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Farb-Icon (OS 3.5 Glow, FORM ICON) einer .info-Datei auf halbe Groesse bringen.
+"""Farb-Icon (OS 3.5 Glow, FORM ICON) einer .info-Datei auf eine neue Groesse bringen.
 
-  tools/halficon.py in.info out.info [preview.png]
+  tools/scaleicon.py in.info out.info groesse [preview.png]
 
-Je 2x2 Pixel werden gemittelt und wieder auf die Palette des Bildes gelegt;
-transparent wird ein Pixel, wenn mindestens zwei der vier transparent sind.
+Flaechengewichtetes Mittel der abgedeckten Pixel, wieder auf die Palette des
+Bildes gelegt; transparent wird ein Pixel, wenn mindestens die Haelfte seiner
+Flaeche transparent ist. 030-Icon: 46 (wie die Shell in Workbench 3.2).
 Die Bilder werden unkomprimiert geschrieben (icon.library liest beides).
 """
 import struct, sys, zlib
@@ -58,19 +59,30 @@ def build_imag(im, pal):
     return head + img + praw
 
 
-def half(im, pal, w, h):
+def scale(im, pal, w, h, nw, nh):
     t = im["tcol"]
-    nw, nh, out = w // 2, h // 2, []
+    out = []
+    sx, sy = w / nw, h / nh
     for y in range(nh):
+        y0, y1 = y * sy, (y + 1) * sy
         for x in range(nw):
-            q = [im["img"][(2 * y + dy) * w + 2 * x + dx] for dy in (0, 1) for dx in (0, 1)]
-            opaque = [v for v in q if v != t]
-            if len(opaque) < 3 and t is not None:
+            x0, x1 = x * sx, (x + 1) * sx
+            r = g = b = wo = wt = 0.0
+            for yy in range(int(y0), min(h, int(-(-y1 // 1)))):
+                fy = min(y1, yy + 1) - max(y0, yy)
+                for xx in range(int(x0), min(w, int(-(-x1 // 1)))):
+                    f = fy * (min(x1, xx + 1) - max(x0, xx))
+                    if f <= 0:
+                        continue
+                    v = im["img"][yy * w + xx]
+                    if v == t:
+                        wt += f
+                    else:
+                        r += pal[v][0] * f; g += pal[v][1] * f; b += pal[v][2] * f; wo += f
+            if t is not None and wt >= wo:
                 out.append(t)
                 continue
-            r = sum(pal[v][0] for v in opaque) / len(opaque)
-            g = sum(pal[v][1] for v in opaque) / len(opaque)
-            b = sum(pal[v][2] for v in opaque) / len(opaque)
+            r, g, b = r / wo, g / wo, b / wo
             best = min((i for i in range(len(pal)) if i != t),
                        key=lambda i: (pal[i][0] - r) ** 2 + (pal[i][1] - g) ** 2 + (pal[i][2] - b) ** 2)
             out.append(best)
@@ -104,16 +116,17 @@ def main():
     w, h = face[0] + 1, face[1] + 1
     parsed = [parse_imag(b, w, h) for b in imags]
     pals = [p["pal"] or parsed[0]["pal"] for p in parsed]
-    small = [half(p, pals[i], w, h) for i, p in enumerate(parsed)]
-    face[0], face[1] = w // 2 - 1, h // 2 - 1
+    n = int(sys.argv[3])
+    small = [scale(p, pals[i], w, h, n, n) for i, p in enumerate(parsed)]
+    face[0], face[1] = n - 1, n - 1
     chunks = [(b"FACE", bytes(face))] + [(b"IMAG", build_imag(s, parsed[i]["pal"])) for i, s in enumerate(small)]
     chunks += other
     form = b"ICON" + b"".join(c + struct.pack(">I", len(b)) + b + (b"\0" if len(b) & 1 else b"") for c, b in chunks)
     out = d[:f] + b"FORM" + struct.pack(">I", len(form)) + form + d[end:]
     open(sys.argv[2], "wb").write(out)
-    print(f"{w}x{h} -> {w // 2}x{h // 2}, {len(d)} -> {len(out)} Bytes")
-    if len(sys.argv) > 3:       # Vorschau: normal und ausgewaehlt nebeneinander, 4x vergroessert
-        s, z = w // 2, 4
+    print(f"{w}x{h} -> {n}x{n}, {len(d)} -> {len(out)} Bytes")
+    if len(sys.argv) > 4:       # Vorschau: normal und ausgewaehlt nebeneinander, 4x vergroessert
+        s, z = n, 4
         rgba = bytearray(2 * s * z * s * z * 4)
         for k, im in enumerate(small):
             for y in range(s * z):
@@ -121,7 +134,7 @@ def main():
                     v = im["img"][(y // z) * s + x // z]
                     o = (y * 2 * s * z + k * s * z + x) * 4
                     rgba[o:o + 4] = bytes((0, 0, 0, 0)) if v == im["tcol"] else bytes(pals[k][v]) + b"\xff"
-        png(sys.argv[3], 2 * s * z, s * z, rgba)
+        png(sys.argv[4], 2 * s * z, s * z, rgba)
 
 
 main()
