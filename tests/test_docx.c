@@ -282,6 +282,38 @@ int main(int argc, char **argv)
         doc_free(e);
     }
 
+    /* Endnoten neben Fussnoten: endnotes.xml, eigene Verweise */
+    {
+        Doc *e = doc_new();
+        uint8_t *b;
+        Frag *g;
+        int f1 = doc_fn_new("Fuss"), e1 = doc_fn_new("End & <eins>");
+        type(e, "A");
+        doc_type(e, FN_CH(f1));
+        type(e, "B");
+        doc_type(e, EN_CH(e1));
+        b = docx_write(e, &len);
+        CHECK(b != NULL);
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && g->n == 1 && g->p[0]->len == 4 && IS_FN(g->p[0]->t[1]) && IS_EN(g->p[0]->t[3]) && !pg.lossy);
+        if (g && IS_EN(g->p[0]->t[3]) && IS_FN(g->p[0]->t[1])) {
+            CHECK(!strcmp(doc_fn_text(EN_ID(g->p[0]->t[3])), "End & <eins>"));
+            CHECK(!strcmp(doc_fn_text(FN_ID(g->p[0]->t[1])), "Fuss"));
+        }
+        if (argc > 1 && b) {
+            char path[300];
+            FILE *o;
+            sprintf(path, "%.280s.en.docx", argv[1]);
+            if ((o = fopen(path, "wb"))) { fwrite(b, 1, len, o); fclose(o); }
+        }
+        frag_free(g);
+        free(b);
+        b = export_rtf(e, &len);
+        CHECK(b && strstr((char *)b, "{\\footnote\\ftnalt\\pard\\plain\\fs20 {\\super\\chftn} End"));
+        free(b);
+        doc_free(e);
+    }
+
     /* Fussnoten: Verweis im Text, Text in footnotes.xml */
     {
         Doc *e = doc_new();

@@ -589,8 +589,9 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             w = text_btn(fui, x, r2, T("Insert Footnote"), "references.footnote", FALSE, FALSE);
             rtext(fui, x + 4, r1 + 1, "ab", C_UITEXT, -1);
             rtext(fui, x + 4 + font_textw(fui, "ab") + 1, r1 - 3, "1", C_ACCENT, -1);
-            radd(fx0, r1, w - fx0, r2 - r1, "references.footnote");
-            x = w;
+            radd(fx0, r1, font_textw(fui, "ab1") + 12, r2 - r1, "references.footnote");   /* nur das Symbol */
+            gw = text_btn(fui, x + font_textw(fui, "ab1") + 16, r1, T("Insert Endnote"), "references.endnote", FALSE, FALSE);
+            x = w > gw ? w : gw;
         }
         grp_end(&x, N_("Footnotes"));
         break;
@@ -1655,14 +1656,14 @@ static void cmd_properties(void)
 }
 
 /* ---------- Fussnoten ---------- */
-static BOOL fn_edit(int id)
+static BOOL fn_edit(int id, BOOL en)
 {
     static const char *lab[1];
     char val[1][256];
-    lab[0] = T("Footnote text:");
+    lab[0] = en ? T("Endnote text:") : T("Footnote text:");
     strncpy(val[0], doc_fn_text(id), 255);
     val[0][255] = 0;
-    if (!ui_form(T("Edit Footnote"), 1, lab, val))
+    if (!ui_form(en ? T("Edit Endnote") : T("Edit Footnote"), 1, lab, val))
         return FALSE;
     doc_fn_set(id, val[0]);
     D->modified = 1;
@@ -1673,15 +1674,15 @@ static BOOL fn_edit(int id)
     return TRUE;
 }
 
-static void cmd_footnote(void)
+static void note_insert(BOOL en)
 {
     static const char *lab[1];
     char val[1][256];
     Pos oc = D->caret, oa = D->anchor;
     int id;
-    lab[0] = T("Footnote text:");
+    lab[0] = en ? T("Endnote text:") : T("Footnote text:");
     val[0][0] = 0;
-    if (!ui_form(T("Insert Footnote"), 1, lab, val))
+    if (!ui_form(en ? T("Insert Endnote") : T("Insert Footnote"), 1, lab, val))
         return;
     if (doc_has_sel(D)) {               /* wie Word: hinter die Markierung */
         Pos a, b;
@@ -1691,21 +1692,24 @@ static void cmd_footnote(void)
     if (!(id = doc_fn_new(val[0])))
         return;
     D->undo_break = 1;
-    after_edit(oc, oa, doc_type(D, FN_CH(id)));
+    after_edit(oc, oa, doc_type(D, en ? EN_CH(id) : FN_CH(id)));
     D->undo_break = 1;
     view_draw_all();
     view_flush();
 }
+
+static void cmd_footnote(void) { note_insert(FALSE); }
+static void cmd_endnote(void) { note_insert(TRUE); }
 
 /* Verweis an der Schreibmarke (davor oder dahinter) bearbeiten */
 static void cmd_footnote_edit(void)
 {
     Para *p = D->p[D->caret.p];
     LONG o = D->caret.o;
-    if (o < p->len && IS_FN(p->t[o]))
-        fn_edit(FN_ID(p->t[o]));
-    else if (o > 0 && IS_FN(p->t[o - 1]))
-        fn_edit(FN_ID(p->t[o - 1]));
+    if (o < p->len && IS_NOTE(p->t[o]))
+        fn_edit(NOTE_ID(p->t[o]), IS_EN(p->t[o]));
+    else if (o > 0 && IS_NOTE(p->t[o - 1]))
+        fn_edit(NOTE_ID(p->t[o - 1]), IS_EN(p->t[o - 1]));
 }
 
 /* ---- Kommentare ---- */
@@ -1840,10 +1844,10 @@ BOOL ui_footnote_at(Pos at)
     Para *p = D->p[at.p];
     if (cm_near(at) >= 0)
         return cm_edit(CM_ID(p->t[cm_near(at)]));
-    if (at.o < p->len && IS_FN(p->t[at.o]))
-        return fn_edit(FN_ID(p->t[at.o]));
-    if (at.o > 0 && IS_FN(p->t[at.o - 1]))
-        return fn_edit(FN_ID(p->t[at.o - 1]));
+    if (at.o < p->len && IS_NOTE(p->t[at.o]))
+        return fn_edit(NOTE_ID(p->t[at.o]), IS_EN(p->t[at.o]));
+    if (at.o > 0 && IS_NOTE(p->t[at.o - 1]))
+        return fn_edit(NOTE_ID(p->t[at.o - 1]), IS_EN(p->t[at.o - 1]));
     return FALSE;
 }
 
@@ -3952,7 +3956,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.color", cmd_color }, { "format.colorPicker", cmd_colorpick },
     { "para.bullets", cmd_bullets }, { "para.numbering", cmd_numbering },
     { "para.indent", cmd_indent }, { "para.outdent", cmd_outdent },
-    { "references.footnote", cmd_footnote }, { "file.properties", cmd_properties }, { "references.editFootnote", cmd_footnote_edit },
+    { "references.footnote", cmd_footnote }, { "references.endnote", cmd_endnote }, { "file.properties", cmd_properties }, { "references.editFootnote", cmd_footnote_edit },
     { "references.toc", cmd_toc }, { "references.updateToc", cmd_toc_update },
     { "references.removeToc", cmd_toc_remove },
     { "insert.link", cmd_link }, { "insert.removeLink", cmd_unlink }, { "insert.openLink", cmd_open_link },
@@ -4052,6 +4056,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Next Comment")), 0, "review.nextComment");
     nmadd(NM_TITLE, L1(T("Insert")), 0, 0);
     nmadd(NM_ITEM, L1(T("Insert Footnote")), 0, "references.footnote");
+    nmadd(NM_ITEM, L1(T("Insert Endnote")), 0, "references.endnote");
     nmadd(NM_ITEM, L1(T("Edit Footnote")), 0, "references.editFootnote");
     nmadd(NM_ITEM, L1(T("Table of Contents")), 0, "references.toc");
     nmadd(NM_ITEM, L1(T("Update Table")), 0, "references.updateToc");

@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 333
+#define TR_N 336
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -87,10 +87,12 @@ static const char *const tr_en[TR_N] = {
     "Draw",
     "Edit",
     "Edit Comment",
+    "Edit Endnote",
     "Edit Footer",
     "Edit Footnote",
     "Edit Header",
     "Editing",
+    "Endnote text:",
     "Export",
     "File",
     "Find",
@@ -132,6 +134,7 @@ static const char *const tr_en[TR_N] = {
     "Insert",
     "Insert Above",
     "Insert Below",
+    "Insert Endnote",
     "Insert Footnote",
     "Insert Hyperlink",
     "Insert Left",
@@ -422,10 +425,12 @@ static const char *const tr_de[TR_N] = {
     "Zeichnen",
     "Bearbeiten",
     "Kommentar bearbeiten",
+    "Endnote bearbeiten",
     "Fu\303\237zeile bearbeiten",
     "Fu\303\237note bearbeiten",
     "Kopfzeile bearbeiten",
     "Bearbeitung",
+    "Endnotentext:",
     "Exportieren",
     "Datei",
     "Suchen",
@@ -467,6 +472,7 @@ static const char *const tr_de[TR_N] = {
     "Einf\303\274gen",
     "Oberhalb einf\303\274gen",
     "Unterhalb einf\303\274gen",
+    "Endnote einf\303\274gen",
     "Fu\303\237note einf\303\274gen",
     "Hyperlink einf\303\274gen",
     "Links einf\303\274gen",

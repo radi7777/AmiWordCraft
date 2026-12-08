@@ -52,6 +52,7 @@ typedef struct R {
     int      numid[NNUM], numabs[NNUM], nnum;
     int      fn_docx[FN_MAX], fn_our[FN_MAX], nfn;  /* Fussnoten: DOCX-id -> unsere id */
     int      cm_docx[CM_MAX], cm_our[CM_MAX], ncm;  /* Kommentare ebenso */
+    int      en_docx[FN_MAX], en_our[FN_MAX], nen;  /* Endnoten ebenso */
     /* Ausgabe */
     Para   **p;
     int32_t  np, cap;
@@ -599,7 +600,7 @@ static void read_core(R *r)
 }
 
 /* footnotes.xml / comments.xml: Text jeder Note (Absaetze mit Leerzeichen verbunden,
-   hoechstens 254 Bytes); cm: Kommentare mit Autor */
+   hoechstens 254 Bytes); cm: 1 Kommentare mit Autor, 2 Endnoten */
 static void read_footnotes(R *r, const char *path, int cm)
 {
     int32_t len;
@@ -618,14 +619,14 @@ static void read_footnotes(R *r, const char *path, int cm)
                 first = 0;
                 if (c && c - n < (int)sizeof(wp)) { memcpy(wp, n, c - n); wp[c - n] = 0; }
             }
-            if (xml_is(n, wp, cm ? "comment" : "footnote")) {
+            if (xml_is(n, wp, cm == 1 ? "comment" : cm ? "endnote" : "footnote")) {
                 const char *ty = wval(&t, wp, "type");
                 cur = ty && strcmp(ty, "normal") ? -1 : ival(&t, wp, "id", -1);
-                if (cm && cur == 0)
+                if (cm == 1 && cur == 0)
                     cur = 0x7FFF;               /* Kommentare duerfen bei 0 anfangen */
                 buf[0] = 0;
                 au[0] = 0;
-                if (cm && (ty = wval(&t, wp, "author"))) {
+                if (cm == 1 && (ty = wval(&t, wp, "author"))) {
                     strncpy(au, ty, sizeof(au) - 1);
                     au[sizeof(au) - 1] = 0;
                 }
@@ -641,7 +642,8 @@ static void read_footnotes(R *r, const char *path, int cm)
             const char *n = t.name;
             if (xml_is(n, wp, "t"))
                 in_t = 0;
-            else if (xml_is(n, wp, cm ? "comment" : "footnote") && cur > 0 && (cm ? r->ncm < CM_MAX : r->nfn < FN_MAX)) {
+            else if (xml_is(n, wp, cm == 1 ? "comment" : cm ? "endnote" : "footnote") && cur > 0
+                     && (cm == 1 ? r->ncm < CM_MAX : cm ? r->nen < FN_MAX : r->nfn < FN_MAX)) {
                 int l = strlen(buf), id;
                 while (l > 0 && ((unsigned char)buf[l - 1] & 0xC0) == 0x80)    /* angeschnittenes Zeichen */
                     l--;
@@ -651,7 +653,12 @@ static void read_footnotes(R *r, const char *path, int cm)
                 {
                     char *b = buf;              /* fuehrendes Leerzeichen hinter der Nummer */
                     while (*b == ' ') b++;
-                    if (cm) {
+                    if (cm == 2) {
+                        if ((id = doc_fn_new(b))) {
+                            r->en_docx[r->nen] = cur;
+                            r->en_our[r->nen++] = id;
+                        }
+                    } else if (cm) {
                         if ((id = doc_cm_new(b, au))) {
                             r->cm_docx[r->ncm] = cur == 0x7FFF ? 0 : cur;
                             r->cm_our[r->ncm++] = id;
@@ -960,7 +967,15 @@ static void read_body(R *r, char *s, int32_t len)
                 else
                     r->pg->lossy = 1;
             } else if (xml_is(n, wp, "endnoteReference")) {
-                r->pg->lossy = 1;
+                int k, id = ival(&t, wp, "id", -1);
+                for (k = 0; k < r->nen && r->en_docx[k] != id; k++)
+                    ;
+                if (k < r->nen) {
+                    RP plain = rp;
+                    plain.flags &= ~(A_SUP | A_SUB);
+                    put_ch(r, EN_CH(r->en_our[k]), attr_of(&plain, &pp));
+                } else
+                    r->pg->lossy = 1;
             } else if (tbl == 1 && xml_is(n, wp, "tr")) {
                 trow++;
                 tcol = gcol = rowx = 0;
@@ -1251,7 +1266,7 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
         rel_path(r, rl->target, path, sizeof(path));
         read_numbering(r, path, wp);
     }
-    r->nfn = r->ncm = 0;
+    r->nfn = r->ncm = r->nen = 0;
     if ((rl = rel_by_type(r, "footnotes"))) {
         rel_path(r, rl->target, path, sizeof(path));
         read_footnotes(r, path, 0);
@@ -1259,6 +1274,10 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     if ((rl = rel_by_type(r, "comments"))) {
         rel_path(r, rl->target, path, sizeof(path));
         read_footnotes(r, path, 1);
+    }
+    if ((rl = rel_by_type(r, "endnotes"))) {
+        rel_path(r, rl->target, path, sizeof(path));
+        read_footnotes(r, path, 2);
     }
     if (!(s = (char *)part(r, main, &n)))
         goto out;
@@ -1516,26 +1535,41 @@ static void w_comments(SB *s)
     sb_s(s, "</w:comments>");
 }
 
-/* footnotes.xml: Trenner (-1, 0) und die benutzten Noten als ein Absatz je Note */
-static void w_footnotes(SB *s)
+/* footnotes.xml / endnotes.xml: Trenner (-1, 0) und die benutzten Noten als ein Absatz je Note */
+static uint8_t en_used[FN_MAX];
+static int en_any;
+static void w_footnotes(SB *s, int en)
 {
+    const char *el = en ? "endnote" : "footnote";
     int i;
-    sb_s(s, XHDR "<w:footnotes xmlns:w=\"" W_NS "\" xmlns:r=\"" R_NS "\">"
-            "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>"
-            "<w:r><w:separator/></w:r></w:p></w:footnote>"
-            "<w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>"
-            "<w:r><w:continuationSeparator/></w:r></w:p></w:footnote>");
+    sb_s(s, XHDR);
+    sb_s(s, en ? "<w:endnotes" : "<w:footnotes");
+    sb_s(s, " xmlns:w=\"" W_NS "\" xmlns:r=\"" R_NS "\">");
+    for (i = 0; i < 2; i++) {
+        sb_s(s, "<w:");
+        sb_s(s, el);
+        sb_s(s, i ? " w:type=\"continuationSeparator\" w:id=\"0\">" : " w:type=\"separator\" w:id=\"-1\">");
+        sb_s(s, "<w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>");
+        sb_s(s, i ? "<w:r><w:continuationSeparator/></w:r></w:p></w:" : "<w:r><w:separator/></w:r></w:p></w:");
+        sb_s(s, el);
+        sb_s(s, ">");
+    }
     for (i = 1; i < FN_MAX; i++)
-        if (fn_used[i]) {
+        if (en ? en_used[i] : fn_used[i]) {
             const char *t = doc_fn_text(i);
-            sb_i(s, "<w:footnote w:id=\"%ld\">", (long)i);
+            sb_s(s, "<w:");
+            sb_s(s, el);
+            sb_i(s, " w:id=\"%ld\">", (long)i);
             sb_s(s, "<w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>");
-            sb_s(s, "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/><w:sz w:val=\"20\"/></w:rPr><w:footnoteRef/></w:r>"
-                    "<w:r><w:rPr><w:sz w:val=\"20\"/></w:rPr><w:t xml:space=\"preserve\"> ");
+            sb_s(s, "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/><w:sz w:val=\"20\"/></w:rPr>");
+            sb_s(s, en ? "<w:endnoteRef/>" : "<w:footnoteRef/>");
+            sb_s(s, "</w:r><w:r><w:rPr><w:sz w:val=\"20\"/></w:rPr><w:t xml:space=\"preserve\"> ");
             sb_attr(s, t);                  /* UTF-8, Sonderzeichen maskiert */
-            sb_s(s, "</w:t></w:r></w:p></w:footnote>");
+            sb_s(s, "</w:t></w:r></w:p></w:");
+            sb_s(s, el);
+            sb_s(s, ">");
         }
-    sb_s(s, "</w:footnotes>");
+    sb_s(s, en ? "</w:endnotes>" : "</w:footnotes>");
 }
 
 static void w_runs(SB *s, const Para *p)
@@ -1578,6 +1612,13 @@ static void w_runs(SB *s, const Para *p)
                 w_rpr(s, a);
                 cm_used[id] = 1;
                 cm_any = 1;
+            } else if (IS_EN(p->t[i])) {    /* Endnote: wie Fussnote */
+                if (open) { sb_s(s, "</w:t>"); open = 0; }
+                sb_s(s, "</w:r><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr>");
+                sb_i(s, "<w:endnoteReference w:id=\"%ld\"/></w:r><w:r>", (long)EN_ID(p->t[i]));
+                w_rpr(s, a);
+                en_used[EN_ID(p->t[i])] = 1;
+                en_any = 1;
             } else if (IS_FN(p->t[i])) {    /* eigener Lauf, hochgestellt */
                 if (open) { sb_s(s, "</w:t>"); open = 0; }
                 sb_s(s, "</w:r><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr>");
@@ -1899,6 +1940,8 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     memset(link_used, 0, sizeof(link_used));
     memset(fn_used, 0, sizeof(fn_used));
     memset(cm_used, 0, sizeof(cm_used));
+    memset(en_used, 0, sizeof(en_used));
+    en_any = 0;
     cm_any = 0;
     fn_any = 0;
     pic_no = 0;
@@ -1932,6 +1975,8 @@ uint8_t *docx_write(Doc *d, int32_t *len)
         sb_s(&s, "<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>");
     if (fn_any)
         sb_s(&s, "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>");
+    if (en_any)
+        sb_s(&s, "<Override PartName=\"/word/endnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml\"/>");
     if (cm_any)
         sb_s(&s, "<Override PartName=\"/word/comments.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml\"/>");
     sb_s(&s, "</Types>");
@@ -1976,6 +2021,8 @@ uint8_t *docx_write(Doc *d, int32_t *len)
         sb_s(&s, "<Relationship Id=\"rId5\" Type=\"" REL_T "header\" Target=\"header1.xml\"/>");
     if (fn_any)
         sb_s(&s, "<Relationship Id=\"rId6\" Type=\"" REL_T "footnotes\" Target=\"footnotes.xml\"/>");
+    if (en_any)
+        sb_s(&s, "<Relationship Id=\"rId8\" Type=\"" REL_T "endnotes\" Target=\"endnotes.xml\"/>");
     if (cm_any)
         sb_s(&s, "<Relationship Id=\"rId7\" Type=\"" REL_T "comments\" Target=\"comments.xml\"/>");
     for (i = 1; i < LINK_MAX; i++)
@@ -2005,6 +2052,8 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     sb_s(&s, "<w:defaultTabStop w:val=\"709\"/>");
     if (fn_any)
         sb_s(&s, "<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>");
+    if (en_any)
+        sb_s(&s, "<w:endnotePr><w:endnote w:id=\"-1\"/><w:endnote w:id=\"0\"/></w:endnotePr>");
     sb_s(&s, "<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat>"
              "</w:settings>");
     ok &= add_sb(z, "word/settings.xml", &s);
@@ -2013,8 +2062,12 @@ uint8_t *docx_write(Doc *d, int32_t *len)
         ok &= add_sb(z, "word/header1.xml", &s);
     }
     if (fn_any) {
-        w_footnotes(&s);
+        w_footnotes(&s, 0);
         ok &= add_sb(z, "word/footnotes.xml", &s);
+    }
+    if (ok && en_any) {
+        w_footnotes(&s, 1);
+        ok &= add_sb(z, "word/endnotes.xml", &s);
     }
     if (ok && cm_any) {
         w_comments(&s);

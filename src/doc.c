@@ -485,7 +485,7 @@ int32_t doc_words(Doc *d)
         int in = 0;
         for (j = 0; j < d->p[i]->len; j++) {
             int w = d->p[i]->t[j] > ' ' && !IS_IMG(d->p[i]->t[j]);
-            if (IS_FN(d->p[i]->t[j]) || IS_CM(d->p[i]->t[j]))  /* Verweis trennt kein Wort */
+            if (IS_NOTE(d->p[i]->t[j]) || IS_CM(d->p[i]->t[j]))  /* Verweis trennt kein Wort */
                 continue;
             if (w && !in)
                 n++;
@@ -2024,7 +2024,7 @@ uint8_t *frag_to_bytes(const Frag *f, int enc, int32_t *len)
         Para *p = f->p[i];
         for (j = 0; j < p->len; j++) {
             wch c = p->t[j];
-            if (IS_IMG(c) || IS_FN(c) || IS_CM(c))     /* Bilder/Verweise gibt es in Text nicht */
+            if (IS_IMG(c) || IS_NOTE(c) || IS_CM(c))     /* Bilder/Verweise gibt es in Text nicht */
                 continue;
             if (enc == ENC_UTF8 && c >= 0x80) {
                 if (c < 0x800) {

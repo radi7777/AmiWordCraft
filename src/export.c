@@ -155,9 +155,9 @@ uint8_t *export_md(Doc *d, int32_t *len)
             int f = md_flags(p->a[j]);
             if (IS_IMG(c) || IS_CM(c))      /* Markdown kennt weder Bilder noch Kommentare */
                 continue;
-            if (IS_FN(c)) {                 /* [^n], Text am Ende */
+            if (IS_NOTE(c)) {               /* [^n], Text am Ende (Endnoten ebenso) */
                 if (nfn < FN_MAX)
-                    fnl[nfn++] = FN_ID(c);
+                    fnl[nfn++] = NOTE_ID(c);
                 sb_i(&s, "[^%ld]", (long)nfn);
                 continue;
             }
@@ -244,10 +244,11 @@ static int col_idx(uint32_t c)
 }
 
 static void rtf_ch(SB *s, wch c);
-static void rtf_fn(SB *s, int id)       /* Fussnote mit automatischer Nummer */
+static void rtf_fn(SB *s, int id, int en)   /* Fuss-/Endnote mit automatischer Nummer */
 {
     const char *t = doc_fn_text(id);
-    sb_s(s, "{\\super\\chftn}{\\footnote\\pard\\plain\\fs20 {\\super\\chftn} ");
+    sb_s(s, en ? "{\\super\\chftn}{\\footnote\\ftnalt\\pard\\plain\\fs20 {\\super\\chftn} "
+               : "{\\super\\chftn}{\\footnote\\pard\\plain\\fs20 {\\super\\chftn} ");
     while (*t)
         rtf_ch(s, u8next(&t));
     sb_s(s, "}");
@@ -266,8 +267,8 @@ static void rtf_ch(SB *s, wch c)
         sb_s(s, "}");
         return;
     }
-    if (IS_FN(c)) {
-        rtf_fn(s, FN_ID(c));
+    if (IS_NOTE(c)) {
+        rtf_fn(s, NOTE_ID(c), IS_EN(c));
         return;
     }
     if (IS_IMG(c)) {                    /* RTF kennt PNG und JPEG */

@@ -58,6 +58,12 @@ uint16_t   fmt_id(const Fmt *f);
 #define FN_CH(id) ((wch)(0xE100 + (id)))
 #define IS_FN(c)  ((c) > 0xE100 && (c) < 0xE100 + FN_MAX)
 #define FN_ID(c)  ((c) - 0xE100)
+/* Endnoten: Text in derselben Tabelle, eigenes Verweiszeichen */
+#define EN_CH(id) ((wch)(0xE400 + (id)))
+#define IS_EN(c)  ((c) > 0xE400 && (c) < 0xE400 + FN_MAX)
+#define EN_ID(c)  ((c) - 0xE400)
+#define IS_NOTE(c) (IS_FN(c) || IS_EN(c))
+#define NOTE_ID(c) (IS_EN(c) ? EN_ID(c) : FN_ID(c))
 int         doc_fn_new(const char *utf8);       /* 0: Tabelle voll */
 const char *doc_fn_text(int id);                /* "" wenn unbekannt */
 void        doc_fn_set(int id, const char *utf8);
