@@ -120,6 +120,25 @@ static LONG imobj[IMG_MAX];
 /* ---- Seiten ---- */
 static Buf pg;                  /* Inhalt der aktuellen Seite */
 static LONG pages[1024], npages, page_hh;  /* Seitenobjekte; Seitenhoehe in 1/100 pt */
+#define MAXLNK 256
+static struct { LONG x, y, w, h; int id; } lnk[MAXLNK];  /* Links der Seite (Pixel) */
+static LONG nlnk;
+
+/* Hyperlink-Flaeche; gleich lange Stuecke derselben Zeile werden zusammengefasst */
+void pdf_link(LONG x, LONG y, LONG w, LONG h, int id)
+{
+    const char *u = doc_link_url(id);
+    if (!u || u[0] == '#' || w <= 0)
+        return;
+    if (nlnk && lnk[nlnk - 1].id == id && lnk[nlnk - 1].y == y && lnk[nlnk - 1].x + lnk[nlnk - 1].w >= x - 2) {
+        lnk[nlnk - 1].w = x + w - lnk[nlnk - 1].x;
+        return;
+    }
+    if (nlnk < MAXLNK) {
+        lnk[nlnk].x = x; lnk[nlnk].y = y; lnk[nlnk].w = w; lnk[nlnk].h = h; lnk[nlnk].id = id;
+        nlnk++;
+    }
+}
 static LONG pages_obj, res_obj;
 static LONG cur_font, cur_size;
 static ULONG cur_rgb;
@@ -291,6 +310,7 @@ void pdf_page_begin(LONG w_tw, LONG h_tw)
 {
     pg.n = 0;
     pg.err = FALSE;
+    nlnk = 0;
     page_hh = h_tw * 5;                 /* Twips -> 1/100 pt */
     cur_rgb = 0xFFFFFFFF;
     in_bt = FALSE;
@@ -302,9 +322,12 @@ void pdf_page_begin(LONG w_tw, LONG h_tw)
         bh(&out, h_tw * 5);
         bs(&out, "] /Resources 3 0 R /Contents ");
         bl(&out, pages[npages] + 1);
+        bs(&out, " 0 R /Annots ");
+        bl(&out, pages[npages] + 2);
         bs(&out, " 0 R >>");
         obj_end();
         reserve();                      /* Inhalt folgt als naechstes Objekt */
+        reserve();                      /* dann die Link-Liste */
         npages++;
     }
 }
@@ -312,8 +335,31 @@ void pdf_page_begin(LONG w_tw, LONG h_tw)
 void pdf_page_end(void)
 {
     end_bt();
+    LONG i;
     if (npages && !pg.err)
         stream(pages[npages - 1] + 1, pg.b ? pg.b : "", pg.n, NULL, TRUE);
+    if (!npages)
+        return;
+    obj_begin(pages[npages - 1] + 2);
+    bs(&out, "[");
+    for (i = 0; i < nlnk; i++) {
+        const char *u = doc_link_url(lnk[i].id);
+        bs(&out, "<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [");
+        bh(&out, lnk[i].x * 25);
+        bh(&out, page_hh - (lnk[i].y + lnk[i].h) * 25);
+        bh(&out, (lnk[i].x + lnk[i].w) * 25);
+        bh(&out, page_hh - lnk[i].y * 25);
+        bs(&out, "] /A << /S /URI /URI (");
+        for (; u && *u; u++) {
+            if (*u == '(' || *u == ')' || *u == '\\')
+                bs(&out, "\\");
+            if ((UBYTE)*u >= 32 && (UBYTE)*u < 127)
+                bput(&out, u, 1);
+        }
+        bs(&out, ") >> >>\n");
+    }
+    bs(&out, "]");
+    obj_end();
 }
 
 /* ---- TrueType-Teilmenge ----

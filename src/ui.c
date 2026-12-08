@@ -340,8 +340,10 @@ static void draw_title(void)
     font_text(fui, SW - w - gapx + 8, (y_tabs - u) / 2, T("Search"), C_UIDIM, C_CHROME);
 }
 
+static int title_mod = -1;          /* Stand des "*" im Titel */
 void ui_title(void)
 {
+    title_mod = D->modified;
     draw_title();
     gfx_flush(0, 0, SW, y_tabs);
 }
@@ -1124,6 +1126,8 @@ static void after_edit(Pos oc, Pos oa, BOOL ok)
     view_ensure_caret();
     view_flush();
     ui_update();
+    if (title_mod != D->modified)
+        ui_title();
 }
 
 static void edit(int (*op)(Doc *))

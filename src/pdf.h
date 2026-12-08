@@ -13,4 +13,5 @@ void   pdf_abort(void);
 void   pdf_text(Font *f, LONG x64, LONG y, UWORD c, ULONG rgb);
 void   pdf_rect(LONG x, LONG y, LONG w, LONG h, ULONG rgb);
 void   pdf_image(int id, LONG x, LONG y, LONG w, LONG h);
+void   pdf_link(LONG x, LONG y, LONG w, LONG h, int id);   /* Hyperlink-Flaeche (Pixel) */
 #endif

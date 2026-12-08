@@ -69,6 +69,26 @@ static void count(const Para *p, int32_t *cnt, int32_t *num)
     *num = cnt[p->level];
 }
 
+/* Adresse ohne Leerzeichen/Klammern (Markdown) bzw. ohne RTF-Steuerzeichen */
+static void sb_url(SB *s, const char *u, int rtf)
+{
+    char e[4];
+    for (; u && *u; u++) {
+        if (!rtf && (*u == ' ' || *u == '(' || *u == ')' || *u == '<' || *u == '>')) {
+            sprintf(e, "%%%02X", (unsigned)(unsigned char)*u);
+            sb_s(s, e);
+        } else if (rtf && (*u == '\\' || *u == '{' || *u == '}' || *u == '"')) {
+            if (*u != '"') {
+                e[0] = '\\'; e[1] = *u; e[2] = 0;
+                sb_s(s, e);
+            }
+        } else {
+            e[0] = *u; e[1] = 0;
+            sb_s(s, e);
+        }
+    }
+}
+
 /* ---------- Markdown ---------- */
 static int md_flags(uint16_t a) { return fmt_get(a)->flags & (A_BOLD | A_ITALIC | A_STRIKE); }
 
@@ -95,7 +115,7 @@ uint8_t *export_md(Doc *d, int32_t *len)
     memset(cnt, 0, sizeof(cnt));
     for (i = 0; i < d->n; i++) {
         const Para *p = d->p[i];
-        int cur = 0;
+        int cur = 0, lk = 0;
         int cstart = p->tbl && (i == 0 || !same_cell(d->p[i - 1], p));
         int rstart = p->tbl && (i == 0 || !d->p[i - 1]->tbl || d->p[i - 1]->row != p->row);
         int tstart = rstart && (i == 0 || !d->p[i - 1]->tbl || d->p[i - 1]->row > p->row);
@@ -124,6 +144,17 @@ uint8_t *export_md(Doc *d, int32_t *len)
             int f = md_flags(p->a[j]);
             if (IS_IMG(c))                  /* Markdown kann keine Bilder einbetten */
                 continue;
+            if (fmt_get(p->a[j])->link != lk) {     /* [Text](Adresse) */
+                md_marks(&s, cur, 0);
+                cur = 0;
+                if (lk) {
+                    sb_s(&s, "](");
+                    sb_url(&s, doc_link_url(lk), 0);
+                    sb_s(&s, ")");
+                }
+                if ((lk = fmt_get(p->a[j])->link))
+                    sb_s(&s, "[");
+            }
             if (c == ' ' || c == '\t') {
                 /* Leerzeichen: nur behalten, was das naechste Wort fortsetzt -
                  * Markdown erlaubt kein "** " vor dem Schliessen */
@@ -142,6 +173,11 @@ uint8_t *export_md(Doc *d, int32_t *len)
             sb_utf8(&s, p->tbl && c == '\t' ? ' ' : c);
         }
         md_marks(&s, cur, 0);
+        if (lk) {
+            sb_s(&s, "](");
+            sb_url(&s, doc_link_url(lk), 0);
+            sb_s(&s, ")");
+        }
         if (p->tbl) {
             if (cend)
                 sb_s(&s, " |");
@@ -319,6 +355,11 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
             uint16_t a = p->a[j];
             const Fmt *f = fmt_get(a);
             int grp = f->flags || f->size || f->color || f->face || f->hilite || f->fx;
+            if (f->link) {                  /* Hyperlink als Feld */
+                sb_s(&s, "{\\field{\\*\\fldinst HYPERLINK \"");
+                sb_url(&s, doc_link_url(f->link), 1);
+                sb_s(&s, "\"}{\\fldrslt ");
+            }
             if (grp) {
                 sb_s(&s, "{");
                 if (f->flags & A_BOLD) sb_s(&s, "\\b");
@@ -340,6 +381,7 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
             for (; j < p->len && p->a[j] == a; j++)
                 rtf_ch(&s, p->t[j]);
             if (grp) sb_s(&s, "}");
+            if (f->link) sb_s(&s, "}}");
         }
         if (p->tbl && (i == d->n - 1 || !same_cell(p, d->p[i + 1]))) {
             sb_s(&s, "\\cell");

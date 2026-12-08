@@ -229,6 +229,24 @@ int main(int argc, char **argv)
         doc_free(e);
     }
 
+    /* Links in Markdown und RTF */
+    {
+        Doc *e = doc_new();
+        uint8_t *m;
+        Pos a = { 0, 4 }, b = { 0, 9 };
+        type(e, "Ein Forum (x) hier");
+        e->anchor = a;
+        e->caret = b;
+        CHECK(doc_set_link(e, "http://a.org/x y(1)"));
+        m = export_md(e, &len);
+        CHECK(m && strstr((char *)m, "Ein [Forum](http://a.org/x%20y%281%29) (x) hier"));
+        free(m);
+        m = export_rtf(e, &len);
+        CHECK(m && strstr((char *)m, "{\\field{\\*\\fldinst HYPERLINK \"http://a.org/x y(1)\"}{\\fldrslt "));
+        free(m);
+        doc_free(e);
+    }
+
     /* Schrifteffekte: Grossbuchstaben, Kapitaelchen, doppelt unter-/durchgestrichen */
     {
         Doc *e = doc_new();

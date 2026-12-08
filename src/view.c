@@ -830,6 +830,8 @@ static void draw_line(LONG pi, LONG l)
             LONG mx = p->t[i] == ' ' && mg ? x + (w - mg->adv) / 2 : x;
             font_char(f, (textx << 6) + mx, base, mc, C_UIDIM, -1);
         }
+        if (pdf_on && fmt_get(at)->link)
+            pdf_link(textx + (x >> 6), base - f->ascent, ((x + w) >> 6) - (x >> 6), f->lineh, fmt_get(at)->link);
         if ((fl & (A_UNDER | A_STRIKE)) || (fx & (FX_DUNDER | FX_DSTRIKE))) {
             LONG x0 = textx + (x >> 6), ww = ((x + w) >> 6) - (x >> 6);
             LONG uy = base + (f->lineh - f->ascent > 4 ? 2 : 1), sy = base - f->ascent * 3 / 10;
