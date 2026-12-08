@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 398
+#define TR_N 401
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -293,6 +293,7 @@ static const char *const tr_en[TR_N] = {
     "Restart",
     "Restart Each Page",
     "Restore",
+    "Restore Unsaved Document...",
     "Results",
     "Review",
     "Rich Text Format (*.rtf)",
@@ -359,6 +360,7 @@ static const char *const tr_en[TR_N] = {
     "The update package is damaged",
     "The update package is invalid",
     "The update package is not signed",
+    "There is no automatically saved document.",
     "This document contains content AmiWordCraft cannot show yet\012(tables, pictures, comments or similar).\012Saving will remove it from the file.",
     "This picture format is not supported.",
     "Title",
@@ -373,6 +375,7 @@ static const char *const tr_en[TR_N] = {
     "URGENT",
     "Underline",
     "Undo",
+    "Unsaved document found: File > Restore Unsaved Document...",
     "Update Table",
     "Version",
     "View",
@@ -693,6 +696,7 @@ static const char *const tr_de[TR_N] = {
     "Neu starten",
     "Auf jeder Seite neu beginnen",
     "Wiederherstellen",
+    "Dokument wiederherstellen...",
     "Ergebnisse",
     "\303\234berpr\303\274fen",
     "Rich Text Format (*.rtf)",
@@ -759,6 +763,7 @@ static const char *const tr_de[TR_N] = {
     "Das Update-Paket ist besch\303\244digt",
     "Das Update-Paket ist ung\303\274ltig",
     "Das Update-Paket ist nicht signiert",
+    "Es ist kein automatisch gespeichertes Dokument vorhanden.",
     "Dieses Dokument enth\303\244lt Inhalte, die AmiWordCraft\012noch nicht darstellen kann (Tabellen, Bilder, Kommentare o. \303\204.).\012Beim Speichern gehen sie in der Datei verloren.",
     "Dieses Bildformat wird nicht unterst\303\274tzt.",
     "Titel",
@@ -773,6 +778,7 @@ static const char *const tr_de[TR_N] = {
     "DRINGEND",
     "Unterstrichen",
     "R\303\274ckg\303\244ngig",
+    "Ungespeichertes Dokument gefunden: Datei > Dokument wiederherstellen...",
     "Tabelle aktualisieren",
     "Version",
     "Ansicht",

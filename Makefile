@@ -84,7 +84,7 @@ $(B)/fonts/%: assets/fonts/%
 check: all
 	@! m68k-amigaos-objdump -d $(B)/o040/*.o | grep -E "___(mul|add|div)[sd]f3|emutls" && echo "040: ok (keine Soft-Float)"
 	@# konstante Tabellen im Codeteil (z.B. scolors) zerlegt objdump als Befehle: ueberspringen
-	@m68k-amigaos-objdump -d $(SRCS:%=$(B)/o030/%.o) | awk -F'\t' '/^[0-9a-f]+ <.*>:$$/ {data = $$0 ~ /<_(scolors|K|crc_table)>/} !data && $$3 ~ /^f(move|add|mul|div|sub|cmp|int|sqrt|b|s|tst|abs|neg)[a-z.]* / {print; n++} END {exit n > 0}' && echo "030: ok (keine FPU-Befehle)"
+	@m68k-amigaos-objdump -d $(SRCS:%=$(B)/o030/%.o) | awk -F'\t' '/^[0-9a-f]+ <.*>:$$/ {data = $$0 ~ /<_(scolors|fcolors|K|crc_table)>/} !data && $$3 ~ /^f(move|add|mul|div|sub|cmp|int|sqrt|b|s|tst|abs|neg)[a-z.]* / {print; n++} END {exit n > 0}' && echo "030: ok (keine FPU-Befehle)"
 
 # Uebersetzungen aus craft-i18n (Stand i18n.rev) neu erzeugen
 i18n:

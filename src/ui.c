@@ -1160,6 +1160,7 @@ void ui_ruler_up(void)
 
 /* Meldung statt Seiten/Woerter links in der Statusleiste (NULL: aus) */
 static char smsg[120];
+static BOOL ar_old;                     /* Kopie eines nicht sauber beendeten Laufs da */
 void ui_status_msg(const char *s)
 {
     if (s)
@@ -1191,17 +1192,19 @@ void ui_status(void)
         fmt1(a, T("{words} words"), "{words}", doc_words(D));
     if (smsg[0])
         strcpy(buf, smsg);
+    else if (ar_old)                    /* bleibt stehen, bis wiederhergestellt/verworfen */
+        strcpy(buf, T("Unsaved document found: File > Restore Unsaved Document..."));
     else
         sprintf(buf, "%s    %s    ", b, a);
     font_text(fui, 10, y, buf, C_UIDIM, -1);
-    if (!smsg[0]) {
+    if (!smsg[0] && !ar_old) {
         char t[100];
         sprintf(t, "%s    ", b);
         st_wc0 = 10 + font_textw(fui, t);
         st_wc1 = st_wc0 + font_textw(fui, a);
     } else
         st_wc0 = st_wc1 = 0;
-    if (!smsg[0]) {                     /* Pruefsprache, anklickbar wie in Word */
+    if (!smsg[0] && !ar_old) {          /* Pruefsprache, anklickbar wie in Word */
         st_lang0 = 10 + font_textw(fui, buf);
         st_lang1 = font_text(fui, st_lang0, y, proof_name[proof_lang], C_UIDIM, -1);
     } else
@@ -4092,33 +4095,75 @@ void ui_tick(void)
 }
 
 static void load_into(const char *path);
-/* beim Start: liegt noch eine Kopie da, war das Programm nicht sauber beendet */
+/* beim Start: liegt noch eine Kopie da, war das Programm nicht sauber beendet.
+   Kein Requester (Start soll direkt gehen): die Kopie wird beiseitegelegt, die
+   Statusleiste weist darauf hin, Datei > "Wiederherstellen..." holt sie zurueck. */
+#define AR_OLD  "PROGDIR:AutoRecover.old.docx"
+#define AR_OLDN "PROGDIR:AutoRecover.old.txt"
+
+static BOOL ar_exists(const char *path)
+{
+    BPTR l = Lock((STRPTR)path, ACCESS_READ);
+    if (l)
+        UnLock(l);
+    return l != 0;
+}
+
 void ui_recover_check(void)
 {
-    BPTR l = Lock((STRPTR)AR_FILE, ACCESS_READ);
-    char name[256];
-    LONG n = 0;
+    if (ar_exists(AR_FILE)) {           /* neuer Absturz: ersetzt eine aeltere Kopie */
+        DeleteFile((STRPTR)AR_OLD);
+        DeleteFile((STRPTR)AR_OLDN);
+        Rename((STRPTR)AR_FILE, (STRPTR)AR_OLD);
+        Rename((STRPTR)AR_NAME, (STRPTR)AR_OLDN);
+    }
+    ar_old = ar_exists(AR_OLD);
+    if (ar_old)
+        ui_status();
+}
+
+static void ar_old_drop(void)
+{
+    DeleteFile((STRPTR)AR_OLD);
+    DeleteFile((STRPTR)AR_OLDN);
+    ar_old = FALSE;
+    ui_status();
+}
+
+static void cmd_recover(void)
+{
+    char name[256], prev[sizeof(ui_file)];
+    LONG n = 0, r;
     BPTR fh;
-    if (!l)
-        return;
-    UnLock(l);
-    if (sys_ask(T("AmiWordCraft was not closed properly.\nRestore the automatically saved document?"),
-                T("Restore"), T("Discard"), NULL) != 1) {
-        ar_clear();
+    if (!ar_old) {
+        sys_ask(T("There is no automatically saved document."), "OK", NULL, NULL);
         return;
     }
+    r = sys_ask(T("AmiWordCraft was not closed properly.\nRestore the automatically saved document?"),
+                T("Restore"), T("Discard"), T("Cancel"));
+    if (r == 2)
+        ar_old_drop();
+    if (r != 1 || !ask_save())
+        return;
     name[0] = 0;
-    if ((fh = Open((STRPTR)AR_NAME, MODE_OLDFILE))) {
+    if ((fh = Open((STRPTR)AR_OLDN, MODE_OLDFILE))) {
         n = Read(fh, name, sizeof(name) - 1);
         Close(fh);
     }
     name[n > 0 ? n : 0] = 0;
+    strcpy(prev, ui_file);
+    ui_file[0] = 0;
     ar_loading = TRUE;
-    load_into(AR_FILE);
+    load_into(AR_OLD);
     ar_loading = FALSE;
+    if (strcmp(ui_file, AR_OLD)) {      /* nicht geladen: Kopie behalten */
+        strcpy(ui_file, prev);
+        return;
+    }
     strcpy(ui_file, name);              /* Original (oder unbenannt); Speichern schreibt dorthin */
     D->modified = 1;
-    ar_dirty = FALSE;
+    ar_touch();                         /* gleich wieder als AutoRecover sichern */
+    ar_old_drop();
     ui_title();
 }
 
@@ -4543,7 +4588,7 @@ static void cmd_quit(void)
 
 static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "file.new", cmd_new }, { "file.open", cmd_open }, { "file.save", cmd_save },
-    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "help.checkUpdates", cmd_updates }, { "help.help", cmd_help }, { "review.autoCorrect", cmd_autocorr }, { "review.trackChanges", cmd_track }, { "review.accept", cmd_rev_accept }, { "review.reject", cmd_rev_reject }, { "review.nextChange", cmd_rev_next }, { "review.previousChange", cmd_rev_prev }, { "layout.hyphenation", cmd_hyphenation }, { "help.about", cmd_about },
+    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "file.recover", cmd_recover }, { "help.checkUpdates", cmd_updates }, { "help.help", cmd_help }, { "review.autoCorrect", cmd_autocorr }, { "review.trackChanges", cmd_track }, { "review.accept", cmd_rev_accept }, { "review.reject", cmd_rev_reject }, { "review.nextChange", cmd_rev_next }, { "review.previousChange", cmd_rev_prev }, { "layout.hyphenation", cmd_hyphenation }, { "help.about", cmd_about },
     { "edit.undo", cmd_undo }, { "edit.redo", cmd_redo },
     { "edit.cut", cmd_cut }, { "edit.copy", cmd_copy }, { "edit.paste", cmd_paste },
     { "select.all", cmd_selall },
@@ -4650,6 +4695,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Save")), "S", "file.save");
     nmadd(NM_ITEM, L1(T("Save As...")), 0, "file.saveAs");
     nmadd(NM_ITEM, L1(T("Properties")), 0, "file.properties");
+    nmadd(NM_ITEM, L1(T("Restore Unsaved Document...")), 0, "file.recover");
     nmadd(NM_ITEM, 0, 0, 0);
     nmadd(NM_ITEM, L1(T("Quit")), "Q", "file.exit");
     nmadd(NM_TITLE, L1(T("Edit")), 0, 0);
