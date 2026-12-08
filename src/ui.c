@@ -1684,7 +1684,9 @@ static void cmd_footnote(void)
     }
     if (!(id = doc_fn_new(val[0])))
         return;
+    D->undo_break = 1;
     after_edit(oc, oa, doc_type(D, FN_CH(id)));
+    D->undo_break = 1;
     view_draw_all();
     view_flush();
 }
@@ -1763,7 +1765,9 @@ static void cmd_comment_new(void)
     }
     if (!(id = doc_cm_new(val[0], val[1])))
         return;
+    D->undo_break = 1;                  /* eigener Undo-Schritt, nicht mit Tippen verschmolzen */
     after_edit(oc, oa, doc_type(D, CM_CH(id)));
+    D->undo_break = 1;                  /* folgendes Tippen ist ein eigener Schritt */
     view_draw_all();
     view_flush();
 }
