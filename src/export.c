@@ -318,13 +318,17 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
         while (j < p->len) {
             uint16_t a = p->a[j];
             const Fmt *f = fmt_get(a);
-            int grp = f->flags || f->size || f->color || f->face || f->hilite;
+            int grp = f->flags || f->size || f->color || f->face || f->hilite || f->fx;
             if (grp) {
                 sb_s(&s, "{");
                 if (f->flags & A_BOLD) sb_s(&s, "\\b");
                 if (f->flags & A_ITALIC) sb_s(&s, "\\i");
-                if (f->flags & A_UNDER) sb_s(&s, "\\ul");
-                if (f->flags & A_STRIKE) sb_s(&s, "\\strike");
+                if (f->fx & FX_DUNDER) sb_s(&s, "\\uldb");
+                else if (f->flags & A_UNDER) sb_s(&s, "\\ul");
+                if (f->fx & FX_DSTRIKE) sb_s(&s, "\\striked1");
+                else if (f->flags & A_STRIKE) sb_s(&s, "\\strike");
+                if (f->fx & FX_CAPS) sb_s(&s, "\\caps");
+                if (f->fx & FX_SMALL) sb_s(&s, "\\scaps");
                 if (f->flags & A_SUP) sb_s(&s, "\\super");
                 if (f->flags & A_SUB) sb_s(&s, "\\sub");
                 if (f->face && doc_face_name(f->face)) sb_i(&s, "\\f%ld", (long)f->face + 1);

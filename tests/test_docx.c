@@ -229,6 +229,28 @@ int main(int argc, char **argv)
         doc_free(e);
     }
 
+    /* Schrifteffekte: Grossbuchstaben, Kapitaelchen, doppelt unter-/durchgestrichen */
+    {
+        Doc *e = doc_new();
+        uint8_t *b;
+        Frag *g;
+        Fmt f;
+        memset(&f, 0, sizeof(f));
+        type(e, "abcd");
+        f.fx = FX_CAPS;          e->p[0]->a[0] = fmt_id(&f);
+        f.fx = FX_SMALL;         e->p[0]->a[1] = fmt_id(&f);
+        f.fx = FX_DUNDER;        e->p[0]->a[2] = fmt_id(&f);
+        f.fx = FX_DSTRIKE;       e->p[0]->a[3] = fmt_id(&f);
+        b = docx_write(e, &len);
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && g->n == 1 && fmt_get(g->p[0]->a[0])->fx == FX_CAPS && fmt_get(g->p[0]->a[1])->fx == FX_SMALL &&
+              fmt_get(g->p[0]->a[2])->fx == FX_DUNDER && !(fmt_get(g->p[0]->a[2])->flags & A_UNDER) &&
+              fmt_get(g->p[0]->a[3])->fx == FX_DSTRIKE);
+        frag_free(g);
+        free(b);
+        doc_free(e);
+    }
+
     /* Inhaltsverzeichnis: Ueberschrift + Eintraege mit Ebene; Feld drumherum */
     {
         Doc *e = doc_new();

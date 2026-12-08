@@ -494,7 +494,7 @@ static void finish_para(R *r, PP *pp)
 }
 
 /* Laufformat -> Attribut-Index */
-typedef struct RP { int flags, sz, color, vanish, face, hilite, link; } RP;
+typedef struct RP { int flags, sz, color, vanish, face, hilite, link, fx; } RP;
 
 static uint16_t attr_of(const RP *rp, const PP *pp)
 {
@@ -509,6 +509,7 @@ static uint16_t attr_of(const RP *rp, const PP *pp)
     f.color = rp->color;
     f.face = rp->face;
     f.hilite = rp->hilite;
+    f.fx = rp->fx;
     if ((f.link = rp->link) && !f.color && doc_link_url(f.link)[0] != '#') {   /* Vorlage "Hyperlink" */
         f.color = LINK_COLOR;
         f.flags |= A_UNDER;
@@ -865,9 +866,19 @@ static void read_body(R *r, char *s, int32_t len)
             } else if (in_rpr) {
                 if (xml_is(n, wp, "b")) rp.flags = onoff(&t, wp) ? rp.flags | A_BOLD : rp.flags & ~A_BOLD;
                 else if (xml_is(n, wp, "i")) rp.flags = onoff(&t, wp) ? rp.flags | A_ITALIC : rp.flags & ~A_ITALIC;
-                else if (xml_is(n, wp, "u")) rp.flags = onoff(&t, wp) ? rp.flags | A_UNDER : rp.flags & ~A_UNDER;
-                else if (xml_is(n, wp, "strike") || xml_is(n, wp, "dstrike"))
+                else if (xml_is(n, wp, "u")) {
+                    const char *v = wval(&t, wp, "val");
+                    int dbl = v && (!strcmp(v, "double") || !strcmp(v, "wavyDouble"));
+                    rp.flags = onoff(&t, wp) && !dbl ? rp.flags | A_UNDER : rp.flags & ~A_UNDER;
+                    rp.fx = dbl ? rp.fx | FX_DUNDER : rp.fx & ~FX_DUNDER;
+                } else if (xml_is(n, wp, "strike"))
                     rp.flags = onoff(&t, wp) ? rp.flags | A_STRIKE : rp.flags & ~A_STRIKE;
+                else if (xml_is(n, wp, "dstrike"))
+                    rp.fx = onoff(&t, wp) ? rp.fx | FX_DSTRIKE : rp.fx & ~FX_DSTRIKE;
+                else if (xml_is(n, wp, "caps"))
+                    rp.fx = onoff(&t, wp) ? rp.fx | FX_CAPS : rp.fx & ~FX_CAPS;
+                else if (xml_is(n, wp, "smallCaps"))
+                    rp.fx = onoff(&t, wp) ? rp.fx | FX_SMALL : rp.fx & ~FX_SMALL;
                 else if (xml_is(n, wp, "sz")) rp.sz = ival(&t, wp, "val", 0);
                 else if (xml_is(n, wp, "vertAlign")) {
                     const char *v = wval(&t, wp, "val");
@@ -1145,7 +1156,7 @@ static void sb_attr(SB *s, const char *v)
 static void w_rpr(SB *s, uint16_t a)
 {
     const Fmt *f = fmt_get(a);
-    if (!a || (!f->flags && !f->size && !f->color && !f->face && !f->hilite))
+    if (!a || (!f->flags && !f->size && !f->color && !f->face && !f->hilite && !f->fx))
         return;
     sb_s(s, "<w:rPr>");
     if (doc_face_name(f->face)) {
@@ -1159,7 +1170,10 @@ static void w_rpr(SB *s, uint16_t a)
     }
     if (f->flags & A_BOLD) sb_s(s, "<w:b/><w:bCs/>");
     if (f->flags & A_ITALIC) sb_s(s, "<w:i/><w:iCs/>");
+    if (f->fx & FX_CAPS) sb_s(s, "<w:caps/>");
+    if (f->fx & FX_SMALL) sb_s(s, "<w:smallCaps/>");
     if (f->flags & A_STRIKE) sb_s(s, "<w:strike/>");
+    if (f->fx & FX_DSTRIKE) sb_s(s, "<w:dstrike/>");
     if (f->color) {
         char b[48];
         sprintf(b, "<w:color w:val=\"%06lX\"/>", (unsigned long)(f->color & 0xFFFFFF));
@@ -1174,7 +1188,8 @@ static void w_rpr(SB *s, uint16_t a)
         sb_s(s, hl_name[f->hilite]);
         sb_s(s, "\"/>");
     }
-    if (f->flags & A_UNDER) sb_s(s, "<w:u w:val=\"single\"/>");
+    if (f->fx & FX_DUNDER) sb_s(s, "<w:u w:val=\"double\"/>");
+    else if (f->flags & A_UNDER) sb_s(s, "<w:u w:val=\"single\"/>");
     if (f->flags & A_SUP) sb_s(s, "<w:vertAlign w:val=\"superscript\"/>");
     if (f->flags & A_SUB) sb_s(s, "<w:vertAlign w:val=\"subscript\"/>");
     sb_s(s, "</w:rPr>");

@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 272
+#define TR_N 276
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -9,6 +9,7 @@ static const char *const tr_en[TR_N] = {
     "After:",
     "Align Left",
     "Align Right",
+    "All Caps",
     "AmiWordCraft was not closed properly.\012Restore the automatically saved document?",
     "AmiWordCraft {version} is available (you have {current}).\012Download and install it now?\012AmiWordCraft restarts afterwards.",
     "AmiWordCraft {version} is available.\012Please download it from\012github.com/radi7777/AmiWordCraft",
@@ -59,6 +60,8 @@ static const char *const tr_en[TR_N] = {
     "Document1",
     "Documents you open will show up here.",
     "Don't Save",
+    "Double Strikethrough",
+    "Double Underline",
     "Download",
     "Download failed",
     "Downloading the dictionary...",
@@ -217,6 +220,7 @@ static const char *const tr_en[TR_N] = {
     "Shrink Font",
     "Size",
     "Skip This Version",
+    "Small Caps",
     "Spelling & Grammar",
     "Strikethrough",
     "Styles",
@@ -283,6 +287,7 @@ static const char *const tr_de[TR_N] = {
     "Nach:",
     "Linksb\303\274ndig",
     "Rechtsb\303\274ndig",
+    "Gro\303\237buchstaben",
     "AmiWordCraft wurde nicht ordnungsgem\303\244\303\237 beendet.\012Automatisch gespeichertes Dokument wiederherstellen?",
     "AmiWordCraft {version} ist verf\303\274gbar (installiert: {current}).\012Jetzt herunterladen und installieren?\012AmiWordCraft startet danach neu.",
     "AmiWordCraft {version} ist verf\303\274gbar.\012Bitte von github.com/radi7777/AmiWordCraft\012herunterladen.",
@@ -333,6 +338,8 @@ static const char *const tr_de[TR_N] = {
     "Dokument1",
     "Ge\303\266ffnete Dokumente werden hier angezeigt.",
     "Nicht speichern",
+    "Doppelt durchgestrichen",
+    "Doppelt unterstrichen",
     "Herunterladen",
     "Download fehlgeschlagen",
     "W\303\266rterbuch wird heruntergeladen ...",
@@ -491,6 +498,7 @@ static const char *const tr_de[TR_N] = {
     "Schrift verkleinern",
     "Gr\303\266\303\237e",
     "Diese Version \303\274berspringen",
+    "KAPIT\303\204LCHEN",
     "Rechtschreibung und Grammatik",
     "Durchgestrichen",
     "Formatvorlagen",

@@ -50,6 +50,10 @@ static BOOL timed_key(struct IntuiMessage *m)
             ui_run(c == 3 ? "edit.copyFormat" : "edit.pasteFormat");
             return FALSE;
         }
+        if (ctrl && shift && (c == 1 || c == 11 || c == 4)) {  /* Strg+Umschalt+A/K/D wie Word */
+            ui_run(c == 1 ? "format.allCaps" : c == 11 ? "format.smallCaps" : "format.doubleUnderline");
+            return FALSE;
+        }
         if (ctrl && c == 11) {                              /* Strg+K: Link */
             ui_run("insert.link");
             return FALSE;

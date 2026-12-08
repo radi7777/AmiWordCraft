@@ -106,12 +106,41 @@ LONG view_pt_px(LONG pt)
 }
 
 /* Font fuer Vorlage + Zeichenformat, bei Bedarf laden */
-Font *view_font(LONG s, LONG a)
+static wch up_ch(wch c)
+{
+    if ((c >= 'a' && c <= 'z') || (c >= 0xE0 && c <= 0xFE && c != 0xF7))
+        return c - 0x20;
+    if (c == 0xFF) return 0x178;
+    if (c >= 0x3B1 && c <= 0x3C9 && c != 0x3C2) return c - 0x20;  /* griechisch */
+    if (c >= 0x430 && c <= 0x44F) return c - 0x20;                 /* kyrillisch */
+    return c;
+}
+
+/* angezeigtes Zeichen: Grossbuchstaben/Kapitaelchen (FX_*) */
+static wch dch(Para *p, LONG i)
+{
+    wch c = p->t[i];
+    return fmt_get(p->a[i])->fx & (FX_CAPS | FX_SMALL) ? up_ch(c) : c;
+}
+
+/* Kapitaelchen: Kleinbuchstaben als kleinere Grossbuchstaben */
+static BOOL small_ch(Para *p, LONG i)
+{
+    const Fmt *fm = fmt_get(p->a[i]);
+    return (fm->fx & FX_SMALL) && !(fm->fx & FX_CAPS) && up_ch(p->t[i]) != p->t[i];
+}
+
+static LONG memo_sc;
+static Font *view_font_sc(LONG s, LONG a, BOOL sc);
+Font *view_font(LONG s, LONG a) { return view_font_sc(s, a, FALSE); }
+static Font *cfont(Para *p, LONG i) { return view_font_sc(p->style, p->a[i], small_ch(p, i)); }
+
+static Font *view_font_sc(LONG s, LONG a, BOOL sc)
 {
     const Fmt *fm;
     LONG var, px;
     BOOL b, it;
-    if (s == memo_s && a == memo_a && memo_f)
+    if (s == memo_s && a == memo_a && sc == memo_sc && memo_f)
         return memo_f;
     fm = fmt_get(a);
     b = (fm->flags & A_BOLD) != 0;
@@ -120,9 +149,12 @@ Font *view_font(LONG s, LONG a)
     px = view_pt_px(fm->size ? fm->size : doc_style_pt(s));
     if (fm->flags & (A_SUB | A_SUP))            /* hoch/tief: zwei Drittel wie Word */
         px = px * 2 / 3 > 4 ? px * 2 / 3 : 4;
+    if (sc)
+        px = px * 4 / 5 > 4 ? px * 4 / 5 : 4;
     if (px > 250) px = 250;
     memo_s = s;
     memo_a = a;
+    memo_sc = sc;
     return memo_f = get_font(fm->face ? fontdb_for_face(fm->face) : 0, var, px);
 }
 
@@ -328,7 +360,7 @@ static inline LONG adv(Para *p, LONG i, LONG x)
         if (p->toc && p->toc != TOC_HEAD) {     /* Verzeichnis: letzter Tab rechtsbuendig bis zum Rand */
             LONG k, rest = 0;
             for (k = i + 1; k < p->len && p->t[k] != '\t'; k++) {
-                g = font_glyph(view_font(p->style, p->a[k]), p->t[k]);
+                g = font_glyph(cfont(p, k), dch(p, k));
                 rest += g ? g->adv : 0;
             }
             if (k == p->len && pright(p) - x - rest > 0)
@@ -336,7 +368,7 @@ static inline LONG adv(Para *p, LONG i, LONG x)
         }
         return (x / tw + 1) * tw - x;
     }
-    g = font_glyph(view_font(p->style, p->a[i]), p->t[i]);
+    g = font_glyph(cfont(p, i), dch(p, i));
     return g ? g->adv : 0;
 }
 
@@ -753,8 +785,8 @@ static void draw_line(LONG pi, LONG l)
     for (i = p->ls[l], k = 0; i < p->ls[l + 1]; i++) {
         UWORD at = p->a[i];
         BOOL sel = i >= s0 && i < s1;
-        LONG w = step(p, i, x, &g, &k), fl = fmt_get(at)->flags;
-        Font *f = view_font(p->style, at);
+        LONG w = step(p, i, x, &g, &k), fl = fmt_get(at)->flags, fx = fmt_get(at)->fx;
+        Font *f = cfont(p, i);
         LONG col = sel ? C_SELTEXT : scol(p->style, at), bs = base + vshift(p->style, at);
         LONG mid = sel || fmt_get(at)->hilite ? -1 : smid(p->style, at);
         if (IS_IMG(p->t[i])) {
@@ -791,19 +823,30 @@ static void draw_line(LONG pi, LONG l)
             Glyph *mg = font_glyph(f, 0xB0);
             font_char(f, (textx << 6) + x + (mg ? (w - mg->adv) / 2 : 0), base, 0xB0, C_UIDIM, -1);
         } else if (p->t[i] != '\t' && p->t[i] != ' ')
-            font_char(f, (textx << 6) + x, bs, p->t[i], col, mid);
+            font_char(f, (textx << 6) + x, bs, dch(p, i), col, mid);
         else if (view_show_marks && !printing) {   /* Leerzeichen als Punkt, Tab als Pfeil */
             UWORD mc = p->t[i] == ' ' ? 0xB7 : 0x2192;
             Glyph *mg = font_glyph(f, mc);
             LONG mx = p->t[i] == ' ' && mg ? x + (w - mg->adv) / 2 : x;
             font_char(f, (textx << 6) + mx, base, mc, C_UIDIM, -1);
         }
-        if (fl & (A_UNDER | A_STRIKE)) {
+        if ((fl & (A_UNDER | A_STRIKE)) || (fx & (FX_DUNDER | FX_DSTRIKE))) {
             LONG x0 = textx + (x >> 6), ww = ((x + w) >> 6) - (x >> 6);
-            if (fl & A_UNDER)
-                gfx_fill(x0, base + (f->lineh - f->ascent > 4 ? 2 : 1), ww, hl, col);
-            if (fl & A_STRIKE)
-                gfx_fill(x0, base - f->ascent * 3 / 10, ww, hl, col);
+            LONG uy = base + (f->lineh - f->ascent > 4 ? 2 : 1), sy = base - f->ascent * 3 / 10;
+            if (small_ch(p, i)) {           /* Linien in Hoehe/Staerke der normalen Schrift */
+                Font *nf = view_font(p->style, at);
+                sy = base - nf->ascent * 3 / 10;
+            }
+            if ((fl & A_UNDER) || (fx & FX_DUNDER))
+                gfx_fill(x0, uy, ww, hl, col);
+            if (fx & FX_DUNDER)
+                gfx_fill(x0, uy + hl + 1, ww, hl, col);
+            if ((fl & A_STRIKE) && !(fx & FX_DSTRIKE))
+                gfx_fill(x0, sy, ww, hl, col);
+            if (fx & FX_DSTRIKE) {
+                gfx_fill(x0, sy - hl, ww, hl, col);
+                gfx_fill(x0, sy + hl, ww, hl, col);
+            }
         }
         x += w;
     }

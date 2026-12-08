@@ -27,7 +27,9 @@ typedef struct Fmt {
     uint8_t  face;          /* Schriftart (doc_face_name), 0 = aus der Formatvorlage */
     uint8_t  hilite;        /* Textmarker 1..HL_NUM-1 (Word-Farben), 0 = keiner */
     uint16_t link;          /* Hyperlink (doc_link_url), 0 = keiner */
+    uint8_t  fx;            /* FX_* Schrifteffekte */
 } Fmt;
+enum { FX_CAPS = 1, FX_SMALL = 2, FX_DUNDER = 4, FX_DSTRIKE = 8 };
 #define LINK_COLOR 0x010563C1   /* Word-Formatvorlage "Hyperlink" */
 #define LINK_MAX 1024
 int         doc_link_id(const char *url);   /* 0 bei leerer Adresse oder voller Tabelle */
@@ -176,6 +178,7 @@ int   doc_delete(Doc *d);
 int   doc_enter(Doc *d);                         /* leerer Listenpunkt: Liste beenden */
 int   doc_delete_sel(Doc *d);
 int   doc_insert_frag(Doc *d, const Frag *f);
+int   doc_toggle_fx(Doc *d, uint8_t fx);         /* FX_* ebenso */
 int   doc_toggle_attr(Doc *d, uint16_t flag);    /* Auswahl oder Tipp-Attribut */
 int   doc_set_size(Doc *d, int pt);              /* 0 = Vorlage */
 int   doc_set_face(Doc *d, int face);            /* 0 = Vorlage */

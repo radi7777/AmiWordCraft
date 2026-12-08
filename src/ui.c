@@ -1298,6 +1298,15 @@ static void cmd_sup(void)    { toggle(A_SUP); }
 static void cmd_h3(void)     { edit(st_h3); }
 static int f_clear(Doc *d)   { return doc_clear_format(d); }
 static void cmd_clear(void)  { edit(f_clear); }
+static void tog_fx(UBYTE fx)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    after_edit(oc, oa, doc_toggle_fx(D, fx));
+}
+static void cmd_caps(void)    { tog_fx(FX_CAPS); }
+static void cmd_scaps(void)   { tog_fx(FX_SMALL); }
+static void cmd_dunder(void)  { tog_fx(FX_DUNDER); }
+static void cmd_dstrike(void) { tog_fx(FX_DSTRIKE); }
 static void cmd_marks(void)
 {
     view_show_marks = !view_show_marks;
@@ -3250,6 +3259,8 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.bold", cmd_bold }, { "format.italic", cmd_italic },
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
     { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
+    { "format.allCaps", cmd_caps }, { "format.smallCaps", cmd_scaps },
+    { "format.doubleUnderline", cmd_dunder }, { "format.doubleStrikethrough", cmd_dstrike },
     { "format.highlight", cmd_hilite }, { "format.highlightPicker", cmd_hilitepick },
     { "view.zoom", cmd_zoompick }, { "view.zoom100", cmd_zoom100 }, { "view.onePage", cmd_onepage },
     { "view.pageWidth", cmd_pagewidth }, { "view.zoomIn", cmd_zoomin }, { "view.zoomOut", cmd_zoomout },
@@ -3386,7 +3397,11 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Bold")), "B", "format.bold");
     nmadd(NM_ITEM, L1(T("Italic")), "I", "format.italic");
     nmadd(NM_ITEM, L1(T("Underline")), "U", "format.underline");
+    nmadd(NM_ITEM, L1(T("Double Underline")), 0, "format.doubleUnderline");
     nmadd(NM_ITEM, L1(T("Strikethrough")), 0, "format.strikethrough");
+    nmadd(NM_ITEM, L1(T("Double Strikethrough")), 0, "format.doubleStrikethrough");
+    nmadd(NM_ITEM, L1(T("Small Caps")), 0, "format.smallCaps");
+    nmadd(NM_ITEM, L1(T("All Caps")), 0, "format.allCaps");
     nmadd(NM_ITEM, L1(T("Subscript")), 0, "format.subscript");
     nmadd(NM_ITEM, L1(T("Superscript")), 0, "format.superscript");
     nmadd(NM_ITEM, L1(T("Text Highlight Color")), 0, "format.highlightPicker");

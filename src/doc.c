@@ -7,7 +7,7 @@
 #include "doc.h"
 
 /* ================= Formattabelle ================= */
-enum { FO_SETFLAG, FO_CLRFLAG, FO_SIZE, FO_GROW, FO_COLOR, FO_FACE, FO_HILITE, FO_LINK };
+enum { FO_SETFLAG, FO_CLRFLAG, FO_SIZE, FO_GROW, FO_COLOR, FO_FACE, FO_HILITE, FO_LINK, FO_SETFX, FO_CLRFX };
 static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt);
 #define FMT_MAX 4096
 static Fmt fmt_tab[FMT_MAX];
@@ -23,7 +23,8 @@ uint16_t fmt_id(const Fmt *f)
     int i;
     for (i = 0; i < fmt_n; i++)
         if (fmt_tab[i].flags == f->flags && fmt_tab[i].size == f->size && fmt_tab[i].color == f->color &&
-            fmt_tab[i].face == f->face && fmt_tab[i].hilite == f->hilite && fmt_tab[i].link == f->link)
+            fmt_tab[i].face == f->face && fmt_tab[i].hilite == f->hilite && fmt_tab[i].link == f->link &&
+            fmt_tab[i].fx == f->fx)
             return i;
     if (fmt_n == FMT_MAX)
         return 0;
@@ -923,7 +924,17 @@ static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt)
         f.flags |= arg;
         if (arg & A_SUB) f.flags &= ~A_SUP;     /* hoch und tief schliessen sich aus */
         if (arg & A_SUP) f.flags &= ~A_SUB;
+        if (arg & A_UNDER) f.fx &= ~FX_DUNDER;
+        if (arg & A_STRIKE) f.fx &= ~FX_DSTRIKE;
         break;
+    case FO_SETFX:                  /* wie Words Schriftart-Dialog: schliessen sich paarweise aus */
+        f.fx |= arg;
+        if (arg & FX_CAPS) f.fx &= ~FX_SMALL;
+        if (arg & FX_SMALL) f.fx &= ~FX_CAPS;
+        if (arg & FX_DUNDER) f.flags &= ~A_UNDER;
+        if (arg & FX_DSTRIKE) f.flags &= ~A_STRIKE;
+        break;
+    case FO_CLRFX:   f.fx &= ~arg; break;
     case FO_HILITE:  f.hilite = arg < HL_NUM ? arg : 0; break;
     case FO_CLRFLAG: f.flags &= ~arg; break;
     case FO_SIZE:    f.size = arg; break;
@@ -1011,6 +1022,24 @@ int doc_toggle_attr(Doc *d, uint16_t flag)
                 }
     }
     return fmt_change(d, all ? FO_CLRFLAG : FO_SETFLAG, flag);
+}
+
+int doc_toggle_fx(Doc *d, uint8_t fx)
+{
+    Pos a, b;
+    int32_t i, j, all = 1;
+    if (!doc_has_sel(d))
+        all = (fmt_get(doc_attr_at_caret(d))->fx & fx) != 0;
+    else {
+        doc_sel(d, &a, &b);
+        for (i = a.p; i <= b.p && all; i++)
+            for (j = i == a.p ? a.o : 0; j < (i == b.p ? b.o : d->p[i]->len); j++)
+                if (!(fmt_get(d->p[i]->a[j])->fx & fx)) {
+                    all = 0;
+                    break;
+                }
+    }
+    return fmt_change(d, all ? FO_CLRFX : FO_SETFX, fx);
 }
 
 int doc_set_size(Doc *d, int pt)      { return fmt_change(d, FO_SIZE, pt); }
