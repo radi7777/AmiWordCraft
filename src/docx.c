@@ -655,6 +655,41 @@ static void read_footnotes(R *r, const char *path)
     free(s);
 }
 
+/* Inhalt eines w:pict (Start schon gelesen) bis zu seinem Ende: Words Wasserzeichen
+   (v:shape mit v:textpath, Text in string) -> r->pg->wmark. TRUE, wenn eins gefunden */
+static int read_wmark(R *r, Xml *x)
+{
+    XTok t;
+    int depth = 1, found = 0, diag = 0, wm_shape = 0;
+    while (depth > 0 && xml_next(x, &t) != X_EOF) {
+        if (t.type == X_START) {
+            const char *c = strchr(t.name, ':'), *ln = c ? c + 1 : t.name;
+            depth++;                        /* auch <a/>: danach kommt ein X_END */
+            if (!strcmp(ln, "shape")) {
+                const char *ty = xml_attr(&t, "type"), *id = xml_attr(&t, "id"), *st = xml_attr(&t, "style");
+                wm_shape = (ty && strstr(ty, "_x0000_t136")) || (id && strstr(id, "WaterMark"));
+                diag = st && strstr(st, "rotation:") && !strstr(st, "rotation:0;");
+            } else if (!strcmp(ln, "textpath") && wm_shape && !r->pg->wmark) {
+                const char *v = xml_attr(&t, "string"), *on = xml_attr(&t, "on");
+                if (v && *v && !(on && (!strcmp(on, "f") || !strcmp(on, "false")))) {
+                    int l = strlen(v);
+                    if (l > 200) l = 200;
+                    while (l > 0 && ((unsigned char)v[l] & 0xC0) == 0x80)
+                        l--;
+                    if ((r->pg->wmark = malloc(l + 1))) {
+                        memcpy(r->pg->wmark, v, l);
+                        r->pg->wmark[l] = 0;
+                        r->pg->wmdiag = diag;
+                        found = 1;
+                    }
+                }
+            }
+        } else if (t.type == X_END)
+            depth--;
+    }
+    return found;
+}
+
 static char *read_hf(R *r, const char *path, int *page)
 {
     int32_t len;
@@ -718,9 +753,12 @@ static char *read_hf(R *r, const char *path, int *page)
                     } else
                         fld = 3;            /* anderes Feld: Ergebnis behalten */
                 }
+            } else if (xml_is(n, wp, "pict") && read_wmark(r, &x)) {
+                ;                           /* Wasserzeichen uebernommen */
             } else if (xml_is(n, wp, "drawing") || xml_is(n, wp, "pict")) {
                 r->pg->lossy = 1;
-                xml_skip(&x, &t);
+                if (!xml_is(n, wp, "pict"))
+                    xml_skip(&x, &t);
             }
         } else if (t.type == X_END) {
             const char *n = t.name;
@@ -1153,6 +1191,8 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     pg->pgborder = 0;
     pg->lnnum = 0;
     pg->pgfmt = pg->pgstart = 0;
+    pg->wmark = NULL;
+    pg->wmdiag = 0;
     pg->lossy = 0;
     pg->hf[0] = pg->hf[1] = NULL;
     pg->prop[0] = pg->prop[1] = NULL;
@@ -1233,6 +1273,8 @@ void docx_page_free(DocxPage *pg)
         free(pg->prop[i]);
         pg->hf[i] = pg->prop[i] = NULL;
     }
+    free(pg->wmark);
+    pg->wmark = NULL;
 }
 
 /* ===================== Schreiben ===================== */
@@ -1296,9 +1338,25 @@ static void w_hf(SB *s, Doc *d, int which)
     }
     sb_s(s, XHDR);
     sb_s(s, which ? "<w:ftr" : "<w:hdr");
-    sb_s(s, " xmlns:w=\"" W_NS "\" xmlns:r=\"" R_NS "\"><w:p><w:pPr>");
+    sb_s(s, " xmlns:w=\"" W_NS "\" xmlns:r=\"" R_NS "\" xmlns:v=\"urn:schemas-microsoft-com:vml\""
+            " xmlns:o=\"urn:schemas-microsoft-com:office:office\"><w:p><w:pPr>");
     sb_i(s, "<w:tabs><w:tab w:val=\"center\" w:pos=\"%ld\"/>", tw / 2);
     sb_i(s, "<w:tab w:val=\"right\" w:pos=\"%ld\"/></w:tabs><w:spacing w:after=\"0\"/></w:pPr>", tw);
+    if (which == 0 && d->wmark) {       /* Wasserzeichen: Words VML-Form, auf den Rand zentriert */
+        long w = d->pg_w / 40, h = w * 100 / (55 * (long)(strlen(d->wmark) ? strlen(d->wmark) : 1));
+        if (h < 12) h = 12;
+        if (h > 400) h = 400;
+        sb_s(s, "<w:r><w:pict><v:shape id=\"PowerPlusWaterMarkObject1\" o:spid=\"_x0000_s1025\" type=\"#_x0000_t136\"");
+        sb_i(s, " style=\"position:absolute;margin-left:0;margin-top:0;width:%ldpt;", w);
+        sb_i(s, "height:%ldpt;", h);
+        if (d->wmdiag)
+            sb_s(s, "rotation:315;");
+        sb_s(s, "z-index:-251657216;mso-position-horizontal:center;mso-position-horizontal-relative:margin;"
+                "mso-position-vertical:center;mso-position-vertical-relative:margin\" o:allowincell=\"f\" fillcolor=\"silver\" stroked=\"f\">"
+                "<v:fill opacity=\".5\"/><v:textpath style=\"font-family:&quot;Source Sans 3&quot;;font-size:1pt\" string=\"");
+        sb_attr(s, d->wmark);
+        sb_s(s, "\"/></v:shape></w:pict></w:r>");
+    }
     for (i = 0; i <= last; i++) {
         const char *p = col[i], *q;
         if (i > 0)
@@ -1659,7 +1717,7 @@ static void w_document(SB *s, Doc *d, int *nnum)
         }
     }
     sb_s(s, "<w:sectPr>");
-    if (d->hf[0]) sb_s(s, "<w:headerReference w:type=\"default\" r:id=\"rId5\"/>");
+    if (d->hf[0] || d->wmark) sb_s(s, "<w:headerReference w:type=\"default\" r:id=\"rId5\"/>");
     if (d->pagenum || d->hf[1]) sb_s(s, "<w:footerReference w:type=\"default\" r:id=\"rId4\"/>");
     sb_i(s, "<w:pgSz w:w=\"%ld\"", (long)d->pg_w);
     sb_i(s, " w:h=\"%ld\"", (long)d->pg_h);
@@ -1813,7 +1871,7 @@ uint8_t *docx_write(Doc *d, int32_t *len)
              "<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>"
              "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"
              "<Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>");
-    if (d->hf[0])
+    if (d->hf[0] || d->wmark)
         sb_s(&s, "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>");
     if (d->pagenum || d->hf[1])
         sb_s(&s, "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>");
@@ -1859,7 +1917,7 @@ uint8_t *docx_write(Doc *d, int32_t *len)
              "<Relationship Id=\"rId3\" Type=\"" REL_T "settings\" Target=\"settings.xml\"/>");
     if (d->pagenum || d->hf[1])
         sb_s(&s, "<Relationship Id=\"rId4\" Type=\"" REL_T "footer\" Target=\"footer1.xml\"/>");
-    if (d->hf[0])
+    if (d->hf[0] || d->wmark)
         sb_s(&s, "<Relationship Id=\"rId5\" Type=\"" REL_T "header\" Target=\"header1.xml\"/>");
     if (fn_any)
         sb_s(&s, "<Relationship Id=\"rId6\" Type=\"" REL_T "footnotes\" Target=\"footnotes.xml\"/>");
@@ -1893,7 +1951,7 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     sb_s(&s, "<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat>"
              "</w:settings>");
     ok &= add_sb(z, "word/settings.xml", &s);
-    if (d->hf[0]) {
+    if (d->hf[0] || d->wmark) {
         w_hf(&s, d, 0);
         ok &= add_sb(z, "word/header1.xml", &s);
     }

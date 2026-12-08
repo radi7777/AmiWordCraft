@@ -362,7 +362,7 @@ static LONG sym_bx, sym_by;                         /* Symbol-Klappliste unter d
 static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im Ribbon */
 static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
-static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x;
+static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x, wm_x;
 static ULONG last_shd = 0x01D9D9D9;
 static LONG pc_x, pc_y;                 /* Klappliste Seitenfarbe */     /* Schattierungsknopf: zuletzt gewaehlte Farbe */
 
@@ -545,6 +545,14 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         grp_end(&x, N_("Paragraph"));
         break;
     case TAB_DESIGN:
+        {                                   /* Wasserzeichen: blasses "ABC" ueber dem Namen */
+            LONG wx0 = x;
+            gw = text_btn(fui, x, r2, T("Watermark"), "design.watermark", D->wmark != NULL, FALSE);
+            rtext(fui, x + (gw - x - font_textw(fui, "ABC")) / 2, r1 + 1, "ABC", C_UIDIM, -1);
+            radd(wx0, r1, gw - wx0, r2 - r1, "design.watermark");
+            wm_x = x;
+            x = gw + 8;
+        }
         {                                   /* Seitenfarbe: Farbfeld, Seitenrahmen: Kasten */
             LONG s = fui->lineh - 4;
             w = text_btn(fui, x + s + 8, r1, T("Page Color"), "design.pageColor", FALSE, FALSE);
@@ -3246,6 +3254,39 @@ static void cmd_pagefmt(void)
     ui_title();
 }
 
+/* Wasserzeichen: Vorgaben, eigener Text oder entfernen */
+static void cmd_watermark(void)
+{
+    static const char *const pre[4] = { N_("CONFIDENTIAL"), N_("DRAFT"), N_("DO NOT COPY"), N_("URGENT") };
+    static const char *lab[1];
+    char val[1][256];
+    LONG r, i;
+    for (i = 0; i < 4; i++)
+        ptxt[i] = T(pre[i]);
+    ptxt[4] = T("Custom Watermark");
+    ptxt[5] = T("Remove Watermark");
+    r = popup_text(wm_x, y_rib1 - 4, 6, -1);
+    if (r < 0)
+        return;
+    if (r < 4)
+        doc_set_wmark(D, T(pre[r]));
+    else if (r == 5)
+        doc_set_wmark(D, NULL);
+    else {
+        lab[0] = T("Text:");
+        strncpy(val[0], D->wmark ? D->wmark : "", 200);
+        val[0][200] = 0;
+        if (!ui_form(T("Custom Watermark"), 1, lab, val))
+            return;
+        doc_set_wmark(D, val[0]);
+    }
+    D->wmdiag = 0;                      /* neu gesetzt: waagerecht, wie angezeigt */
+    D->modified = 1;
+    ar_touch();
+    ui_draw_all();
+    ui_title();
+}
+
 static void cmd_linenumbers(void)
 {
     LONG r;
@@ -3470,6 +3511,8 @@ static void load_into(const char *path)
         D->lnnum = pg.lnnum;
         D->pgfmt = pg.pgfmt;
         D->pgstart = pg.pgstart;
+        doc_set_wmark(D, pg.wmark);
+        D->wmdiag = pg.wmdiag;
         doc_set_hf(D, 0, pg.hf[0]);
         doc_set_hf(D, 1, pg.hf[1]);
         doc_set_prop(D, PR_TITLE, pg.prop[PR_TITLE]);
@@ -3494,6 +3537,7 @@ static void load_into(const char *path)
         D->pgborder = 0;
         D->lnnum = 0;
         D->pgfmt = D->pgstart = 0;
+        doc_set_wmark(D, NULL);
         doc_set_hf(D, 0, NULL);
         doc_set_hf(D, 1, NULL);
         doc_set_prop(D, PR_TITLE, NULL);
@@ -3736,7 +3780,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.bold", cmd_bold }, { "format.italic", cmd_italic },
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
     { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
-    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "layout.lineNumbers", cmd_linenumbers }, { "insert.pageNumberFormat", cmd_pagefmt }, { "view.focus", cmd_focus }, { "para.borders", cmd_borders }, { "insert.horizontalLine", cmd_hline }, { "para.bottomBorder", cmd_border_bottom },
+    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "layout.lineNumbers", cmd_linenumbers }, { "design.watermark", cmd_watermark }, { "insert.pageNumberFormat", cmd_pagefmt }, { "view.focus", cmd_focus }, { "para.borders", cmd_borders }, { "insert.horizontalLine", cmd_hline }, { "para.bottomBorder", cmd_border_bottom },
     { "para.shading", cmd_shading }, { "para.shadingPicker", cmd_shadepick }, { "layout.differentFirstPage", cmd_titlepg }, { "insert.textFromFile", cmd_insert_file },
     { "format.allCaps", cmd_caps }, { "format.smallCaps", cmd_scaps },
     { "format.doubleUnderline", cmd_dunder }, { "format.doubleStrikethrough", cmd_dstrike },
@@ -3867,6 +3911,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Different First Page")), 0, "layout.differentFirstPage");
     nmadd(NM_ITEM, L1(T("Page Color")), 0, "design.pageColor");
     nmadd(NM_ITEM, L1(T("Page Borders")), 0, "design.pageBorders");
+    nmadd(NM_ITEM, L1(T("Watermark")), 0, "design.watermark");
     nmadd(NM_ITEM, L1(T("Line Numbers")), 0, "layout.lineNumbers");
     nmadd(NM_ITEM, L1(T("Insert Picture")), 0, "insert.picture");
     nmadd(NM_ITEM, L1(T("Symbol")), 0, "insert.symbol");

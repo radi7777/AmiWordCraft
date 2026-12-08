@@ -13,6 +13,8 @@ typedef struct DocxPage {
     int     pgborder;                           /* w:pgBorders */
     int     lnnum;                              /* w:lnNumType: LN_* */
     int     pgfmt, pgstart;                     /* w:pgNumType */
+    char   *wmark;                              /* VML-Wasserzeichen im Kopf (malloc) */
+    int     wmdiag;
     char   *prop[2];                            /* docProps/core.xml: Titel, Autor (malloc) */
 } DocxPage;
 

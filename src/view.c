@@ -908,6 +908,7 @@ static BOOL same_box(Para *p, Para *q)
 #define BPAD view_tw(80)                /* Abstand Rahmen - Text (4 pt wie Word) */
 
 /* Farbe einer Schattierung (ECS: Grau, sehr helle Toene bleiben Papier) */
+static void draw_wmark(LONG pg, LONG y0, LONG y1);
 static LONG shd_col(const Para *p)
 {
     if (!p->shd)
@@ -961,6 +962,10 @@ static void draw_line(LONG pi, LONG l)
         gfx_fill(x0, y, x1 - x0, lh, shd_col(p));
     } else
         gfx_fill(textx - 4 - BPAD, y, textw + 8 + caretw + 2 * BPAD, lh, paper());
+    if (D->wmark) {                     /* Wasserzeichen hinter der Zeile wiederherstellen */
+        draw_wmark(p->ly[l] / pstride, y, y + lh);
+        page_clip();
+    }
     if (D->lnnum && !p->tbl) {          /* Zeilennummer 1/4 Zoll links vom Text (Word: "Auto") */
         LONG pg = p->ly[l] / pstride, n = p->lnum + l + 1, x0 = textx - view_tw(720), dx;
         Font *nf = view_font(ST_NORMAL, 0);
@@ -1139,6 +1144,39 @@ static LONG find_para(LONG cy)
     return lo;
 }
 
+/* Wasserzeichen: waagerecht, halbe Seitenbreite, auf den Satzspiegel zentriert, hellgrau;
+   zeichnet nur den Streifen y0..y1 (Bildschirm) */
+static void draw_wmark(LONG pg, LONG y0, LONG y1)
+{
+    static LONG msz = -1, mw;
+    static char mtext[208];
+    Fmt f;
+    Font *fo;
+    LONG sz, top, cy, col, w;
+    if (!D->wmark || pg < 0 || pg >= npages)
+        return;
+    memset(&f, 0, sizeof(f));
+    if (msz < 0 || strcmp(mtext, D->wmark) || mw != pagew) {   /* Groesse nur bei Aenderung neu */
+        f.size = 20;
+        w = font_textw(view_font(ST_NORMAL, fmt_id(&f)), D->wmark);
+        sz = w > 0 ? 20 * view_tw(D->pg_w / 2) / w : 20;
+        /* Groesse in Punkt: view_font skaliert mit dem Zoom, also auf 100 % zurueckrechnen */
+        msz = sz < 8 ? 8 : sz > 250 ? 250 : sz;
+        strncpy(mtext, D->wmark, sizeof(mtext) - 1);
+        mtext[sizeof(mtext) - 1] = 0;
+        mw = pagew;
+    }
+    f.size = (uint8_t)msz;
+    fo = view_font(ST_NORMAL, fmt_id(&f));
+    cy = sy(pg * pstride) + view_tw(D->m_t + (D->pg_h - D->m_t - D->m_b) / 2);
+    top = cy - fo->lineh / 2;
+    if (top >= y1 || top + fo->lineh <= y0)
+        return;
+    col = gfx_mode == GFX_RTG || printing || pdf_on ? GFX_RGB(0xE4E4E4) : C_CHROME;
+    gfx_clip(pagex, y0, pagex + pagew, y1);
+    font_text(fo, textx + (textw - font_textw(fo, D->wmark)) / 2, top, D->wmark, col, -1);
+}
+
 /* Fussnoten am Fuss der Seite pg: Trennlinie, dann die Noten in Verweisreihenfolge */
 static void draw_fns(LONG pg)
 {
@@ -1173,6 +1211,10 @@ static void draw_pages(LONG y0, LONG y1)
         if (pg < 0 || pg >= npages || t >= y1 || t + pageh + 2 <= y0)
             continue;
         gfx_fill(pagex, t, pagew, pageh, paper());
+        if (D->wmark) {
+            draw_wmark(pg, t > y0 ? t : y0, t + pageh < y1 ? t + pageh : y1);
+            gfx_clip(pagex, y0, pagex + pagew + 2, y1);
+        }
         if (D->pgborder) {              /* Seitenrahmen 24 pt vom Blattrand */
             LONG o = view_tw(480), lw = view_tw(10) > 1 ? view_tw(10) : 1;
             gfx_fill(pagex + o, t + o, pagew - 2 * o, lw, C_TEXT);

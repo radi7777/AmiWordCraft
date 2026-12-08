@@ -353,7 +353,17 @@ void doc_free(Doc *d)
     free(d->hf[1]);
     free(d->prop[0]);
     free(d->prop[1]);
+    free(d->wmark);
     free(d);
+}
+
+void doc_set_wmark(Doc *d, const char *s)
+{
+    char *n = NULL;
+    if (s && *s && (n = malloc(strlen(s) + 1)))
+        strcpy(n, s);
+    free(d->wmark);
+    d->wmark = n;
 }
 
 void doc_set_prop(Doc *d, int which, const char *s)
