@@ -24,6 +24,7 @@
 #include "ui.h"
 #include "tpl.h"
 #include "docx.h"
+#include "iff.h"
 #include "export.h"
 #include "update.h"
 #include "fontdb.h"
@@ -3346,6 +3347,20 @@ static void cmd_picture(void)
     strcpy(pic_path, path);
     if (!(b = sys_load(path, &len)))
         return;
+    if (iff_is_ilbm(b, len)) {          /* Amiga-Format: als PNG ablegen (DOCX, PDF, HTML) */
+        int32_t pl = 0;
+        UBYTE *png;
+        sys_busy(TRUE);
+        png = iff_to_png(b, len, &pl);
+        sys_busy(FALSE);
+        free(b);
+        if (!png) {
+            ui_status_msg(T("This picture format is not supported."));
+            return;
+        }
+        b = png;
+        len = pl;
+    }
     if (!img_kind(b, len) || !stbi_info_from_memory(b, len, &iw, &ih, &n) || iw <= 0 || ih <= 0) {
         free(b);
         ui_status_msg(T("This picture format is not supported."));
