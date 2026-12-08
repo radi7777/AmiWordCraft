@@ -225,6 +225,7 @@ void para_copy_fmt(Para *dst, const Para *src)
     dst->toc = src->toc;
     dst->bdr = src->bdr;
     dst->shd = src->shd;
+    dst->keep = src->keep;
 }
 
 static int para_room(Para *p, int32_t need)
@@ -1496,6 +1497,7 @@ int doc_set_pf(Doc *d, int field, int v)
         case PF_SA:   p->sa = v; break;
         case PF_LSP:  p->lsp = v; break;
         case PF_PBB:  p->pbb = v; break;
+        case PF_KEEP: p->keep = v; break;
         }
     }
     para_range_end(d, a, b);

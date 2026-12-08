@@ -639,7 +639,7 @@ static LONG last_bottom(Para *p)
 
 /* Zeilen auf Seiten verteilen, ab Absatz from */
 /* Ueberschriften bleiben mit dem naechsten Absatz zusammen (wie Word) */
-static BOOL keepnext(const Para *p) { return ST_IS_HEAD(p->style); }
+static BOOL keepnext(const Para *p) { return ST_IS_HEAD(p->style) || (p->keep & KP_NEXT); }
 
 static LONG fn_prev[FNP];
 static void fn_old_save(const LONG *old) { memcpy(fn_prev, old, sizeof(fn_prev)); }
@@ -756,6 +756,14 @@ static void tops(LONG from)
                  (l == 0 && p->pbb && i > 0)) && yy > ctop_of(pg)) {
                 pg++;
                 yy = ctop_of(pg);
+            } else if (l == 0 && (p->keep & KP_LINES) && p->lnl > 1 && yy > ctop_of(pg)) {
+                LONG hs = 0, k;                     /* Zeilen nicht trennen: ganz auf die naechste Seite */
+                for (k = 0; k < p->lnl; k++)
+                    hs += p->lh[k];
+                if (yy + hs > cbot_of(pg) - fn_area(pg) && hs <= cbot_of(pg) - ctop_of(pg)) {
+                    pg++;
+                    yy = ctop_of(pg);
+                }
             } else if (l == 0 && keepnext(p) && i + 1 < D->n && yy > ctop_of(pg)) {
                 Para *nx = D->p[i + 1];
                 LONG hs = 0, k;

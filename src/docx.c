@@ -374,7 +374,7 @@ static int list_type(R *r, int numid, int ilvl)
 /* ---------- Absatzaufbau ---------- */
 typedef struct PP {             /* Absatzeigenschaften waehrend des Lesens */
     int style, align, numid, ilvl, has_num;
-    int lind, rind, find, sb, sa, lsp, pbb, has_ind;
+    int lind, rind, find, sb, sa, lsp, pbb, has_ind, keep;
     int base_sz;                /* Vorlagengroesse in halben Punkt */
     int toc;                    /* Inhaltsverzeichnis (Para.toc) */
     int bdr;                    /* Rahmen BD_* */
@@ -487,6 +487,7 @@ static void finish_para(R *r, PP *pp)
     p->sa = pp->sa >= 0 ? clamp16(pp->sa) : -1;
     p->lsp = pp->lsp > 0 && pp->lsp != 100 ? (pp->lsp > 255 ? 255 : pp->lsp) : 0;
     p->pbb = pp->pbb && r->np > 0 && !pp->tbl;
+    p->keep = pp->tbl || ST_IS_HEAD(p->style) ? 0 : pp->keep;   /* Ueberschriften halten ohnehin */
     p->toc = pp->tbl ? 0 : pp->toc;
     p->bdr = pp->tbl ? 0 : pp->bdr;
     p->shd = pp->tbl ? pp->cshd : pp->shd;
@@ -1082,6 +1083,10 @@ static void read_body(R *r, char *s, int32_t len)
                     pp.lsp = ival(&t, wp, "line", 240) * 100 / 240;
             } else if (in_ppr && xml_is(n, wp, "pageBreakBefore")) {
                 pp.pbb = onoff(&t, wp);
+            } else if (in_ppr && xml_is(n, wp, "keepNext")) {
+                pp.keep = onoff(&t, wp) ? pp.keep | KP_NEXT : pp.keep & ~KP_NEXT;
+            } else if (in_ppr && xml_is(n, wp, "keepLines")) {
+                pp.keep = onoff(&t, wp) ? pp.keep | KP_LINES : pp.keep & ~KP_LINES;
             } else if (in_p && xml_is(n, wp, "hyperlink")) {
                 const Rel *rl = rel_any(r, xml_attr(&t, "r:id"));
                 const char *anc = wval(&t, wp, "anchor");
@@ -1727,7 +1732,7 @@ static void w_document(SB *s, Doc *d, int *nnum)
             }
         }
         int entry = p->toc && p->toc != TOC_HEAD;
-        int ppr = p->style != ST_NORMAL || p->pbb || p->list || p->sb >= 0 || p->sa >= 0 || p->lsp || p->toc ||
+        int ppr = p->style != ST_NORMAL || p->pbb || p->keep || p->list || p->sb >= 0 || p->sa >= 0 || p->lsp || p->toc ||
                   p->bdr || p->shd ||
                   p->lind > 0 || p->rind > 0 || (p->find != 0 && p->find != -1) || p->align != AL_LEFT;
         if (!p->list)
@@ -1748,6 +1753,8 @@ static void w_document(SB *s, Doc *d, int *nnum)
                 if (entry) sb_i(s, "<w:pStyle w:val=\"TOC%ld\"/>", (long)p->toc);
                 else sb_s(s, "<w:pStyle w:val=\"TOCHeading\"/>");
             }
+            if (p->keep & KP_NEXT) sb_s(s, "<w:keepNext/>");
+            if (p->keep & KP_LINES) sb_s(s, "<w:keepLines/>");
             if (p->pbb && i > 0) sb_s(s, "<w:pageBreakBefore/>");
             if (p->list) {
                 sb_i(s, "<w:numPr><w:ilvl w:val=\"%ld\"/>", (long)p->level);

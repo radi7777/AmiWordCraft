@@ -282,6 +282,24 @@ int main(int argc, char **argv)
         doc_free(e);
     }
 
+    /* Absatz zusammenhalten: keepNext/keepLines */
+    {
+        Doc *e = doc_new();
+        uint8_t *b;
+        Frag *g;
+        type(e, "eins");
+        doc_set_pf(e, PF_KEEP, KP_NEXT | KP_LINES);
+        doc_enter(e);
+        type(e, "zwei");
+        doc_set_pf(e, PF_KEEP, 0);
+        b = docx_write(e, &len);
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && g->n == 2 && g->p[0]->keep == (KP_NEXT | KP_LINES) && g->p[1]->keep == 0 && !pg.lossy);
+        frag_free(g);
+        free(b);
+        doc_free(e);
+    }
+
     /* Endnoten neben Fussnoten: endnotes.xml, eigene Verweise */
     {
         Doc *e = doc_new();

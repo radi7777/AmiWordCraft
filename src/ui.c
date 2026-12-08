@@ -362,6 +362,7 @@ static LONG sym_bx, sym_by;                         /* Symbol-Klappliste unter d
 static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im Ribbon */
 static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
+static LONG keep_x;
 static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x, wm_x, mf_x;
 static MergeData mm;                    /* Empfaengerliste des Serienbriefs */
 static ULONG last_shd = 0x01D9D9D9;
@@ -542,7 +543,11 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         w = spin(x, r1, lw, T("Before:"), nb, "para.spacing?b-", "para.spacing?b+");
         fmt_len(nb, st->sa, TRUE);
         spin(x, r2, lw, T("After:"), nb, "para.spacing?a-", "para.spacing?a+");
-        x = w;
+        x = w + 8;
+        w = text_btn(fui, x, r1, T("Paragraph Settings"), "para.dialog", FALSE, FALSE);
+        keep_x = x;
+        gw = text_btn(fui, x, r2, T("Line and Page Breaks"), "para.keep", FALSE, FALSE);
+        x = w > gw ? w : gw;
         grp_end(&x, N_("Paragraph"));
         break;
     case TAB_DESIGN:
@@ -2128,8 +2133,9 @@ static LONG popup(LONG x, LONG y, LONG w, LONG n, LONG cur, PopItem fn)
    n Felder (1..3) mit Beschriftung; val[i]: UTF-8, rein und raus.
    Tab/Umschalt+Tab wechselt das Feld, Return = OK, Esc = Abbrechen */
 #define FMAX 160
-static wch fv[3][FMAX + 1];
-static LONG fl[3];
+#define FFIELDS 8
+static wch fv[FFIELDS][FMAX + 1];
+static LONG fl[FFIELDS];
 
 static void w2u(char *o, LONG omax, const wch *s, LONG n)
 {
@@ -2159,9 +2165,12 @@ static LONG fw_upto(LONG f, LONG s, LONG e)       /* Breite von fv[f][s..e) */
 
 BOOL ui_form(const char *title, LONG n, const char *const *label, char (*val)[256])
 {
-    LONG u = fui->lineh, i, lw = 0, fwid, w, h, x, y, fx, ffy[3], foc = 0, car, scroll[3] = { 0, 0, 0 };
+    LONG u = fui->lineh, i, lw = 0, fwid, w, h, x, y, fx, ffy[FFIELDS], foc = 0, car, scroll[FFIELDS];
     LONG okx, okw, cax, caw, by;
     BOOL done = FALSE, ok = FALSE, ecs = gfx_mode == GFX_ECS;
+    if (n > FFIELDS)
+        n = FFIELDS;
+    memset(scroll, 0, sizeof(scroll));
     for (i = 0; i < n; i++) {
         const char *s = val[i];
         fl[i] = 0;
@@ -3281,6 +3290,99 @@ static void cmd_spacing(void)
     after_edit(oc, oa, doc_set_pf(D, b ? PF_SB : PF_SA, v));
 }
 
+/* Zahl mit Komma oder Punkt, mal scale (z. B. "1,25" * 100 = 125); FALSE: keine Zahl */
+static BOOL parse_dec(const char *s, LONG scale, LONG *out)
+{
+    LONG v = 0, f = 0, fd = 1;
+    BOOL neg = FALSE, any = FALSE, frac = FALSE;
+    while (*s == ' ') s++;
+    if (*s == '-') { neg = TRUE; s++; }
+    for (; *s; s++) {
+        if (*s >= '0' && *s <= '9') {
+            any = TRUE;
+            if (frac) { if (fd < 10000) { f = f * 10 + *s - '0'; fd *= 10; } }
+            else if (v < 100000) v = v * 10 + *s - '0';
+        } else if ((*s == ',' || *s == '.') && !frac)
+            frac = TRUE;
+        else
+            break;                          /* Einheit dahinter ("cm", "pt") */
+    }
+    if (!any)
+        return FALSE;
+    v = v * scale + (f * scale + fd / 2) / fd;
+    *out = neg ? -v : v;
+    return TRUE;
+}
+
+/* Absatzformat: Einzuege (cm), Abstaende (pt), Zeilenabstand (Vielfaches) */
+static void cmd_paradlg(void)
+{
+    static const char *lab[6];
+    char val[6][256];
+    Para *p = D->p[D->caret.p];
+    Pos oc = D->caret, oa = D->anchor;
+    LONG v[6], k, lsp;
+    BOOL ok = TRUE;
+    lab[0] = T("Left:"); lab[1] = T("Right:"); lab[2] = T("First line:");
+    lab[3] = T("Before:"); lab[4] = T("After:"); lab[5] = T("Line spacing:");
+    fmt_len(val[0], p->lind > 0 ? p->lind : 0, FALSE);
+    fmt_len(val[1], p->rind > 0 ? p->rind : 0, FALSE);
+    fmt_len(val[2], p->find, FALSE);
+    fmt_len(val[3], p->sb >= 0 ? p->sb : doc_style_sb(p->style), TRUE);
+    fmt_len(val[4], p->sa >= 0 ? p->sa : doc_style_sa(p->style), TRUE);
+    lsp = p->lsp ? p->lsp : 100;
+    sprintf(val[5], "%ld%s%02ld", (long)(lsp / 100), lang_de ? "," : ".", (long)(lsp % 100));
+    if (!ui_form(T("Paragraph Settings"), 6, lab, val))
+        return;
+    for (k = 0; k < 6; k++)
+        if (!parse_dec(val[k], k < 3 ? 567 : k < 5 ? 20 : 100, &v[k])) {
+            DisplayBeep(NULL);
+            return;
+        }
+    if (v[0] < 0) v[0] = 0;
+    if (v[1] < 0) v[1] = 0;
+    if (v[0] > 15000) v[0] = 15000;
+    if (v[1] > 15000) v[1] = 15000;
+    if (v[2] < -v[0]) v[2] = -v[0];         /* haengend nicht ueber den linken Rand hinaus */
+    if (v[2] > 15000) v[2] = 15000;
+    if (v[3] < 0) v[3] = 0;
+    if (v[4] < 0) v[4] = 0;
+    if (v[3] > 31680) v[3] = 31680;         /* 1584 pt wie Word */
+    if (v[4] > 31680) v[4] = 31680;
+    if (v[5] < 50) v[5] = 50;
+    if (v[5] > 255) v[5] = 255;
+    ok = doc_set_indents(D, v[0], v[2], v[1]);
+    ok |= doc_set_pf(D, PF_SB, v[3]);
+    ok |= doc_set_pf(D, PF_SA, v[4]);
+    ok |= doc_set_pf(D, PF_LSP, v[5] == 100 ? 0 : v[5]);
+    after_edit(oc, oa, ok);
+}
+
+/* Zeilen- und Seitenumbruch: Schalter fuer die markierten Absaetze */
+static void cmd_keep(void)
+{
+    static const char *const nm[3] = { N_("Keep with Next"), N_("Keep Lines Together"), N_("Page Break Before") };
+    static char item[3][96];
+    Para *p = D->p[D->caret.p];
+    Pos oc = D->caret, oa = D->anchor;
+    BOOL on[3];
+    LONG r, i;
+    on[0] = (p->keep & KP_NEXT) != 0;
+    on[1] = (p->keep & KP_LINES) != 0;
+    on[2] = p->pbb != 0;
+    for (i = 0; i < 3; i++) {               /* Haken als Zeichen davor */
+        sprintf(item[i], "%s  %s", on[i] ? "\xE2\x9C\x93" : "  ", T(nm[i]));
+        ptxt[i] = item[i];
+    }
+    r = popup_text(keep_x, y_rib1 - 4, 3, -1);
+    if (r < 0)
+        return;
+    if (r == 2)
+        after_edit(oc, oa, doc_set_pf(D, PF_PBB, !on[2]));
+    else
+        after_edit(oc, oa, doc_set_pf(D, PF_KEEP, p->keep ^ (r == 0 ? KP_NEXT : KP_LINES)));
+}
+
 static void cmd_linesp(void)
 {
     static const UBYTE l[6] = { 100, 115, 150, 200, 250, 0 };
@@ -4080,6 +4182,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "edit.formatPainter", cmd_format_painter }, { "edit.copyFormat", cmd_copy_format },
     { "edit.pasteFormat", cmd_paste_format }, { "edit.pasteText", cmd_paste_text }, { "insert.picture", cmd_picture }, { "layout.margins", cmd_margins },
     { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
+    { "para.dialog", cmd_paradlg }, { "para.keep", cmd_keep },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
     { "view.ruler", cmd_ruler }, { "view.screenMode", cmd_screenmode }, { "view.contrast", cmd_contrast }, { "view.printLayout", cmd_nothing },
     { "view.navigationPane", cmd_navpane }, { "nav.find", nav_find }, { "nav.replace", nav_replace },
@@ -4188,6 +4291,8 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Page Borders")), 0, "design.pageBorders");
     nmadd(NM_ITEM, L1(T("Watermark")), 0, "design.watermark");
     nmadd(NM_ITEM, L1(T("Line Numbers")), 0, "layout.lineNumbers");
+    nmadd(NM_ITEM, L1(T("Paragraph Settings")), 0, "para.dialog");
+    nmadd(NM_ITEM, L1(T("Line and Page Breaks")), 0, "para.keep");
     nmadd(NM_ITEM, L1(T("Insert Picture")), 0, "insert.picture");
     nmadd(NM_ITEM, L1(T("Symbol")), 0, "insert.symbol");
     nmadd(NM_ITEM, L1(T("Horizontal Line")), 0, "insert.horizontalLine");

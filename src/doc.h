@@ -112,6 +112,7 @@ typedef struct Para {
     int16_t  sb, sa;        /* Abstand vor/nach, -1 = Vorlage */
     uint8_t  lsp;           /* Zeilenabstand in %, 0 = einfach */
     uint8_t  pbb;           /* Seitenumbruch davor */
+    uint8_t  keep;          /* KP_NEXT: mit naechstem zusammen, KP_LINES: Zeilen nicht trennen */
     uint8_t  toc;           /* Inhaltsverzeichnis: 1..3 Eintrag dieser Ebene, TOC_HEAD Ueberschrift */
     uint8_t  bdr;           /* Rahmenlinien BD_* (einfach, 1/2 pt) */
     uint32_t shd;           /* Schattierung 0x01RRGGBB, 0 = keine */
@@ -263,7 +264,8 @@ int   doc_autolist(Doc *d);                      /* nach Leerzeichen aufrufen */
 int   doc_set_style(Doc *d, int style);          /* Absaetze der Auswahl */
 int   doc_set_align(Doc *d, int align);
 /* Absatzeigenschaft fuer alle Absaetze der Auswahl setzen */
-enum { PF_LIND, PF_RIND, PF_FIND, PF_SB, PF_SA, PF_LSP, PF_PBB };
+enum { PF_LIND, PF_RIND, PF_FIND, PF_SB, PF_SA, PF_LSP, PF_PBB, PF_KEEP };
+enum { KP_NEXT = 1, KP_LINES = 2 };
 int   doc_set_pf(Doc *d, int field, int value);
 int   doc_indent(Doc *d, int delta_tw);
 int   doc_set_indents(Doc *d, int l, int f, int r);  /* ein Schritt (Lineal) */          /* Liste: Ebene, sonst Einzug links */
