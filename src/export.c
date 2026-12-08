@@ -262,13 +262,16 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
     ncol = 0;
     col_idx(hcol);
     memset(used, 0, sizeof(used));
-    for (i = 0; i < d->n; i++)
+    for (i = 0; i < d->n; i++) {
+        if (d->p[i]->shd)
+            col_idx(d->p[i]->shd & 0xFFFFFF);
         for (j = 0; j < d->p[i]->len; j++) {
             const Fmt *f = fmt_get(d->p[i]->a[j]);
             if (f->color) col_idx(f->color & 0xFFFFFF);
             if (f->hilite) col_idx(hl_rgb[f->hilite]);
             used[f->face] = 1;
         }
+    }
     /* Schrifttabelle: f0/f1 wie die Vorlagen, f2.. die Schriften der Zeichen (nur ASCII-Namen) */
     sb_s(&s, "{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1{\\fonttbl{\\f0\\fswiss Aptos;}{\\f1\\fswiss Aptos Display;}");
     for (i = 1; i < FACE_MAX; i++)
@@ -329,6 +332,13 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
         if (li) sb_i(&s, "\\li%ld", (long)li);
         if (p->rind > 0) sb_i(&s, "\\ri%ld", (long)p->rind);
         if (fi) sb_i(&s, "\\fi%ld", (long)fi);
+        if (!p->tbl) {
+            if (p->bdr & BD_TOP) sb_s(&s, "\\brdrt\\brdrs\\brdrw10\\brsp20");
+            if (p->bdr & BD_LEFT) sb_s(&s, "\\brdrl\\brdrs\\brdrw10\\brsp80");
+            if (p->bdr & BD_BOTTOM) sb_s(&s, "\\brdrb\\brdrs\\brdrw10\\brsp20");
+            if (p->bdr & BD_RIGHT) sb_s(&s, "\\brdrr\\brdrs\\brdrw10\\brsp80");
+            if (p->shd) sb_i(&s, "\\cbpat%ld", (long)col_idx(p->shd & 0xFFFFFF));
+        }
         sb_i(&s, "\\sb%ld", (long)sb);
         sb_i(&s, "\\sa%ld", (long)sa);
         if (p->lsp) sb_i(&s, "\\sl%ld\\slmult1", p->lsp * 240L / 100);

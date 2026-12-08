@@ -231,6 +231,27 @@ int main(int argc, char **argv)
         doc_free(e);
     }
 
+    /* Absatzrahmen und Schattierung */
+    {
+        Doc *e = doc_new();
+        uint8_t *b;
+        Frag *g;
+        type(e, "Kasten|Linie unten|ohne");
+        e->p[0]->bdr = BD_BOX;
+        e->p[0]->shd = 0x01D9D9D9;
+        e->p[1]->bdr = BD_BOTTOM;
+        b = docx_write(e, &len);
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && g->n == 3 && g->p[0]->bdr == BD_BOX && g->p[0]->shd == 0x01D9D9D9 &&
+              g->p[1]->bdr == BD_BOTTOM && !g->p[1]->shd && !g->p[2]->bdr);
+        frag_free(g);
+        free(b);
+        b = export_rtf(e, &len);
+        CHECK(b && strstr((char *)b, "\\brdrb\\brdrs") && strstr((char *)b, "\\cbpat"));
+        free(b);
+        doc_free(e);
+    }
+
     /* Links in Markdown und RTF */
     {
         Doc *e = doc_new();

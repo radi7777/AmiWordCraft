@@ -726,6 +726,41 @@ static void draw_marker(Para *p, LONG base)
     }
 }
 
+/* Rahmen/Schattierung: gleiche Nachbarn bilden einen Kasten (wie Word) */
+static BOOL same_box(Para *p, Para *q)
+{
+    return q && !q->tbl && (q->bdr || q->shd) && q->bdr == p->bdr && q->shd == p->shd &&
+           q->lind == p->lind && q->rind == p->rind;
+}
+#define BPAD view_tw(80)                /* Abstand Rahmen - Text (4 pt wie Word) */
+
+static void draw_box(LONG pi, LONG l, LONG y, LONG lh)
+{
+    Para *p = D->p[pi], *pv = pi > 0 ? D->p[pi - 1] : NULL, *nx = pi + 1 < D->n ? D->p[pi + 1] : NULL;
+    LONG li = p->lind + (p->find < 0 ? p->find : 0);
+    LONG x0 = textx + (tw64(li > 0 ? li : 0) >> 6) - BPAD, x1 = textx + (pright(p) >> 6) + BPAD;
+    LONG lw = view_tw(10) > 1 ? view_tw(10) : 1, gy = y, y1 = y + lh;
+    LONG c = C_TEXT;
+    BOOL first = l == 0, last = l == p->lnl - 1;
+    if (first && same_box(p, pv) && pv->lnl > 0) {      /* Luecke zum Vorgaenger fuellen */
+        LONG py = sy(pv->ly[pv->lnl - 1] + pv->lh[pv->lnl - 1]);
+        if (py < y && y - py < view_tw(1440))
+            gy = py;
+        dirty(gy, y);
+    }
+    if (p->shd)
+        gfx_fill(x0, gy, x1 - x0, y1 - gy, gfx_mode == GFX_RTG || pdf_on || printing ? GFX_RGB(p->shd & 0xFFFFFF) :
+                 (p->shd & 0xFFFFFF) >= 0xE0E0E0 ? C_PAPER : C_CHROME);
+    if ((p->bdr & BD_TOP) && first && !same_box(p, pv))
+        gfx_fill(x0, y, x1 - x0, lw, c);
+    if ((p->bdr & BD_BOTTOM) && last && !same_box(p, nx))
+        gfx_fill(x0, y1 - lw, x1 - x0, lw, c);
+    if (p->bdr & BD_LEFT)
+        gfx_fill(x0, gy, lw, y1 - gy, c);
+    if (p->bdr & BD_RIGHT)
+        gfx_fill(x1 - lw, gy, lw, y1 - gy, c);
+}
+
 static void draw_line(LONG pi, LONG l)
 {
     Para *p = D->p[pi];
@@ -744,7 +779,9 @@ static void draw_line(LONG pi, LONG l)
         LONG x0 = textx + view_tw(p->cx) + 1, x1 = textx + view_tw(p->cx + p->cw);
         gfx_fill(x0, y, x1 - x0, lh, C_PAPER);
     } else
-        gfx_fill(textx - 4, y, textw + 8 + caretw, lh, C_PAPER);
+        gfx_fill(textx - 4 - BPAD, y, textw + 8 + caretw + 2 * BPAD, lh, C_PAPER);
+    if (!p->tbl && (p->bdr || p->shd))
+        draw_box(pi, l, y, lh);
     dirty(y, y + lh);
     base = y + p->la[l];
     if (!printing && doc_has_sel(D)) {

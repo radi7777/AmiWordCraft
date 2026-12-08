@@ -165,6 +165,8 @@ void para_copy_fmt(Para *dst, const Para *src)
     dst->cx = src->cx;
     dst->cw = src->cw;
     dst->toc = src->toc;
+    dst->bdr = src->bdr;
+    dst->shd = src->shd;
 }
 
 static int para_room(Para *p, int32_t need)
@@ -1120,6 +1122,37 @@ int doc_toggle_fx(Doc *d, uint8_t fx)
     return fmt_change(d, all ? FO_CLRFX : FO_SETFX, fx);
 }
 
+/* Rahmen (mode 0: setzen, 1: Bits umschalten) bzw. Schattierung der markierten Absaetze */
+int doc_set_border(Doc *d, int bits, int mode)
+{
+    Pos a, b;
+    int32_t i;
+    int on = 1;
+    if (!para_range_begin(d, &a, &b))
+        return 0;
+    if (mode)                           /* umschalten: aus, wenn alle sie schon haben */
+        for (i = a.p; i <= b.p; i++)
+            if ((d->p[i]->bdr & bits) != bits) { on = 0; break; }
+    for (i = a.p; i <= b.p; i++)
+        if (!d->p[i]->tbl)
+            d->p[i]->bdr = !mode ? bits : on ? d->p[i]->bdr & ~bits : d->p[i]->bdr | bits;
+    para_range_end(d, a, b);
+    return 1;
+}
+
+int doc_set_shading(Doc *d, uint32_t rgb)
+{
+    Pos a, b;
+    int32_t i;
+    if (!para_range_begin(d, &a, &b))
+        return 0;
+    for (i = a.p; i <= b.p; i++)
+        if (!d->p[i]->tbl)
+            d->p[i]->shd = rgb;
+    para_range_end(d, a, b);
+    return 1;
+}
+
 int doc_set_size(Doc *d, int pt)      { return fmt_change(d, FO_SIZE, pt); }
 int doc_grow(Doc *d, int dir)         { return fmt_change(d, FO_GROW, (uint32_t)dir); }
 int doc_set_color(Doc *d, uint32_t c) { return fmt_change(d, FO_COLOR, c); }
@@ -1175,6 +1208,8 @@ int doc_clear_format(Doc *d)
         p->lind = p->rind = p->find = 0;
         p->sb = p->sa = -1;
         p->lsp = 0;
+        p->bdr = 0;
+        p->shd = 0;
     }
     if (!sel) {
         d->pend = 0;

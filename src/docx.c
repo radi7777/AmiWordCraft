@@ -374,6 +374,8 @@ typedef struct PP {             /* Absatzeigenschaften waehrend des Lesens */
     int lind, rind, find, sb, sa, lsp, pbb, has_ind;
     int base_sz;                /* Vorlagengroesse in halben Punkt */
     int toc;                    /* Inhaltsverzeichnis (Para.toc) */
+    int bdr;                    /* Rahmen BD_* */
+    uint32_t shd;               /* Schattierung 0x01RRGGBB */
     int tbl, row, col, cx, cw;  /* Tabellenzelle */
 } PP;
 
@@ -482,6 +484,8 @@ static void finish_para(R *r, PP *pp)
     p->lsp = pp->lsp > 0 && pp->lsp != 100 ? (pp->lsp > 255 ? 255 : pp->lsp) : 0;
     p->pbb = pp->pbb && r->np > 0 && !pp->tbl;
     p->toc = pp->tbl ? 0 : pp->toc;
+    p->bdr = pp->tbl ? 0 : pp->bdr;
+    p->shd = pp->tbl ? 0 : pp->shd;
     if (pp->tbl) {
         p->tbl = 1;
         p->row = pp->row;
@@ -828,6 +832,19 @@ static void read_body(R *r, char *s, int32_t len)
                     pp.base_sz = style_sz(r, sd);
                     if (sd->num && !pp.has_num) { pp.numid = sd->num; pp.ilvl = sd->ilvl; pp.has_num = 1; }
                 }
+            } else if (in_ppr && (xml_is(n, wp, "top") || xml_is(n, wp, "bottom") || xml_is(n, wp, "left") ||
+                                  xml_is(n, wp, "right") || xml_is(n, wp, "start") || xml_is(n, wp, "end"))) {
+                const char *v = wval(&t, wp, "val");     /* Rahmenlinie in w:pBdr */
+                int bit = xml_is(n, wp, "top") ? BD_TOP : xml_is(n, wp, "bottom") ? BD_BOTTOM :
+                          xml_is(n, wp, "left") || xml_is(n, wp, "start") ? BD_LEFT : BD_RIGHT;
+                if (v && strcmp(v, "none") && strcmp(v, "nil"))
+                    pp.bdr |= bit;
+                else
+                    pp.bdr &= ~bit;
+            } else if (in_ppr && xml_is(n, wp, "shd")) {
+                const char *v = wval(&t, wp, "fill");
+                uint32_t c = hexcolor(v);
+                pp.shd = v && strcmp(v, "auto") && c != 0xFFFFFF ? 0x01000000 | c : 0;
             } else if (in_ppr && xml_is(n, wp, "tab")) {      /* Tabstopp rechts mit Punkten: Verzeichnis */
                 const char *v = wval(&t, wp, "val"), *ld = wval(&t, wp, "leader");
                 if (v && (!strcmp(v, "right") || !strcmp(v, "end")) && ld && !strcmp(ld, "dot") && !pp.toc)
@@ -1362,6 +1379,7 @@ static void w_document(SB *s, Doc *d, int *nnum)
         }
         int entry = p->toc && p->toc != TOC_HEAD;
         int ppr = p->style != ST_NORMAL || p->pbb || p->list || p->sb >= 0 || p->sa >= 0 || p->lsp || p->toc ||
+                  p->bdr || p->shd ||
                   p->lind > 0 || p->rind > 0 || (p->find != 0 && p->find != -1) || p->align != AL_LEFT;
         if (!p->list)
             in_list = 0;
@@ -1385,6 +1403,25 @@ static void w_document(SB *s, Doc *d, int *nnum)
             if (p->list) {
                 sb_i(s, "<w:numPr><w:ilvl w:val=\"%ld\"/>", (long)p->level);
                 sb_i(s, "<w:numId w:val=\"%ld\"/></w:numPr>", p->list == LI_BULLET ? 1L : (long)num);
+            }
+            if (p->bdr && !p->tbl) {
+                static const char *const side[4] = { "top", "left", "bottom", "right" };
+                static const int bit[4] = { BD_TOP, BD_LEFT, BD_BOTTOM, BD_RIGHT };
+                int k;
+                sb_s(s, "<w:pBdr>");
+                for (k = 0; k < 4; k++)
+                    if (p->bdr & bit[k]) {
+                        sb_s(s, "<w:");
+                        sb_s(s, side[k]);
+                        sb_s(s, k & 1 ? " w:val=\"single\" w:sz=\"4\" w:space=\"4\" w:color=\"auto\"/>"
+                                      : " w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/>");
+                    }
+                sb_s(s, "</w:pBdr>");
+            }
+            if (p->shd && !p->tbl) {
+                char b[64];
+                sprintf(b, "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"%06lX\"/>", (unsigned long)(p->shd & 0xFFFFFF));
+                sb_s(s, b);
             }
             if (entry)
                 sb_i(s, "<w:tabs><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"%ld\"/></w:tabs>",

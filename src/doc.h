@@ -74,6 +74,7 @@ enum { ST_NORMAL, ST_NOSPACING, ST_TITLE, ST_HEAD1, ST_HEAD2, ST_HEAD3, ST_NUM }
 /* Ausrichtung */
 enum { AL_LEFT, AL_CENTER, AL_RIGHT, AL_JUSTIFY };
 
+enum { BD_TOP = 1, BD_BOTTOM = 2, BD_LEFT = 4, BD_RIGHT = 8, BD_BOX = 15 };
 typedef struct Para {
     wch      *t;
     uint16_t *a;
@@ -87,6 +88,8 @@ typedef struct Para {
     uint8_t  lsp;           /* Zeilenabstand in %, 0 = einfach */
     uint8_t  pbb;           /* Seitenumbruch davor */
     uint8_t  toc;           /* Inhaltsverzeichnis: 1..3 Eintrag dieser Ebene, TOC_HEAD Ueberschrift */
+    uint8_t  bdr;           /* Rahmenlinien BD_* (einfach, 1/2 pt) */
+    uint32_t shd;           /* Schattierung 0x01RRGGBB, 0 = keine */
     /* Tabelle: der Absatz liegt in Zelle (row, col); tbl == 0: keine Tabelle.
        Zellen stehen zeilenweise hintereinander, eine Zelle = aufeinander folgende
        Absaetze mit gleichem (row, col). cx/cw: Lage der Zelle in Twips ab dem linken Rand */
@@ -198,6 +201,8 @@ int   hf_col(const char *s, int col, char *out, int max);         /* Spalte 0..2
 #define TOC_HEAD 9
 int   doc_replace_paras(Doc *d, int32_t at, int32_t ndel, const Frag *f);   /* mit Undo */
 void  doc_undo_squash(Doc *d);  /* letzten Schritt verwerfen (gleiche Absatzzahl wie der davor) */
+int   doc_set_border(Doc *d, int bits, int mode);   /* BD_*; mode 1: umschalten */
+int   doc_set_shading(Doc *d, uint32_t rgb);
 int   doc_sort_paras(Doc *d, int desc);     /* markierte (sonst alle) Absaetze; ein Undo-Schritt */
 int   doc_para_cmp(const Para *x, const Para *y);
 int   doc_toc_block(Doc *d, int32_t near, int32_t *t0, int32_t *t1);    /* Verzeichnis finden */

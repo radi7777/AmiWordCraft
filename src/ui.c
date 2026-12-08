@@ -359,7 +359,8 @@ static LONG sym_bx, sym_by;                         /* Symbol-Klappliste unter d
 static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im Ribbon */
 static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
-static LONG margins_x, linesp_x, linesp_y;
+static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x;
+static ULONG last_shd = 0x01D9D9D9;     /* Schattierungsknopf: zuletzt gewaehlte Farbe */
 
 /* ---------- Reiter Einfuegen, Layout, Ansicht ---------- */
 static LONG grp_x, grp_rl;
@@ -792,8 +793,36 @@ static void draw_ribbon(LONG mask)
         radd(bx - 3, r2 - 1, 22, u + 2, "para.lineSpacing");
         linesp_x = bx - 3;
         linesp_y = r2 + u + 2;
+        bdr_x = shd_x = bx - 3;
+        if (!ecs) {                         /* Rahmenlinien: Quadrat gepunktet, unten durchgezogen */
+            LONG qx = bx + 22, qy = r2 + 2, qs = u - 4;
+            for (k = 0; k < qs; k += 2) {
+                rfill(qx + k, qy, 1, 1, C_UIDIM);
+                rfill(qx, qy + k, 1, 1, C_UIDIM);
+                rfill(qx + qs - 1, qy + k, 1, 1, C_UIDIM);
+                rfill(qx + k, qy + qs / 2, 1, 1, C_UIDIM);
+            }
+            rfill(qx, qy + qs - 1, qs, 2, C_UITEXT);
+            radd(qx - 3, r2 - 1, qs + 6, u + 2, "para.bottomBorder");
+            rfill(qx + qs + 3, r2 + u / 2 - 1, 5, 1, C_UITEXT);
+            rfill(qx + qs + 4, r2 + u / 2, 3, 1, C_UITEXT);
+            rfill(qx + qs + 5, r2 + u / 2 + 1, 1, 1, C_UITEXT);
+            radd(qx + qs + 2, r2 - 1, 8, u + 2, "para.borders");
+            bdr_x = qx - 3;
+            /* Schattierung: Farbfeld mit Rand, Pfeil fuer die Farben */
+            qx += qs + 14;
+            rfill(qx, qy, qs, qs - 4, C_UIDIM);
+            rfill(qx + 1, qy + 1, qs - 2, qs - 6, C_PAPER);
+            rfill(qx, qy + qs - 2, qs, 3, GFX_RGB(last_shd & 0xFFFFFF));
+            radd(qx - 3, r2 - 1, qs + 6, u + 2, "para.shading");
+            rfill(qx + qs + 3, r2 + u / 2 - 1, 5, 1, C_UITEXT);
+            rfill(qx + qs + 4, r2 + u / 2, 3, 1, C_UITEXT);
+            rfill(qx + qs + 5, r2 + u / 2 + 1, 1, 1, C_UITEXT);
+            radd(qx + qs + 2, r2 - 1, 8, u + 2, "para.shadingPicker");
+            shd_x = qx - 3;
+        }
     }
-    x += ecs ? 5 * 22 - 6 : 5 * 22 + 30;
+    x += ecs ? 5 * 22 - 6 : 5 * 22 + 2 * (u + 6) + 10;
     GROUP_END(N_("Paragraph"));
 
     /* Formatvorlagen */
@@ -2893,6 +2922,66 @@ static void cmd_linesp(void)
         after_edit(oc, oa, doc_set_pf(D, PF_LSP, l[r] == 100 ? 0 : l[r]));
 }
 
+/* Rahmenlinien (Start > Absatz) */
+static void cmd_borders(void)
+{
+    static const UBYTE bits[6] = { BD_BOTTOM, BD_TOP, BD_LEFT, BD_RIGHT, 0, BD_BOX };
+    Pos oc = D->caret, oa = D->anchor;
+    LONG r;
+    ptxt[0] = T("Bottom Border"); ptxt[1] = T("Top Border"); ptxt[2] = T("Left Border");
+    ptxt[3] = T("Right Border"); ptxt[4] = T("No Border"); ptxt[5] = T("Outside Borders");
+    r = popup_text(bdr_x, linesp_y, 6, -1);
+    if (r < 0)
+        return;
+    after_edit(oc, oa, r == 4 || r == 5 ? doc_set_border(D, bits[r], 0) : doc_set_border(D, bits[r], 1));
+    view_draw_all();
+    view_flush();
+}
+static void cmd_border_bottom(void)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    after_edit(oc, oa, doc_set_border(D, BD_BOTTOM, 1));
+    view_draw_all();
+    view_flush();
+}
+
+static const struct { ULONG rgb; const char *n; } scolors[] = {
+    { 0, N_("No Color") }, { 0xD9D9D9, N_("Gray 15%") }, { 0xBFBFBF, N_("Gray 25%") },
+    { 0xFFF2CC, N_("Light Yellow") }, { 0xE2EFD9, N_("Light Green") }, { 0xDEEAF6, N_("Light Blue") },
+    { 0xFBE4D5, N_("Light Orange") }, { 0xFFFF00, N_("Yellow") },
+};
+static void shd_item(LONG i, LONG x, LONG y, LONG w, LONG h, BOOL hot)
+{
+    LONG sw = h - 6;
+    gfx_fill(x + 4, y + 3, sw, sw, C_UIDIM);
+    gfx_fill(x + 5, y + 4, sw - 2, sw - 2, i ? GFX_RGB(scolors[i].rgb) : C_PAPER);
+    font_text(fui, x + sw + 10, y + 2, T(scolors[i].n), hot ? C_SELTEXT : C_UITEXT, hot ? -1 : C_CHROME);
+    (void)w;
+}
+static void set_shading(ULONG rgb)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    after_edit(oc, oa, doc_set_shading(D, rgb));
+    view_draw_all();
+    view_flush();
+}
+static void cmd_shading(void) { set_shading(last_shd); }
+static void cmd_shadepick(void)
+{
+    LONG i, w = 0, r, n = sizeof(scolors) / sizeof(scolors[0]);
+    for (i = 0; i < n; i++)
+        if (font_textw(fui, T(scolors[i].n)) > w)
+            w = font_textw(fui, T(scolors[i].n));
+    r = popup(shd_x, linesp_y, w + fui->lineh + 20, n, -1, shd_item);
+    if (r < 0)
+        return;
+    if (r > 0)
+        last_shd = 0x01000000 | scolors[r].rgb;
+    set_shading(r ? last_shd : 0);
+    draw_ribbon(2);
+    gfx_flush(rx0, y_rib, rx1 - rx0, y_rib1 - y_rib);
+}
+
 static void ui_layout(void)
 {
     view_area(ui_show_ruler ? y_ruler + fui->lineh + 2 : y_rib1 + 2, y_stat);
@@ -3324,7 +3413,8 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.bold", cmd_bold }, { "format.italic", cmd_italic },
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
     { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
-    { "para.sort", cmd_sort }, { "layout.differentFirstPage", cmd_titlepg }, { "insert.textFromFile", cmd_insert_file },
+    { "para.sort", cmd_sort }, { "para.borders", cmd_borders }, { "para.bottomBorder", cmd_border_bottom },
+    { "para.shading", cmd_shading }, { "para.shadingPicker", cmd_shadepick }, { "layout.differentFirstPage", cmd_titlepg }, { "insert.textFromFile", cmd_insert_file },
     { "format.allCaps", cmd_caps }, { "format.smallCaps", cmd_scaps },
     { "format.doubleUnderline", cmd_dunder }, { "format.doubleStrikethrough", cmd_dstrike },
     { "format.highlight", cmd_hilite }, { "format.highlightPicker", cmd_hilitepick },
@@ -3476,6 +3566,8 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Change Case")), 0, "format.changeCase");
     nmadd(NM_ITEM, L1(T("Clear All Formatting")), 0, "format.clear");
     nmadd(NM_ITEM, L1(T("Sort")), 0, "para.sort");
+    nmadd(NM_ITEM, L1(T("Borders")), 0, "para.borders");
+    nmadd(NM_ITEM, L1(T("Shading")), 0, "para.shadingPicker");
     nmadd(NM_ITEM, L1(T("Grow Font")), ">", "format.growFont");
     nmadd(NM_ITEM, L1(T("Shrink Font")), "<", "format.shrinkFont");
     nmadd(NM_ITEM, L1(T("Font Color")), 0, "format.colorPicker");
