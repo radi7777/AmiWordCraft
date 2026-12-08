@@ -959,6 +959,11 @@ static void read_body(R *r, char *s, int32_t len)
                 }
                 else
                     r->pg->lossy = 1;
+            } else if (in_p && xml_is(n, wp, "bookmarkStart")) {
+                const char *v = wval(&t, wp, "name");   /* _GoBack: Words letzte Stelle */
+                int id = v && strcmp(v, "_GoBack") ? doc_bm_new(v) : 0;
+                if (id)
+                    put_ch(r, BM_CH(id), attr_of(&rp, &pp));
             } else if (xml_is(n, wp, "commentReference")) {
                 int k, id = ival(&t, wp, "id", -1);     /* Anker an der Stelle des Verweises */
                 for (k = 0; k < r->ncm && r->cm_docx[k] != id; k++)
@@ -1608,6 +1613,13 @@ static void w_runs(SB *s, const Para *p)
             } else if (IS_IMG(p->t[i])) {
                 if (open) { sb_s(s, "</w:t>"); open = 0; }
                 w_image(s, IMG_ID(p->t[i]));
+            } else if (IS_BM(p->t[i])) {    /* Textmarke: leerer Bereich */
+                long id = BM_ID(p->t[i]);
+                if (open) { sb_s(s, "</w:t>"); open = 0; }
+                sb_i(s, "</w:r><w:bookmarkStart w:id=\"%ld\" w:name=\"", id);
+                sb_attr(s, doc_bm_name(id));
+                sb_i(s, "\"/><w:bookmarkEnd w:id=\"%ld\"/><w:r>", id);
+                w_rpr(s, a);
             } else if (IS_CM(p->t[i])) {    /* Kommentar: leerer Bereich + Verweis */
                 long id = CM_ID(p->t[i]);
                 if (open) { sb_s(s, "</w:t>"); open = 0; }

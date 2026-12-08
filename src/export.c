@@ -153,7 +153,7 @@ uint8_t *export_md(Doc *d, int32_t *len)
         for (j = 0; j < p->len; j++) {
             wch c = p->t[j];
             int f = md_flags(p->a[j]);
-            if (IS_IMG(c) || IS_CM(c))      /* Markdown kennt weder Bilder noch Kommentare */
+            if (IS_IMG(c) || IS_CM(c) || IS_BM(c))  /* Markdown kennt weder Bilder noch Kommentare */
                 continue;
             if (IS_NOTE(c)) {               /* [^n], Text am Ende (Endnoten ebenso) */
                 if (nfn < FN_MAX)
@@ -256,6 +256,18 @@ static void rtf_fn(SB *s, int id, int en)   /* Fuss-/Endnote mit automatischer N
 
 static void rtf_ch(SB *s, wch c)
 {
+    if (IS_BM(c)) {                     /* Textmarke */
+        const char *n = doc_bm_name(BM_ID(c));
+        sb_s(s, "{\\*\\bkmkstart ");
+        while (*n)
+            rtf_ch(s, u8next(&n));
+        sb_s(s, "}{\\*\\bkmkend ");
+        n = doc_bm_name(BM_ID(c));
+        while (*n)
+            rtf_ch(s, u8next(&n));
+        sb_s(s, "}");
+        return;
+    }
     if (IS_CM(c)) {                     /* Kommentar als RTF-Anmerkung */
         const char *t = doc_cm_text(CM_ID(c)), *a = doc_cm_author(CM_ID(c));
         sb_s(s, "{\\*\\atnauthor ");
@@ -600,6 +612,13 @@ uint8_t *export_html(Doc *d, int32_t *len)
             int32_t k;
             wch c = p->t[j];
             if (IS_CM(c)) { j++; continue; }
+            if (IS_BM(c)) {
+                sb_s(&s, "<a id=\"");
+                html_str(&s, doc_bm_name(BM_ID(c)));
+                sb_s(&s, "\"></a>");
+                j++;
+                continue;
+            }
             if (IS_IMG(c)) {
                 Img *im = doc_img(IMG_ID(c));
                 if (im && im->data) {
@@ -622,7 +641,7 @@ uint8_t *export_html(Doc *d, int32_t *len)
                 j++;
                 continue;
             }
-            for (k = j + 1; k < p->len && same_run(p->a[j], p->a[k]) && !IS_CM(p->t[k]) && !IS_IMG(p->t[k]) && !IS_NOTE(p->t[k]); k++)
+            for (k = j + 1; k < p->len && same_run(p->a[j], p->a[k]) && !IS_MARK(p->t[k]) && !IS_IMG(p->t[k]); k++)
                 ;
             html_open(&s, fmt_get(p->a[j]));
             for (; j < k; j++)

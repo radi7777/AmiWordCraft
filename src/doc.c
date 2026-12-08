@@ -186,6 +186,16 @@ const char *doc_cm_text(int id) { return id > 0 && id < cm_n && cm_tab[id] ? cm_
 const char *doc_cm_author(int id) { return id > 0 && id < cm_n && cm_au[id] ? cm_au[id] : ""; }
 int doc_cm_count(void) { return cm_n - 1; }
 
+static char *bm_tab[BM_MAX];
+static int bm_n = 1;
+int doc_bm_new(const char *s)
+{
+    if (!s || !*s || bm_n == BM_MAX || !(bm_tab[bm_n] = dupz(s)))
+        return 0;
+    return bm_n++;
+}
+const char *doc_bm_name(int id) { return id > 0 && id < bm_n && bm_tab[id] ? bm_tab[id] : ""; }
+
 void doc_cm_set(int id, const char *s)
 {
     char *n;
@@ -486,7 +496,7 @@ int32_t doc_words(Doc *d)
         int in = 0;
         for (j = 0; j < d->p[i]->len; j++) {
             int w = d->p[i]->t[j] > ' ' && !IS_IMG(d->p[i]->t[j]);
-            if (IS_NOTE(d->p[i]->t[j]) || IS_CM(d->p[i]->t[j]))  /* Verweis trennt kein Wort */
+            if (IS_MARK(d->p[i]->t[j]))     /* Verweis trennt kein Wort */
                 continue;
             if (w && !in)
                 n++;
@@ -2026,7 +2036,7 @@ uint8_t *frag_to_bytes(const Frag *f, int enc, int32_t *len)
         Para *p = f->p[i];
         for (j = 0; j < p->len; j++) {
             wch c = p->t[j];
-            if (IS_IMG(c) || IS_NOTE(c) || IS_CM(c))     /* Bilder/Verweise gibt es in Text nicht */
+            if (IS_IMG(c) || IS_MARK(c))    /* Bilder/Verweise gibt es in Text nicht */
                 continue;
             if (enc == ENC_UTF8 && c >= 0x80) {
                 if (c < 0x800) {
@@ -2480,7 +2490,8 @@ Doc *doc_merge(const Doc *src, const MergeData *m)
                     int id = doc_cm_new(doc_cm_text(CM_ID(c)), doc_cm_author(CM_ID(c)));
                     if (id)
                         c = CM_CH(id);
-                }
+                } else if (r > 0 && IS_BM(c))   /* Textmarken nur im ersten Brief */
+                    continue;
                 if (!para_ins(p, p->len, &c, &s->a[j], 1))
                     goto fail;
             }

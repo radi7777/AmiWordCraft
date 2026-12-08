@@ -78,6 +78,14 @@ const char *doc_cm_text(int id);
 const char *doc_cm_author(int id);
 void        doc_cm_set(int id, const char *utf8);
 int         doc_cm_count(void);
+/* Textmarken: unsichtbares Zeichen an der Stelle, Name in einer Tabelle */
+#define BM_MAX   512
+#define BM_CH(id) ((wch)(0xE600 + (id)))
+#define IS_BM(c)  ((c) > 0xE600 && (c) < 0xE600 + BM_MAX)
+#define BM_ID(c)  ((c) - 0xE600)
+#define IS_MARK(c) (IS_NOTE(c) || IS_CM(c) || IS_BM(c))     /* Verweis/Anker statt Text */
+int         doc_bm_new(const char *name);       /* 0: Tabelle voll oder leerer Name */
+const char *doc_bm_name(int id);                /* "" wenn unbekannt */
 typedef struct Img {
     uint8_t *data;
     int32_t  len;

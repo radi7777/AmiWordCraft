@@ -1,9 +1,10 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 359
+#define TR_N 363
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
     "About",
+    "Add",
     "Add to Dictionary",
     "Address:",
     "After:",
@@ -25,6 +26,8 @@ static const char *const tr_en[TR_N] = {
     "Blank document",
     "Blue",
     "Bold",
+    "Bookmark",
+    "Bookmark name:",
     "Borders",
     "Bottom Border",
     "Bright Green",
@@ -59,6 +62,7 @@ static const char *const tr_en[TR_N] = {
     "DO NOT COPY",
     "DRAFT",
     "Dark Blue",
+    "Dark Mode",
     "Dark Red",
     "Dark Yellow",
     "Date & Time",
@@ -365,6 +369,7 @@ static const char *const tr_de[TR_N] = {
     "(Keine Vorschl\303\244ge)",
     "Eine Textverarbeitung f\303\274r AmigaOS 3 im Stil von WordCraft.",
     "Info",
+    "Hinzuf\303\274gen",
     "Zum W\303\266rterbuch hinzuf\303\274gen",
     "Adresse:",
     "Nach:",
@@ -386,6 +391,8 @@ static const char *const tr_de[TR_N] = {
     "Leeres Dokument",
     "Blau",
     "Fett",
+    "Textmarke",
+    "Textmarkenname:",
     "Rahmenlinien",
     "Untere Rahmenlinie",
     "Hellgr\303\274n",
@@ -420,6 +427,7 @@ static const char *const tr_de[TR_N] = {
     "NICHT KOPIEREN",
     "ENTWURF",
     "Dunkelblau",
+    "Dunkelmodus",
     "Dunkelrot",
     "Dunkelgelb",
     "Datum und Uhrzeit",

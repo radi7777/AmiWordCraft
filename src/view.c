@@ -510,6 +510,8 @@ static inline LONG adv(Para *p, LONG i, LONG x)
     }
     if (IS_NOTE(p->t[i]))
         return digits64(view_font(p->style, sup_attr(p->a[i])), NOTE_ID(p->t[i]));
+    if (IS_BM(p->t[i]))                 /* Textmarke: unsichtbar */
+        return 0;
     if (IS_CM(p->t[i]))                 /* Kommentaranker: kleines Faehnchen, nicht gedruckt */
         return printing || pdf_on ? 0 : cm_w(cfont(p, i)) << 6;
     if (p->t[i] == '\t') {
@@ -1248,6 +1250,13 @@ static void draw_line(LONG pi, LONG l)
         if (p->t[i] == 0xA0 && view_show_marks && !printing) {     /* geschuetztes Leerzeichen: ° */
             Glyph *mg = font_glyph(f, 0xB0);
             font_char(f, (textx << 6) + x + (mg ? (w - mg->adv) / 2 : 0), base, 0xB0, C_UIDIM, -1);
+        } else if (IS_BM(p->t[i])) {      /* Textmarke: graue I-Marke bei Formatierungszeichen */
+            if (view_show_marks && !printing && !pdf_on) {
+                LONG bx = textx + (x >> 6);
+                gfx_fill(bx, base - f->ascent, 1, f->ascent + 2, C_UIDIM);
+                gfx_fill(bx - 1, base - f->ascent, 3, 1, C_UIDIM);
+                gfx_fill(bx - 1, base + 1, 3, 1, C_UIDIM);
+            }
         } else if (IS_CM(p->t[i])) {      /* Kommentaranker: Faehnchen ueber der Grundlinie */
             if (!printing && !pdf_on) {
                 LONG cx = textx + (x >> 6) + 1, ch = f->ascent * 2 / 3, cw = cm_w(f) - 2;

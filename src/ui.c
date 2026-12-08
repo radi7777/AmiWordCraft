@@ -363,7 +363,7 @@ static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im R
 static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
 static LONG keep_x;
-static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x, wm_x, mf_x;
+static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x, wm_x, mf_x, bm_x;
 static MergeData mm;                    /* Empfaengerliste des Serienbriefs */
 static ULONG last_shd = 0x01D9D9D9;
 static LONG pc_x, pc_y;                 /* Klappliste Seitenfarbe */     /* Schattierungsknopf: zuletzt gewaehlte Farbe */
@@ -485,6 +485,11 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             radd(x, r1, gw - x, r2 - r1, "insert.link");
             x = gw;
         }
+        if (gfx_mode == GFX_RTG) {
+            bm_x = x;
+            x = text_btn(fui, x, r2, T("Bookmark"), "insert.bookmark", FALSE, FALSE);
+        } else
+            bm_x = x;
         grp_end(&x, N_("Links"));
         w = text_btn(fui, x, r1, T("Header"), "insert.header", st->hf[0], FALSE);
         w = text_btn(fui, w + 4, r1, T("Footer"), "insert.footer", st->hf[1], FALSE);
@@ -1875,6 +1880,97 @@ static void cmd_comment_next(void) { step_is = is_cm_ch; comment_step(1); }
 static void cmd_comment_prev(void) { step_is = is_cm_ch; comment_step(-1); }
 static void cmd_note_next(void) { step_is = is_note_ch; comment_step(1); }
 
+/* ---------- Textmarken ---------- */
+static const char *ptxt[12];
+static LONG popup_text(LONG x, LONG y, LONG n, LONG cur);
+static BOOL bm_same(const char *a, const char *b)  /* wie Word: ohne Gross/klein */
+{
+    while (*a && *b && (*a | 0x20) == (*b | 0x20))
+        a++, b++;
+    return !*a && !*b;
+}
+static BOOL bm_find(const char *name, Pos *at)
+{
+    LONG i, j;
+    for (i = 0; i < D->n; i++)
+        for (j = 0; j < D->p[i]->len; j++)
+            if (IS_BM(D->p[i]->t[j]) && bm_same(doc_bm_name(BM_ID(D->p[i]->t[j])), name)) {
+                at->p = i;
+                at->o = j + 1;
+                return TRUE;
+            }
+    return FALSE;
+}
+static void bm_goto(Pos at)
+{
+    Pos oc = D->caret;
+    D->caret = D->anchor = at;
+    after_edit(oc, oc, FALSE);
+}
+static void cmd_bookmark(void)
+{
+    static const char *lab[1];
+    static char nm[11][64];
+    char val[1][256];
+    Pos oc = D->caret, oa = D->anchor, at;
+    LONG i, j, n = 0, r;
+    sprintf(nm[0], "%s...", T("Add"));
+    ptxt[n++] = nm[0];
+    for (i = 0; i < D->n && n < 11; i++)
+        for (j = 0; j < D->p[i]->len && n < 11; j++)
+            if (IS_BM(D->p[i]->t[j])) {
+                sprintf(nm[n], "%.60s", doc_bm_name(BM_ID(D->p[i]->t[j])));
+                ptxt[n] = nm[n];
+                n++;
+            }
+    r = n > 1 ? popup_text(bm_x, y_rib1 - 4, n, -1) : 0;
+    if (r < 0)
+        return;
+    if (r > 0) {                            /* hinspringen */
+        if (bm_find(nm[r], &at))
+            bm_goto(at);
+        return;
+    }
+    lab[0] = T("Bookmark name:");
+    val[0][0] = 0;
+    if (doc_has_sel(D) && D->caret.p == D->anchor.p) {  /* Vorschlag: markiertes Wort */
+        Pos a, b;
+        LONG k = 0;
+        doc_sel(D, &a, &b);
+        for (j = a.o; j < b.o && k < 40; j++) {
+            wch c = D->p[a.p]->t[j];
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')
+                val[0][k++] = (char)c;
+            else if (c >= 0xC0 && c < 0x800 && c != 0xD7 && c != 0xF7) {    /* Buchstaben mit Akzent */
+                val[0][k++] = (char)(0xC0 | (c >> 6));
+                val[0][k++] = (char)(0x80 | (c & 63));
+            } else if (c == ' ' && k)
+                val[0][k++] = '_';
+        }
+        val[0][k] = 0;
+    }
+    if (!ui_form(T("Bookmark"), 1, lab, val) || !val[0][0])
+        return;
+    for (i = 0; val[0][i]; i++)             /* Word: keine Leerzeichen im Namen */
+        if (val[0][i] == ' ')
+            val[0][i] = '_';
+    if (bm_find(val[0], &at)) {             /* gibt es schon: dorthin */
+        DisplayBeep(NULL);
+        bm_goto(at);
+        return;
+    }
+    if (doc_has_sel(D)) {                   /* an den Anfang der Markierung */
+        Pos a, b;
+        doc_sel(D, &a, &b);
+        D->caret = D->anchor = a;
+    }
+    if (!(i = doc_bm_new(val[0])))
+        return;
+    D->undo_break = 1;
+    after_edit(oc, oa, doc_type(D, BM_CH(i)));
+    D->undo_break = 1;
+}
+
 BOOL ui_footnote_at(Pos at)
 {
     Para *p = D->p[at.p];
@@ -1898,6 +1994,13 @@ BOOL ui_follow_link(Pos at)
         return TRUE;
     if (!id || !(u = doc_link_url(id)))
         return FALSE;
+    if (u[0] == '#') {                      /* Verweis auf eine Textmarke */
+        Pos bp;
+        if (bm_find(u + 1, &bp)) {
+            bm_goto(bp);
+            return TRUE;
+        }
+    }
     if (u[0] == '#' || !sys_open_url(u)) {
         char m[300];
         sprintf(m, "%.280s", u);
@@ -4282,7 +4385,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "references.removeToc", cmd_toc_remove },
     { "insert.link", cmd_link }, { "insert.removeLink", cmd_unlink }, { "insert.openLink", cmd_open_link },
     { "insert.pageNumber", cmd_pagenum }, { "insert.header", cmd_header }, { "insert.footer", cmd_footer },
-    { "file.backstage", bs_run }, { "ui.tab", cmd_tab }, { "insert.pageBreak", cmd_pagebreak }, { "insert.blankPage", cmd_blankpage }, { "insert.coverPage", cmd_coverpage },
+    { "file.backstage", bs_run }, { "ui.tab", cmd_tab }, { "insert.pageBreak", cmd_pagebreak }, { "insert.blankPage", cmd_blankpage }, { "insert.coverPage", cmd_coverpage }, { "insert.bookmark", cmd_bookmark },
     { "insert.dateTime", cmd_datetime }, { "review.spelling", cmd_spelling },
     { "proof.lang", cmd_proof_lang }, { "proof.show", cmd_proof_show },
     { "review.wordCount", cmd_wordcount }, { "insert.symbol", cmd_symbol },
@@ -4392,6 +4495,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Insert Hyperlink")), "K", "insert.link");
     nmadd(NM_ITEM, L1(T("Open Hyperlink")), 0, "insert.openLink");
     nmadd(NM_ITEM, L1(T("Remove Hyperlink")), 0, "insert.removeLink");
+    nmadd(NM_ITEM, L1(T("Bookmark")), 0, "insert.bookmark");
     nmadd(NM_ITEM, L1(T("Edit Header")), 0, "insert.header");
     nmadd(NM_ITEM, L1(T("Edit Footer")), 0, "insert.footer");
     nmadd(NM_ITEM, L1(T("Page numbering")), 0, "insert.pageNumber");

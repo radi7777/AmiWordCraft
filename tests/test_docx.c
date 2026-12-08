@@ -324,6 +324,31 @@ int main(int argc, char **argv)
         doc_free(e);
     }
 
+    /* Textmarken: bookmarkStart/End, Name bleibt, Text unveraendert */
+    {
+        Doc *e = doc_new();
+        uint8_t *b, *h;
+        Frag *g;
+        int32_t hl;
+        type(e, "ab");
+        doc_type(e, BM_CH(doc_bm_new("Ziel_<1>")));
+        type(e, "cd");
+        b = docx_write(e, &len);
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && g->n == 1 && g->p[0]->len == 5 && IS_BM(g->p[0]->t[2]) &&
+              !strcmp(doc_bm_name(BM_ID(g->p[0]->t[2])), "Ziel_<1>") && !pg.lossy);
+        CHECK(doc_words(e) == 1);
+        h = export_html(e, &hl);
+        CHECK(h && strstr((char *)h, "ab<a id=\"Ziel_&lt;1&gt;\"></a>cd"));
+        free(h);
+        h = export_md(e, &hl);
+        CHECK(h && strstr((char *)h, "abcd"));
+        free(h);
+        frag_free(g);
+        free(b);
+        doc_free(e);
+    }
+
     /* Endnoten neben Fussnoten: endnotes.xml, eigene Verweise */
     {
         Doc *e = doc_new();
