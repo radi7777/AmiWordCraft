@@ -23,6 +23,7 @@
 #include "awc.h"
 #include "pdf.h"
 #include "stb_truetype.h"
+#include "iras.h"
 
 LONG font_deflicker = 1;
 
@@ -164,6 +165,7 @@ static void cache_load(Font *f)
         g->w = *(WORD *)(p + 4); g->h = *(WORD *)(p + 6);
         g->xoff = *(WORD *)(p + 8); g->yoff = *(WORD *)(p + 10);
         g->adv = *(LONG *)(p + 12);
+        g->ras = 1;
         p += 16;
         if (!has)
             g->w = g->h = 0;
@@ -212,7 +214,7 @@ static void cache_save(Font *f)
         return;
     f->dirty = FALSE;
     for (i = 0; i < 65536; i++)
-        if (gget(f, i)) {
+        if (gget(f, i) && gget(f, i)->ras) {
             n++;
             len += 16 + gdata(f, gget(f, i));
         }
@@ -224,7 +226,7 @@ static void cache_save(Font *f)
     for (i = 0; i < 65536; i++) {
         Glyph *g = gget(f, i);
         LONG sz;
-        if (!g)
+        if (!g || !g->ras)
             continue;
         sz = gdata(f, g);
         *(UWORD *)p = i;
@@ -367,14 +369,15 @@ static void make_masks(Glyph *g, const UBYTE *cov, LONG w, LONG h)
     }
 }
 
+/* Nur Vorschub (ganzzahlig, schnell): Messen und Umbrechen rastern nichts.
+   Das Bild entsteht erst beim Zeichnen (font_raster); auf dem 030 ohne FPU
+   kostet ein Zeichen dort ~40 ms. */
 Glyph *font_glyph(Font *f, UWORD c)
 {
     Glyph *g = gget(f, c);
     stbtt_fontinfo *fi = f->info;
     UWORD orig = c;
-    int adv, lsb, w = 0, h = 0, xo = 0, yo = 0;
-    unsigned char *bm;
-    float sc;
+    int adv, lsb;
     if (g)
         return g;
     if (!(g = AllocVec(sizeof(Glyph), MEMF_ANY | MEMF_CLEAR)))
@@ -385,8 +388,27 @@ Glyph *font_glyph(Font *f, UWORD c)
         c = '?';                    /* fehlt im Font */
     stbtt_GetCodepointHMetrics(fi, c, &adv, &lsb);
     g->adv = (adv * f->scale16 + 512) >> 10;      /* *64 / 65536 */
-    sc = (float)f->scale16 / 65536.0f;
-    bm = c > ' ' && c != 0xA0 ? stbtt_GetCodepointBitmap(fi, 0, sc, c, &w, &h, &xo, &yo) : NULL;
+    g->src = c;
+    gset(f, orig, g);
+    return g;
+}
+
+static void font_raster(Font *f, Glyph *g)
+{
+    stbtt_fontinfo *fi = f->info;
+    UWORD c = g->src;
+    int w = 0, h = 0, xo = 0, yo = 0;
+    unsigned char *bm;
+    BOOL own = FALSE;
+    g->ras = 1;
+    bm = NULL;
+#ifndef __HAVE_68881__
+    /* 030 ohne FPU: ganzzahlig (iras.c), stb nur fuer sehr grosse Zeichen */
+    if (c > ' ' && c != 0xA0 && (bm = iras_glyph(fi, c, f->scale16, &w, &h, &xo, &yo)))
+        own = TRUE;
+#endif
+    if (!bm && c > ' ' && c != 0xA0)
+        bm = stbtt_GetCodepointBitmap(fi, 0, (float)f->scale16 / 65536.0f, c, &w, &h, &xo, &yo);
     if (bm && w > 0 && h > 0) {
         g->w = w; g->h = h; g->xoff = xo; g->yoff = yo;
         if (f->mode == GFX_RTG) {
@@ -394,12 +416,14 @@ Glyph *font_glyph(Font *f, UWORD c)
                 memcpy(g->cov, bm, w * h);
         } else
             make_masks(g, bm, w, h);
+        if (!g->cov && !g->m_full)
+            g->w = g->h = 0;
     }
-    if (bm)
+    if (bm && own)
+        free(bm);
+    else if (bm)
         stbtt_FreeBitmap(bm, NULL);
-    gset(f, orig, g);
     f->dirty = TRUE;
-    return g;
 }
 
 LONG font_char(Font *f, LONG x64, LONG y, UWORD c, LONG col, LONG mid)
@@ -412,6 +436,8 @@ LONG font_char(Font *f, LONG x64, LONG y, UWORD c, LONG col, LONG mid)
         pdf_text(f, x64, y, c, gfx_rgb(col));
         return g->adv;
     }
+    if (!g->ras)
+        font_raster(f, g);
     if (g->w) {
         x = ((x64 + 32) >> 6) + g->xoff;
         gfx_glyph(x, y + g->yoff, g, col, mid);

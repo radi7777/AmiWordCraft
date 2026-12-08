@@ -297,6 +297,24 @@ static void bench(void)
     printf("select all + bold: %lu us\n", (unsigned long)t_bold);
     printf("undo all + redraw: %lu us\n", (unsigned long)t_undo);
     printf("full redraw:       %lu us\n", (unsigned long)t_full);
+    {   /* Zoom: neue Groesse (kalt), zurueck, nochmal (warm); Einstellung danach wiederherstellen */
+        char zb[8];
+        LONG zn = GetVar((STRPTR)"AmiWordCraft/zoom", (STRPTR)zb, sizeof(zb), GVF_GLOBAL_ONLY);
+        ULONG t1, t2, t3;
+        t0 = tmr_us(); ui_run("view.zoomOut"); t1 = tmr_us() - t0;
+        t0 = tmr_us(); ui_run("view.zoomIn");  t2 = tmr_us() - t0;
+        t0 = tmr_us(); ui_run("view.zoomOut"); t3 = tmr_us() - t0;
+        ui_run("view.zoomIn");
+        printf("zoom out (new size): %lu us\n", (unsigned long)t1);
+        printf("zoom in (back):      %lu us\n", (unsigned long)t2);
+        printf("zoom out (again):    %lu us\n", (unsigned long)t3);
+        if (zn > 0)
+            SetVar((STRPTR)"AmiWordCraft/zoom", (STRPTR)zb, -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+        else {
+            DeleteVar((STRPTR)"AmiWordCraft/zoom", GVF_GLOBAL_ONLY);
+            DeleteVar((STRPTR)"AmiWordCraft/zoom", GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+        }
+    }
     {
         int32_t n = 0;
         uint8_t *b;

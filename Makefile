@@ -12,7 +12,7 @@ LD040   = -noixemul -mcpu=68020 -m68881
 LD030   = -noixemul -m68030 -msoft-float
 LDLIBS  = -lamiga -lm
 
-SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx export print net update fontdb pdf spell proof hyph iff
+SRCS    = main gfx font stb_impl doc view ui sys tpl bs nav zip xml docx export print net update fontdb pdf spell proof hyph iff iras
 ZSRCS   = adler32 crc32 deflate inffast inflate inftrees trees uncompr zutil
 ZC      = $(ZSRCS:%=third_party/zlib/%.c)
 B       = build
@@ -108,6 +108,8 @@ test: $(B)/test_doc030 $(B)/test_docx030
 	cc -std=c99 -Wall -Wextra -g -fsanitize=address,undefined -Wno-deprecated-declarations -Isrc -Ithird_party/zlib -Ithird_party/stb \
 		-o $(B)/test_iff_host tests/test_iff.c src/iff.c $(ZC) 2>&1 | grep -v "^third_party" || true
 	$(B)/test_iff_host
+	cc -std=c99 -Wall -Wextra -O1 -g -fsanitize=address,undefined -Isrc -Ithird_party/stb -o $(B)/test_iras_host tests/test_iras.c src/iras.c
+	$(B)/test_iras_host assets/fonts/*.ttf
 
 $(B)/test_doc030: tests/test_doc.c src/doc.c src/doc.h
 	$(CC) $(CF030) -O3 -o $@ tests/test_doc.c src/doc.c

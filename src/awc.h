@@ -80,6 +80,8 @@ typedef struct Glyph {
     ULONG *m_full;          /* ECS: Masken je Zeile (h+1), MSB = links */
     ULONG *m_mid;           /*      Halbton (Kantenglaettung, Deflicker) */
     ULONG *m_mono;          /*      einfarbig, wenn kein Halbton passt */
+    UWORD src;              /* gerastertes Zeichen (Ersatz fuer fehlende) */
+    UBYTE ras;              /* Bild schon gerastert? Sonst nur Vorschub (Messen) */
 } Glyph;
 #define GLYPH_NS(g) (((g)->w + 31) >> 5)    /* ECS: Streifen zu 32 Pixeln je Maske */
 
