@@ -435,6 +435,8 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         w = text_btn(fui, x, r1, T("Blank Page"), "insert.blankPage", FALSE, FALSE);
         i = text_btn(fui, x, r2, T("Page Break"), "insert.pageBreak", FALSE, FALSE);
         x = w > i ? w : i;
+        if (gfx_mode == GFX_RTG)
+            x = text_btn(fui, x + 4, r1, T("Cover Page"), "insert.coverPage", FALSE, FALSE);
         grp_end(&x, N_("Pages"));
         /* Tabelle: kleines Raster als Symbol, darunter der Name.
            ECS in einer Tabelle: statt des Symbols "Loeschen", damit alles auf den Schirm passt */
@@ -597,6 +599,7 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             rtext(fui, x + 4 + font_textw(fui, "ab") + 1, r1 - 3, "1", C_ACCENT, -1);
             radd(fx0, r1, font_textw(fui, "ab1") + 12, r2 - r1, "references.footnote");   /* nur das Symbol */
             gw = text_btn(fui, x + font_textw(fui, "ab1") + 16, r1, T("Insert Endnote"), "references.endnote", FALSE, FALSE);
+            w = text_btn(fui, w + 4, r2, T("Next Footnote"), "references.nextFootnote", FALSE, FALSE);
             x = w > gw ? w : gw;
         }
         grp_end(&x, N_("Footnotes"));
@@ -1829,6 +1832,9 @@ static void cmd_comment_delete(void)
 }
 
 /* naechster/vorheriger Anker; Schreibmarke dahinter, Text zeigen */
+static BOOL is_cm_ch(wch c) { return IS_CM(c); }
+static BOOL is_note_ch(wch c) { return IS_NOTE(c); }
+static BOOL (*step_is)(wch) = is_cm_ch;
 static void comment_step(int dir)
 {
     LONG pi = D->caret.p, o = D->caret.o + (dir > 0 ? 0 : -2);
@@ -1837,7 +1843,7 @@ static void comment_step(int dir)
         Para *p = D->p[pi];
         if (dir > 0) {
             for (; o < p->len; o++)
-                if (o >= 0 && IS_CM(p->t[o]))
+                if (o >= 0 && step_is(p->t[o]))
                     goto found;
             pi++;
             o = 0;
@@ -1845,7 +1851,7 @@ static void comment_step(int dir)
             if (o >= p->len)
                 o = p->len - 1;
             for (; o >= 0; o--)
-                if (IS_CM(p->t[o]))
+                if (step_is(p->t[o]))
                     goto found;
             if (--pi >= 0)
                 o = D->p[pi]->len - 1;
@@ -1857,12 +1863,13 @@ found:
     D->caret.p = D->anchor.p = pi;
     D->caret.o = D->anchor.o = o + 1;
     after_edit(oc, oc, FALSE);
-    if (gfx_mode != GFX_RTG)            /* ECS: keine Sprechblasen, Text gleich zeigen */
+    if (step_is == is_cm_ch && gfx_mode != GFX_RTG) /* ECS: keine Sprechblasen, Text gleich zeigen */
         cm_edit(CM_ID(D->p[pi]->t[o]));
 }
 
-static void cmd_comment_next(void) { comment_step(1); }
-static void cmd_comment_prev(void) { comment_step(-1); }
+static void cmd_comment_next(void) { step_is = is_cm_ch; comment_step(1); }
+static void cmd_comment_prev(void) { step_is = is_cm_ch; comment_step(-1); }
+static void cmd_note_next(void) { step_is = is_note_ch; comment_step(1); }
 
 BOOL ui_footnote_at(Pos at)
 {
@@ -3176,6 +3183,88 @@ static void cmd_blankpage(void)
     ui_title();
 }
 
+/* heutiges Datum wie Word: "TT.MM.JJJJ" bzw. "M/T/JJJJ"; FALSE: geht nicht */
+static BOOL today_str(char *out)
+{
+    struct DateStamp ds;
+    struct DateTime dt;
+    char day[16], date[24];
+    LONG a, b, y;
+    DateStamp(&ds);
+    memset(&dt, 0, sizeof(dt));
+    dt.dat_Stamp = ds;
+    dt.dat_Format = lang_de ? FORMAT_CDN : FORMAT_USA;
+    dt.dat_StrDate = (STRPTR)date;
+    dt.dat_StrDay = (STRPTR)day;
+    if (!DateToStr(&dt) || strlen(date) < 8)
+        return FALSE;
+    a = atol(date), b = atol(date + 3), y = atol(date + 6);
+    y += y < 78 ? 2000 : 1900;
+    if (lang_de)
+        sprintf(out, "%02ld.%02ld.%ld", (long)a, (long)b, (long)y);
+    else
+        sprintf(out, "%ld/%ld/%ld", (long)a, (long)b, (long)y);
+    return TRUE;
+}
+
+/* Deckblatt: Titel, Untertitel, Autor, Datum; der bisherige Anfang beginnt auf Seite 2 */
+static void cm_author(char *out, LONG n);
+static void cmd_coverpage(void)
+{
+    char t[600], au[128], dt[40];
+    Frag *f;
+    Fmt fm;
+    Pos oc = D->caret, oa = D->anchor;
+    LONG i;
+    uint16_t sub, small;
+    cm_author(au, sizeof(au));
+    if (!today_str(dt))
+        dt[0] = 0;
+    sprintf(t, "\n\n\n\n\n\n%.200s\n%.100s\n\n%.120s\n%s", D->prop[PR_TITLE] ? D->prop[PR_TITLE] : T("Document Title"),
+            T("Subtitle"), au[0] ? au : "AmiWordCraft", dt);
+    if (!(f = frag_from_bytes((const UBYTE *)t, strlen(t), ENC_UTF8, NULL)))
+        return;
+    memset(&fm, 0, sizeof(fm));
+    fm.size = 16;
+    fm.color = 0x01595959;
+    sub = fmt_id(&fm);
+    fm.size = 12;
+    small = fmt_id(&fm);
+    if (f->n >= 10) {                       /* 6 Leerzeilen: Titel im oberen Drittel */
+        f->p[6]->style = ST_TITLE;
+        for (i = 0; i < f->p[7]->len; i++)
+            f->p[7]->a[i] = sub;
+        for (i = 9; i < f->n; i++) {
+            LONG k;
+            for (k = 0; k < f->p[i]->len; k++)
+                f->p[i]->a[k] = small;
+            f->p[i]->sa = 0;
+        }
+    }
+    {                                       /* bisheriger erster Absatz: neue Seite */
+        Para **np = realloc(f->p, (f->n + 1) * sizeof(Para *));
+        if (!np || !(np[f->n] = para_dup(D->p[0]))) {
+            if (np) f->p = np;
+            frag_free(f);
+            return;
+        }
+        f->p = np;
+        f->p[f->n]->pbb = 1;
+        f->n++;
+    }
+    D->caret.p = D->anchor.p = 0;
+    D->caret.o = D->anchor.o = 0;
+    after_edit(oc, oa, doc_replace_paras(D, 0, 1, f));
+    frag_free(f);
+    if (D->n > 6) {                         /* Titel markiert: gleich ueberschreiben */
+        D->anchor.p = D->caret.p = 6;
+        D->anchor.o = 0;
+        D->caret.o = D->p[6]->len;
+    }
+    view_draw_all();
+    view_flush();
+}
+
 static void cmd_datetime(void)
 {
     struct DateStamp ds;
@@ -4169,12 +4258,12 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.color", cmd_color }, { "format.colorPicker", cmd_colorpick },
     { "para.bullets", cmd_bullets }, { "para.numbering", cmd_numbering },
     { "para.indent", cmd_indent }, { "para.outdent", cmd_outdent },
-    { "references.footnote", cmd_footnote }, { "references.endnote", cmd_endnote }, { "file.properties", cmd_properties }, { "references.editFootnote", cmd_footnote_edit },
+    { "references.footnote", cmd_footnote }, { "references.endnote", cmd_endnote }, { "references.nextFootnote", cmd_note_next }, { "file.properties", cmd_properties }, { "references.editFootnote", cmd_footnote_edit },
     { "references.toc", cmd_toc }, { "references.updateToc", cmd_toc_update },
     { "references.removeToc", cmd_toc_remove },
     { "insert.link", cmd_link }, { "insert.removeLink", cmd_unlink }, { "insert.openLink", cmd_open_link },
     { "insert.pageNumber", cmd_pagenum }, { "insert.header", cmd_header }, { "insert.footer", cmd_footer },
-    { "file.backstage", bs_run }, { "ui.tab", cmd_tab }, { "insert.pageBreak", cmd_pagebreak }, { "insert.blankPage", cmd_blankpage },
+    { "file.backstage", bs_run }, { "ui.tab", cmd_tab }, { "insert.pageBreak", cmd_pagebreak }, { "insert.blankPage", cmd_blankpage }, { "insert.coverPage", cmd_coverpage },
     { "insert.dateTime", cmd_datetime }, { "review.spelling", cmd_spelling },
     { "proof.lang", cmd_proof_lang }, { "proof.show", cmd_proof_show },
     { "review.wordCount", cmd_wordcount }, { "insert.symbol", cmd_symbol },
@@ -4274,11 +4363,13 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_TITLE, L1(T("Insert")), 0, 0);
     nmadd(NM_ITEM, L1(T("Insert Footnote")), 0, "references.footnote");
     nmadd(NM_ITEM, L1(T("Insert Endnote")), 0, "references.endnote");
+    nmadd(NM_ITEM, L1(T("Next Footnote")), 0, "references.nextFootnote");
     nmadd(NM_ITEM, L1(T("Edit Footnote")), 0, "references.editFootnote");
     nmadd(NM_ITEM, L1(T("Table of Contents")), 0, "references.toc");
     nmadd(NM_ITEM, L1(T("Update Table")), 0, "references.updateToc");
     nmadd(NM_ITEM, L1(T("Remove Table of Contents")), 0, "references.removeToc");
     nmadd(NM_ITEM, L1(T("Text from File")), 0, "insert.textFromFile");
+    nmadd(NM_ITEM, L1(T("Cover Page")), 0, "insert.coverPage");
     nmadd(NM_ITEM, L1(T("Insert Hyperlink")), "K", "insert.link");
     nmadd(NM_ITEM, L1(T("Open Hyperlink")), 0, "insert.openLink");
     nmadd(NM_ITEM, L1(T("Remove Hyperlink")), 0, "insert.removeLink");
