@@ -384,7 +384,7 @@ static const char *const tr_en[TR_N] = {
 static const char *const tr_de[TR_N] = {
     "(Keine Vorschl\303\244ge)",
     "Eine Textverarbeitung f\303\274r AmigaOS 3 im Stil von WordCraft.",
-    "Info",
+    "\303\234ber",
     "Hinzuf\303\274gen",
     "Zum W\303\266rterbuch hinzuf\303\274gen",
     "Adresse:",
