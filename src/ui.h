@@ -26,6 +26,7 @@ void ui_type(UWORD c);
 void ui_mouse_up(void);
 void ui_tick(void);             /* IntuiTicks: automatisch speichern */
 void ui_recover_check(void);    /* beim Start: Wiederherstellung anbieten */
+extern BOOL ui_focus;                  /* Fokusmodus */
 BOOL ui_footnote_at(Pos at);           /* Fussnote an at bearbeiten */
 BOOL ui_follow_link(Pos at);    /* Strg+Klick: Link oeffnen */         /* Maustaste im Text losgelassen (Format uebertragen) */
 void ui_tab(BOOL shift);

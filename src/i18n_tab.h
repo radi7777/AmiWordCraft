@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 313
+#define TR_N 314
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -86,6 +86,7 @@ static const char *const tr_en[TR_N] = {
     "Export",
     "File",
     "Find",
+    "Focus",
     "Font",
     "Font Color",
     "Font: Source Sans 3 (SIL Open Font License).",
@@ -401,6 +402,7 @@ static const char *const tr_de[TR_N] = {
     "Exportieren",
     "Datei",
     "Suchen",
+    "Fokus",
     "Schriftart",
     "Schriftfarbe",
     "Schrift: Source Sans 3 (SIL Open Font License).",

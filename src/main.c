@@ -117,7 +117,12 @@ static BOOL timed_key(struct IntuiMessage *m)
         case 8:   ui_key_edit(0); return TRUE;
         case 127: ui_key_edit(1); return TRUE;
         case 13:  ui_key_edit(2); return TRUE;
-        case 27:  if (doc_has_sel(D)) ui_set_sel(D->caret, D->caret); return FALSE;
+        case 27:
+            if (ui_focus)                   /* Esc beendet den Fokusmodus */
+                ui_run("view.focus");
+            else if (doc_has_sel(D))
+                ui_set_sel(D->caret, D->caret);
+            return FALSE;
         }
         if (c >= 32 && (c < 127 || c >= 160)) {
             ui_type(c);

@@ -166,6 +166,7 @@ enum { TAB_FILE, TAB_HOME, TAB_INSERT, TAB_DRAW, TAB_DESIGN, TAB_LAYOUT, TAB_REF
        TAB_MAIL, TAB_REVIEW, TAB_VIEW, TAB_HELP };
 static LONG cur_tab = TAB_HOME;
 BOOL ui_show_ruler = TRUE;
+BOOL ui_focus;                          /* Fokusmodus: nur das Dokument (Esc beendet) */
 static State shown;
 static ULONG last_color = 0x01C00000;   /* Schriftfarbe-Knopf: zuletzt gewaehlt (Rot wie Word) */
 
@@ -330,6 +331,8 @@ static const char *const tabs[] = { N_("File"), N_("Home"), N_("Insert"), N_("Dr
 static void draw_title(void)
 {
     char buf[300];
+    if (ui_focus)
+        return;
     const char *name = ui_file[0] ? (const char *)FilePart((STRPTR)ui_file) : T("Document1");
     LONG u = fui->lineh, w = gfx_mode == GFX_ECS ? 150 : 300;
     sprintf(buf, "%s%s - AmiWordCraft", name, D->modified ? " *" : "");
@@ -598,7 +601,9 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         grp_end(&x, N_("Language"));
         break;
     case TAB_VIEW:
-        x = text_btn(fui, x, r1, T("Print Layout"), "view.printLayout", TRUE, FALSE);
+        w = text_btn(fui, x, r1, T("Print Layout"), "view.printLayout", TRUE, FALSE);
+        gw = text_btn(fui, x, r2, T("Focus"), "view.focus", FALSE, FALSE);
+        x = w > gw ? w : gw;
         grp_end(&x, N_("Views"));
         w = text_btn(fui, x, r1, T("Ruler"), "view.ruler", ui_show_ruler, FALSE);
         gw = text_btn(fui, x, r2, T("Navigation Pane"), "view.navigationPane", navw > 0, FALSE);
@@ -629,7 +634,13 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
 #define RB_ALL 0xFF
 static LONG gxs[6];
 
+static void draw_ribbon_(LONG mask);
 static void draw_ribbon(LONG mask)
+{
+    if (!ui_focus)
+        draw_ribbon_(mask);
+}
+static void draw_ribbon_(LONG mask)
 {
     static const struct { const char *n; UBYTE st; const char *cmd; } gal[] = {
         { N_("Normal"), ST_NORMAL, "para.normal" },
@@ -962,6 +973,8 @@ static void draw_ruler(void)
 {
     LONG rh = fui->lineh, cm = view_tw(567), x0 = textx, i, y = y_ruler;
     LONG xr = textx + textw - view_tw(rul_r), xl = textx + view_tw(rul_l), xf = textx + view_tw(rul_l + rul_f);
+    if (ui_focus)
+        return;
     gfx_noclip();
     gfx_fill(0, y_rib1, SW, vtop - y_rib1, C_CANVAS);
     gfx_fill(pagex, y, pagew, rh, C_CHROME);
@@ -995,6 +1008,8 @@ static void ruler_update(BOOL force)
     if (!force && l == rul_l && f == rul_f && r == rul_r)
         return;
     rul_l = l; rul_f = f; rul_r = r;
+    if (ui_focus || !ui_show_ruler)
+        return;
     draw_ruler();
     gfx_flush(0, y_ruler, SW, fui->lineh);
 }
@@ -1004,6 +1019,8 @@ BOOL ui_ruler_down(LONG x, LONG y)
 {
     LONG rh = fui->lineh, xl = textx + view_tw(rul_l), xf = textx + view_tw(rul_l + rul_f);
     LONG xr = textx + textw - view_tw(rul_r);
+    if (ui_focus || !ui_show_ruler)
+        return FALSE;
     if (y < y_ruler || y >= y_ruler + rh || D->p[D->caret.p]->list)
         return FALSE;
     rul_drag = 0;
@@ -1064,6 +1081,8 @@ void ui_status(void)
     char buf[200], a[80], b[80];
     LONG u = fui->lineh, y = y_stat + hl + (SH - y_stat - hl - u) / 2;
     LONG pg, npg;
+    if (ui_focus)
+        return;
     gfx_noclip();
     gfx_fill(0, y_stat, SW, SH - y_stat, C_STATUS);
     hline(0, y_stat, SW, C_SEP);
@@ -1175,6 +1194,8 @@ void ui_update(void)
 const char *ui_btn_at(LONG x, LONG y)
 {
     LONG i;
+    if (ui_focus)
+        return NULL;
     if (y < y_tabs && x >= SW - (gfx_mode == GFX_ECS ? 150 : 300) - gapx && x < SW - gapx)
         return "nav.find";                      /* Suchfeld in der Titelleiste */
     if (y >= y_stat && x >= st_lang0 && x < st_lang1)
@@ -3229,7 +3250,17 @@ static void cmd_shadepick(void)
 
 static void ui_layout(void)
 {
-    view_area(ui_show_ruler ? y_ruler + fui->lineh + 2 : y_rib1 + 2, y_stat);
+    if (ui_focus)
+        view_area(gfx_mode == GFX_ECS ? 4 : 16, SH);
+    else
+        view_area(ui_show_ruler ? y_ruler + fui->lineh + 2 : y_rib1 + 2, y_stat);
+}
+
+static void cmd_focus(void)
+{
+    ui_focus = !ui_focus;
+    ui_layout();
+    ui_draw_all();
 }
 
 static void cmd_navpane(void) { nav_show(!navw); }
@@ -3665,7 +3696,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.bold", cmd_bold }, { "format.italic", cmd_italic },
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
     { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
-    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "layout.lineNumbers", cmd_linenumbers }, { "para.borders", cmd_borders }, { "insert.horizontalLine", cmd_hline }, { "para.bottomBorder", cmd_border_bottom },
+    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "layout.lineNumbers", cmd_linenumbers }, { "view.focus", cmd_focus }, { "para.borders", cmd_borders }, { "insert.horizontalLine", cmd_hline }, { "para.bottomBorder", cmd_border_bottom },
     { "para.shading", cmd_shading }, { "para.shadingPicker", cmd_shadepick }, { "layout.differentFirstPage", cmd_titlepg }, { "insert.textFromFile", cmd_insert_file },
     { "format.allCaps", cmd_caps }, { "format.smallCaps", cmd_scaps },
     { "format.doubleUnderline", cmd_dunder }, { "format.doubleStrikethrough", cmd_dstrike },
@@ -3853,6 +3884,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Increase Indent")), 0, "para.indent");
     nmadd(NM_ITEM, L1(T("Decrease Indent")), 0, "para.outdent");
     nmadd(NM_TITLE, L1(T("View")), 0, 0);
+    nmadd(NM_ITEM, L1(T("Focus")), 0, "view.focus");
     nmadd(NM_ITEM, L1(T("Ruler")), 0, "view.ruler");
     nmadd(NM_ITEM, L1(T("Navigation Pane")), 0, "view.navigationPane");
     nmadd(NM_ITEM, L1(T("Formatting Marks")), "*", "view.formattingMarks");
