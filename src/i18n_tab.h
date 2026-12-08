@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 300
+#define TR_N 301
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -107,6 +107,7 @@ static const char *const tr_en[TR_N] = {
     "Help",
     "High Contrast",
     "Home",
+    "Horizontal Line",
     "Ignore All",
     "Ignore Once",
     "Illustrations",
@@ -409,6 +410,7 @@ static const char *const tr_de[TR_N] = {
     "Hilfe",
     "Hoher Kontrast",
     "Start",
+    "Horizontale Linie",
     "Alle ignorieren",
     "Einmal ignorieren",
     "Illustrationen",

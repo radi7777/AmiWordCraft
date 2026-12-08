@@ -377,6 +377,7 @@ typedef struct PP {             /* Absatzeigenschaften waehrend des Lesens */
     int toc;                    /* Inhaltsverzeichnis (Para.toc) */
     int bdr;                    /* Rahmen BD_* */
     uint32_t shd;               /* Schattierung 0x01RRGGBB */
+    uint32_t cshd;              /* Schattierung der Zelle */
     int tbl, row, col, cx, cw;  /* Tabellenzelle */
 } PP;
 
@@ -486,7 +487,7 @@ static void finish_para(R *r, PP *pp)
     p->pbb = pp->pbb && r->np > 0 && !pp->tbl;
     p->toc = pp->tbl ? 0 : pp->toc;
     p->bdr = pp->tbl ? 0 : pp->bdr;
-    p->shd = pp->tbl ? 0 : pp->shd;
+    p->shd = pp->tbl ? pp->cshd : pp->shd;
     if (pp->tbl) {
         p->tbl = 1;
         p->row = pp->row;
@@ -788,6 +789,7 @@ static void read_body(R *r, char *s, int32_t len)
     /* Tabelle (nur die aeussere; verschachtelte landen in der Zelle) */
     int grid[64], ngrid = 0, trow = -1, tcol = 0, gcol = 0, span = 1, tcw = 0, rowx = 0, in_tcpr = 0;
     int ccx = 0, ccw = 0, tsa = -1;
+    uint32_t cshd = 0;                  /* Zellschattierung (tcPr/shd) */
     StyleDef *def = r->nsty ? &r->sty[r->defsty] : NULL;
     memset(&pp, 0, sizeof(pp));
     memset(&rp, 0, sizeof(rp));
@@ -858,6 +860,11 @@ static void read_body(R *r, char *s, int32_t len)
             } else if (tbl == 1 && xml_is(n, wp, "tc")) {
                 span = 1;
                 tcw = 0;
+                cshd = 0;
+            } else if (in_tcpr && xml_is(n, wp, "shd")) {
+                const char *v = wval(&t, wp, "fill");
+                unsigned long c = v ? strtoul(v, NULL, 16) : 0;
+                cshd = v && strcmp(v, "auto") && c != 0xFFFFFF ? 0x01000000 | c : 0;
             } else if (tbl == 1 && xml_is(n, wp, "tcPr")) {
                 in_tcpr = 1;
             } else if (in_tcpr && xml_is(n, wp, "gridSpan")) {
@@ -886,6 +893,7 @@ static void read_body(R *r, char *s, int32_t len)
                         pp.col = tcol;
                         pp.cx = ccx;
                         pp.cw = ccw;
+                        pp.cshd = cshd;
                     }
                 }
                 in_p = 1;
@@ -1467,6 +1475,11 @@ static void w_tc_open(SB *s, const Para *p, const int *xs, int n)
     }
     sb_i(s, "<w:tc><w:tcPr><w:tcW w:w=\"%ld\" w:type=\"dxa\"/>", (long)p->cw);
     if (b - a > 1) sb_i(s, "<w:gridSpan w:val=\"%ld\"/>", (long)(b - a));
+    if (p->shd) {
+        char h[80];
+        sprintf(h, "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"%06lX\"/>", (unsigned long)(p->shd & 0xFFFFFF));
+        sb_s(s, h);
+    }
     sb_s(s, "</w:tcPr>");
 }
 

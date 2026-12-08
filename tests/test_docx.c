@@ -129,6 +129,7 @@ int main(int argc, char **argv)
     type(d, "C");
     doc_next_cell(d, 1);
     type(d, "D");
+    doc_set_shading(d, 0x01FFF2CC);     /* Zellschattierung */
     {   /* Spaltenbreiten: erste schmal */
         int32_t t0, t1, k;
         doc_table_bounds(d, d->caret.p, &t0, &t1);
@@ -148,6 +149,15 @@ int main(int argc, char **argv)
         if (o) { fwrite(bytes, 1, len, o); fclose(o); }
     }
     f = bytes ? docx_read(bytes, len, &pg) : NULL;
+    {   /* Zellschattierung: nur Zelle D */
+        int32_t k, nshd = 0, okd = 0;
+        for (k = 0; f && k < f->n; k++)
+            if (f->p[k]->shd) {
+                nshd++;
+                okd = f->p[k]->tbl && f->p[k]->len == 1 && f->p[k]->t[0] == 'D' && f->p[k]->shd == 0x01FFF2CC;
+            }
+        CHECK(nshd == 1 && okd);
+    }
     CHECK(f && f->n == d->n);
     if (f && f->n == d->n) {
         for (i = 0; i < d->n; i++) {

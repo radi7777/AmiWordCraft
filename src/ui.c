@@ -3016,6 +3016,7 @@ static void cmd_linesp(void)
 }
 
 /* Rahmenlinien (Start > Absatz) */
+static void cmd_hline(void);
 static void cmd_borders(void)
 {
     static const UBYTE bits[6] = { BD_BOTTOM, BD_TOP, BD_LEFT, BD_RIGHT, 0, BD_BOX };
@@ -3023,13 +3024,55 @@ static void cmd_borders(void)
     LONG r;
     ptxt[0] = T("Bottom Border"); ptxt[1] = T("Top Border"); ptxt[2] = T("Left Border");
     ptxt[3] = T("Right Border"); ptxt[4] = T("No Border"); ptxt[5] = T("Outside Borders");
-    r = popup_text(bdr_x, linesp_y, 6, -1);
+    ptxt[6] = T("Horizontal Line");
+    r = popup_text(bdr_x, linesp_y, 7, -1);
     if (r < 0)
         return;
+    if (r == 6) {
+        cmd_hline();
+        return;
+    }
     after_edit(oc, oa, r == 4 || r == 5 ? doc_set_border(D, bits[r], 0) : doc_set_border(D, bits[r], 1));
     view_draw_all();
     view_flush();
 }
+/* Horizontale Linie: eigener leerer Absatz mit unterem Rahmen, danach ein leerer Absatz */
+static void cmd_hline(void)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    Para *cur = D->p[D->caret.p], *pp[2];
+    Frag f;
+    LONG at = D->caret.p;
+    BOOL ok;
+    if (cur->tbl)
+        return;
+    pp[0] = para_new(NULL, NULL, 0, ST_NORMAL);
+    pp[1] = para_new(NULL, NULL, 0, ST_NORMAL);
+    if (!pp[0] || !pp[1]) {
+        if (pp[0]) para_free(pp[0]);
+        if (pp[1]) para_free(pp[1]);
+        return;
+    }
+    pp[0]->bdr = BD_BOTTOM;
+    pp[0]->sa = 120;
+    f.p = pp;
+    f.n = 2;
+    if (cur->len)                       /* hinter den Absatz der Schreibmarke */
+        ok = doc_replace_paras(D, at + 1, 0, &f);
+    else
+        ok = doc_replace_paras(D, at, 1, &f);
+    para_free(pp[0]);
+    para_free(pp[1]);
+    if (ok) {
+        D->caret.p = (cur->len ? at + 1 : at) + 1;
+        D->caret.o = 0;
+        D->anchor = D->caret;
+    }
+    after_edit(oc, oa, ok);
+    view_draw_all();
+    view_flush();
+}
+
 static void cmd_border_bottom(void)
 {
     Pos oc = D->caret, oa = D->anchor;
@@ -3531,7 +3574,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.bold", cmd_bold }, { "format.italic", cmd_italic },
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
     { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
-    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "para.borders", cmd_borders }, { "para.bottomBorder", cmd_border_bottom },
+    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "para.borders", cmd_borders }, { "insert.horizontalLine", cmd_hline }, { "para.bottomBorder", cmd_border_bottom },
     { "para.shading", cmd_shading }, { "para.shadingPicker", cmd_shadepick }, { "layout.differentFirstPage", cmd_titlepg }, { "insert.textFromFile", cmd_insert_file },
     { "format.allCaps", cmd_caps }, { "format.smallCaps", cmd_scaps },
     { "format.doubleUnderline", cmd_dunder }, { "format.doubleStrikethrough", cmd_dstrike },
@@ -3661,6 +3704,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Page Borders")), 0, "design.pageBorders");
     nmadd(NM_ITEM, L1(T("Insert Picture")), 0, "insert.picture");
     nmadd(NM_ITEM, L1(T("Symbol")), 0, "insert.symbol");
+    nmadd(NM_ITEM, L1(T("Horizontal Line")), 0, "insert.horizontalLine");
     nmadd(NM_ITEM, L1(T("Nonbreaking Space")), 0, "text.nbsp");
     nmadd(NM_ITEM, L1(T("Nonbreaking Hyphen")), 0, "text.nbHyphen");
     nmadd(NM_TITLE, L1(T("Table")), 0, 0);

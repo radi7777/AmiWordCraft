@@ -1171,11 +1171,16 @@ int doc_set_shading(Doc *d, uint32_t rgb)
 {
     Pos a, b;
     int32_t i;
-    if (!para_range_begin(d, &a, &b))
+    doc_sel(d, &a, &b);
+    /* Zelle: alle ihre Absaetze (Schattierung gehoert der Zelle) */
+    while (a.p > 0 && d->p[a.p]->tbl && same_cell(d->p[a.p - 1], d->p[a.p]))
+        a.p--;
+    while (b.p < d->n - 1 && d->p[b.p]->tbl && same_cell(d->p[b.p + 1], d->p[b.p]))
+        b.p++;
+    if (!undo_push(d, a.p, b.p - a.p + 1, K_EDIT))
         return 0;
     for (i = a.p; i <= b.p; i++)
-        if (!d->p[i]->tbl)
-            d->p[i]->shd = rgb;
+        d->p[i]->shd = rgb;
     para_range_end(d, a, b);
     return 1;
 }

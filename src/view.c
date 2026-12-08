@@ -889,6 +889,15 @@ static BOOL same_box(Para *p, Para *q)
 }
 #define BPAD view_tw(80)                /* Abstand Rahmen - Text (4 pt wie Word) */
 
+/* Farbe einer Schattierung (ECS: Grau, sehr helle Toene bleiben Papier) */
+static LONG shd_col(const Para *p)
+{
+    if (!p->shd)
+        return paper();
+    return gfx_mode == GFX_RTG || pdf_on || printing ? GFX_RGB(p->shd & 0xFFFFFF) :
+           (p->shd & 0xFFFFFF) >= 0xE0E0E0 ? C_PAPER : C_CHROME;
+}
+
 static void draw_box(LONG pi, LONG l, LONG y, LONG lh)
 {
     Para *p = D->p[pi], *pv = pi > 0 ? D->p[pi - 1] : NULL, *nx = pi + 1 < D->n ? D->p[pi + 1] : NULL;
@@ -904,8 +913,7 @@ static void draw_box(LONG pi, LONG l, LONG y, LONG lh)
         dirty(gy, y);
     }
     if (p->shd)
-        gfx_fill(x0, gy, x1 - x0, y1 - gy, gfx_mode == GFX_RTG || pdf_on || printing ? GFX_RGB(p->shd & 0xFFFFFF) :
-                 (p->shd & 0xFFFFFF) >= 0xE0E0E0 ? C_PAPER : C_CHROME);
+        gfx_fill(x0, gy, x1 - x0, y1 - gy, shd_col(p));
     if ((p->bdr & BD_TOP) && first && !same_box(p, pv))
         gfx_fill(x0, y, x1 - x0, lw, c);
     if ((p->bdr & BD_BOTTOM) && last && !same_box(p, nx))
@@ -932,7 +940,7 @@ static void draw_line(LONG pi, LONG l)
     page_clip();
     if (p->tbl) {                       /* nur das Zellinnere, Rahmen bleiben */
         LONG x0 = textx + view_tw(p->cx) + 1, x1 = textx + view_tw(p->cx + p->cw);
-        gfx_fill(x0, y, x1 - x0, lh, paper());
+        gfx_fill(x0, y, x1 - x0, lh, shd_col(p));
     } else
         gfx_fill(textx - 4 - BPAD, y, textw + 8 + caretw + 2 * BPAD, lh, paper());
     if (!p->tbl && (p->bdr || p->shd))
@@ -1190,6 +1198,8 @@ static void draw_cell(Para *p, LONG y0, LONG y1)
     LONG x0 = textx + view_tw(p->cx), x1 = textx + view_tw(p->cx + p->cw);
     LONG t = sy(p->rtop), b = sy(p->rtop + p->rh), col = printing ? C_TEXT : C_UIDIM;
     gfx_clip(pagex, y0 > vtop || printing ? y0 : vtop, pagex + pagew + 2, y1);
+    if (p->shd)                         /* Zellschattierung: ganze Zelle */
+        gfx_fill(x0 + 1, t, x1 - x0 - 1, b - t, shd_col(p));
     if (p->row == 0)
         gfx_fill(x0, t, x1 - x0 + 1, hl, col);
     gfx_fill(x0, b - hl, x1 - x0 + 1, hl, col);
