@@ -510,6 +510,31 @@ int main(void)
         doc_page_str(e, 1, b); CHECK(!strcmp(b, "A"));
         doc_free(e);
     }
+    /* Tabelle sortieren: fette Kopfzeile bleibt, Zeilen als Ganzes */
+    {
+        Doc *e = doc_new();
+        doc_toggle_attr(e, A_BOLD);
+        type(e, "Name\tNr");
+        doc_toggle_attr(e, A_BOLD);
+        doc_enter(e);
+        type(e, "Cora\t3");
+        doc_enter(e);
+        type(e, "anna\t1");
+        doc_enter(e);
+        type(e, "Bert\t2");
+        doc_set_caret(e, P(0, 0), 0);
+        doc_set_caret(e, P(3, 6), 1);
+        CHECK(doc_text_to_table(e) && e->n == 8);
+        doc_set_caret(e, P(2, 0), 0);
+        CHECK(doc_table_sort(e, 0));
+        CHECK(e->n == 8 && e->p[0]->t[0] == 'N' && e->p[2]->t[0] == 'a' && e->p[3]->t[0] == '1' && e->p[4]->t[0] == 'B' && e->p[6]->t[0] == 'C');
+        CHECK(e->p[2]->row == 1 && e->p[6]->row == 3 && e->p[7]->t[0] == '3');
+        CHECK(doc_table_sort(e, 1) && e->p[2]->t[0] == 'C' && e->p[6]->t[0] == 'a');
+        doc_undo(e);
+        CHECK(e->p[2]->t[0] == 'a');
+        CHECK(!doc_table_sort(e, 0));       /* schon sortiert */
+        doc_free(e);
+    }
     /* Serienbrief: Liste mit Anfuehrungszeichen, Semikolon, Latin-1, Leerzeile */
     {
         static const char csv[] = "Name;Ort;Notiz\r\n\"M\xFCller, Anna\";K\xF6ln;\"sagt \"\"hallo\"\"\"\r\n\r\nBob;Bonn\n";

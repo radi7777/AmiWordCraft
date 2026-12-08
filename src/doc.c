@@ -2513,3 +2513,70 @@ fail:
     doc_free(d);
     return NULL;
 }
+
+/* Tabelle um die Schreibmarke nach der ersten Spalte sortieren (Zeilen bleiben ganz).
+   Eine fette erste Zeile gilt als Kopfzeile und bleibt oben. Ein Undo-Schritt */
+int doc_table_sort(Doc *d, int desc)
+{
+    int32_t t0, t1, i, nr = 0, k, j, head = 0, n = 0, row0;
+    int32_t rs[512], re[512], ord[512];
+    Frag *f;
+    int ok;
+    if (!doc_table_bounds(d, d->caret.p, &t0, &t1))
+        return 0;
+    for (i = t0; i <= t1; i++) {
+        if (i == t0 || d->p[i]->row != d->p[i - 1]->row) {
+            if (nr == 512)
+                return 0;
+            rs[nr] = i;
+            nr++;
+        }
+        re[nr - 1] = i;
+    }
+    if (nr < 2)
+        return 0;
+    {                                       /* Kopfzeile: alles fett */
+        int any = 0, bold = 1;
+        for (i = rs[0]; i <= re[0]; i++)
+            for (k = 0; k < d->p[i]->len; k++) {
+                any = 1;
+                if (!(fmt_get(d->p[i]->a[k])->flags & A_BOLD))
+                    bold = 0;
+            }
+        head = any && bold;
+    }
+    for (i = 0; i < nr; i++)
+        ord[i] = i;
+    for (i = head + 1; i < nr; i++) {      /* stabil: Einfuegen */
+        int32_t v = ord[i];
+        for (j = i; j > head; j--) {
+            int c = doc_para_cmp(d->p[rs[ord[j - 1]]], d->p[rs[v]]);
+            if (desc ? c >= 0 : c <= 0)
+                break;
+            ord[j] = ord[j - 1];
+        }
+        ord[j] = v;
+    }
+    for (i = 0; i < nr && ord[i] == i; i++)
+        ;
+    if (i == nr)
+        return 0;                           /* schon sortiert */
+    if (!(f = calloc(1, sizeof(Frag))) || !(f->p = calloc(t1 - t0 + 1, sizeof(Para *)))) {
+        free(f);
+        return 0;
+    }
+    row0 = d->p[t0]->row;
+    for (i = 0; i < nr; i++)
+        for (k = rs[ord[i]]; k <= re[ord[i]]; k++) {
+            if (!(f->p[n] = para_dup(d->p[k]))) {
+                frag_free(f);
+                return 0;
+            }
+            f->p[n]->row = row0 + i;
+            f->p[n]->pbb = 0;
+            f->n = ++n;
+        }
+    ok = doc_replace_paras(d, t0, t1 - t0 + 1, f);
+    frag_free(f);
+    return ok;
+}

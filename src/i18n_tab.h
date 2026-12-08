@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 357
+#define TR_N 358
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -291,6 +291,7 @@ static const char *const tr_en[TR_N] = {
     "Small Caps",
     "Sort",
     "Sort the selected paragraphs (without a selection: the whole document).",
+    "Sort the table rows by the first column (a bold first row stays on top).",
     "Spelling & Grammar",
     "Start Mail Merge",
     "Start at:",
@@ -650,6 +651,7 @@ static const char *const tr_de[TR_N] = {
     "KAPIT\303\204LCHEN",
     "Sortieren",
     "Markierte Abs\303\244tze sortieren (ohne Markierung: das ganze Dokument).",
+    "Tabellenzeilen nach der ersten Spalte sortieren (eine fette erste Zeile bleibt oben).",
     "Rechtschreibung und Grammatik",
     "Seriendruck starten",
     "Beginnen bei:",

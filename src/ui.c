@@ -1460,12 +1460,14 @@ static int f_clear(Doc *d)   { return doc_clear_format(d); }
 static void cmd_clear(void)  { edit(f_clear); }
 static void cmd_sort(void)
 {
-    LONG r = sys_ask(T("Sort the selected paragraphs (without a selection: the whole document)."),
+    BOOL tbl = D->p[D->caret.p]->tbl != 0;
+    LONG r = sys_ask(tbl ? T("Sort the table rows by the first column (a bold first row stays on top).")
+                         : T("Sort the selected paragraphs (without a selection: the whole document)."),
                      T("Ascending"), T("Descending"), T("Cancel"));
     Pos oc = D->caret, oa = D->anchor;
     if (r == 0)
         return;
-    after_edit(oc, oa, doc_sort_paras(D, r == 2));
+    after_edit(oc, oa, tbl ? doc_table_sort(D, r == 2) : doc_sort_paras(D, r == 2));
     view_draw_all();
     view_flush();
 }
