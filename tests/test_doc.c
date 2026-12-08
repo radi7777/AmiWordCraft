@@ -510,6 +510,42 @@ int main(void)
         doc_page_str(e, 1, b); CHECK(!strcmp(b, "A"));
         doc_free(e);
     }
+    /* Serienbrief: Liste mit Anfuehrungszeichen, Semikolon, Latin-1, Leerzeile */
+    {
+        static const char csv[] = "Name;Ort;Notiz\r\n\"M\xFCller, Anna\";K\xF6ln;\"sagt \"\"hallo\"\"\"\r\n\r\nBob;Bonn\n";
+        MergeData m;
+        Doc *e = doc_new(), *r;
+        CHECK(merge_parse(&m, csv, sizeof(csv) - 1) && m.nf == 3 && m.nr == 2);
+        if (m.nr == 2) {
+            CHECK(!strcmp(merge_val(&m, 0, "name"), "M\xC3\xBCller, Anna") && !strcmp(merge_val(&m, 0, "Ort"), "K\xC3\xB6ln"));
+            CHECK(!strcmp(merge_val(&m, 0, "Notiz"), "sagt \"hallo\"") && !strcmp(merge_val(&m, 1, "Notiz"), ""));
+            CHECK(merge_val(&m, 1, "PLZ") == NULL);
+        }
+        /* "Hallo «Name» aus «Ort», «PLZ»" */
+        {
+            static const wch t[] = { 'H','i',' ',0xAB,'N','a','m','e',0xBB,' ',0xAB,'O','r','t',0xBB,' ',0xAB,'P','L','Z',0xBB };
+            int k;
+            for (k = 0; k < (int)(sizeof(t) / sizeof(t[0])); k++)
+                doc_type(e, t[k]);
+        }
+        doc_enter(e);
+        type(e, "Ende");
+        r = doc_merge(e, &m);
+        CHECK(r && r->n == 4 && r->p[2]->pbb && !r->p[0]->pbb && !r->p[1]->pbb);
+        if (r && r->n == 4) {
+            char b[200];
+            int k, n = 0;
+            for (k = 0; k < r->p[2]->len; k++)
+                n += r->p[2]->t[k] < 0x80 ? (b[n] = (char)r->p[2]->t[k], 1) : (b[n] = '#', 1);
+            b[n] = 0;
+            CHECK(!strcmp(b, "Hi Bob Bonn #PLZ#"));
+            CHECK(r->p[0]->len == 26 && r->p[0]->t[4] == 0xFC);    /* "Hi Müller, Anna Köln «PLZ»" */
+        }
+        doc_free(r);
+        doc_free(e);
+        merge_free(&m);
+        CHECK(!merge_parse(&m, "", 0));
+    }
     printf("doc: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

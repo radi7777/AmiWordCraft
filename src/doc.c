@@ -2242,3 +2242,272 @@ void doc_page_str(const Doc *d, long n, char *out)
     }
     *o = 0;
 }
+
+/* ---- Serienbrief ----
+ * Empfaengerliste: CSV/TSV (Trenner Tab, Semikolon oder Komma, was in der ersten Zeile
+ * am haeufigsten vorkommt), Anfuehrungszeichen wie in RFC 4180, erste Zeile = Feldnamen.
+ * Latin-1 wird nach UTF-8 gewandelt. */
+static int utf8_ok(const char *s, int32_t n)
+{
+    int32_t i = 0;
+    while (i < n) {
+        unsigned char c = s[i];
+        int k = c < 0x80 ? 0 : (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : -1;
+        if (k < 0)
+            return 0;
+        for (i++; k > 0; k--, i++)
+            if (i >= n || ((unsigned char)s[i] & 0xC0) != 0x80)
+                return 0;
+    }
+    return 1;
+}
+
+static char *cell_dup(const char *s, int32_t n, int latin)
+{
+    char *o;
+    int32_t i, k = 0;
+    if (n > MERGE_CELL)
+        n = MERGE_CELL;
+    if (!(o = malloc(n * 2 + 1)))
+        return NULL;
+    for (i = 0; i < n; i++) {
+        unsigned char c = s[i];
+        if (latin && c >= 0x80) {
+            o[k++] = 0xC0 | (c >> 6);
+            o[k++] = 0x80 | (c & 0x3F);
+        } else
+            o[k++] = c;
+    }
+    while (k > 0 && (o[k - 1] == ' ' || o[k - 1] == '\r'))
+        k--;
+    o[k] = 0;
+    return o;
+}
+
+void merge_free(MergeData *m)
+{
+    int i;
+    for (i = 0; i < m->nf; i++)
+        free(m->f[i]);
+    for (i = 0; i < m->nf * m->nr; i++)
+        free(m->v[i]);
+    free(m->f);
+    free(m->v);
+    memset(m, 0, sizeof(*m));
+}
+
+int merge_parse(MergeData *m, const char *s, int32_t len)
+{
+    int32_t i, cnt[3] = { 0, 0, 0 }, cap = 0;
+    char sep;
+    int latin, q = 0, row = 0, col = 0, k;
+    char *cur;
+    int32_t cn = 0;
+    memset(m, 0, sizeof(*m));
+    if (len >= 3 && (unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF) {
+        s += 3;
+        len -= 3;
+    }
+    latin = !utf8_ok(s, len);
+    for (i = 0; i < len && s[i] != '\n'; i++) {     /* Trenner aus der Kopfzeile */
+        if (s[i] == '"')
+            q = !q;
+        else if (!q)
+            cnt[0] += s[i] == '\t', cnt[1] += s[i] == ';', cnt[2] += s[i] == ',';
+    }
+    sep = cnt[0] && cnt[0] >= cnt[1] && cnt[0] >= cnt[2] ? '\t' : cnt[1] > cnt[2] ? ';' : ',';
+    if (!(cur = malloc(MERGE_CELL + 1)))
+        return 0;
+    q = 0;
+    for (i = 0; i <= len; i++) {
+        char c = i < len ? s[i] : '\n';
+        if (q) {
+            if (c == '"' && i + 1 < len && s[i + 1] == '"') {
+                if (cn < MERGE_CELL) cur[cn++] = '"';
+                i++;
+            } else if (c == '"')
+                q = 0;
+            else if (cn < MERGE_CELL)
+                cur[cn++] = c == '\n' || c == '\r' ? ' ' : c;
+            if (i < len)
+                continue;
+        }
+        if (c == '"' && cn == 0) {
+            q = 1;
+            continue;
+        }
+        if (c != sep && c != '\n') {
+            if (c != '\r' && cn < MERGE_CELL)
+                cur[cn++] = c;
+            continue;
+        }
+        /* Zelle fertig */
+        {
+            int32_t b = 0;
+            while (b < cn && cur[b] == ' ')
+                b++;
+            if (row == 0) {
+                if (col < MERGE_FIELDS) {
+                    char **nf = realloc(m->f, (col + 1) * sizeof(char *));
+                    if (!nf) goto fail;
+                    m->f = nf;
+                    if (!(m->f[col] = cell_dup(cur + b, cn - b, latin))) goto fail;
+                    m->nf = col + 1;
+                }
+            } else if (col < m->nf) {
+                if (col == 0) {                 /* neuer Datensatz */
+                    if (m->nr == MERGE_ROWS)
+                        break;
+                    if ((m->nr + 1) * m->nf > cap) {
+                        char **nv;
+                        cap = (m->nr + 16) * m->nf;
+                        if (!(nv = realloc(m->v, cap * sizeof(char *)))) goto fail;
+                        m->v = nv;
+                    }
+                    for (k = 0; k < m->nf; k++)
+                        m->v[m->nr * m->nf + k] = NULL;
+                    m->nr++;
+                }
+                if (!(m->v[(m->nr - 1) * m->nf + col] = cell_dup(cur + b, cn - b, latin))) goto fail;
+            }
+        }
+        cn = 0;
+        if (c == '\n') {
+            if (row > 0 && m->nr > 0) {         /* fehlende Spalten leer; Leerzeilen weg */
+                int empty = 1;
+                for (k = 0; k < m->nf; k++) {
+                    char **v = &m->v[(m->nr - 1) * m->nf + k];
+                    if (!*v && !(*v = cell_dup("", 0, 0))) goto fail;
+                    if (**v) empty = 0;
+                }
+                if (empty) {
+                    for (k = 0; k < m->nf; k++)
+                        free(m->v[(m->nr - 1) * m->nf + k]);
+                    m->nr--;
+                }
+            }
+            if (row > 0 || m->nf > 0)
+                row++;
+            col = 0;
+        } else
+            col++;
+    }
+    free(cur);
+    if (m->nf == 1 && !m->f[0][0]) {       /* leere Datei */
+        merge_free(m);
+        return 0;
+    }
+    return m->nf > 0;
+fail:
+    free(cur);
+    merge_free(m);
+    return 0;
+}
+
+const char *merge_val(const MergeData *m, int rec, const char *field)
+{
+    int k;
+    for (k = 0; k < m->nf; k++)
+        if (!strcasecmp(m->f[k], field))
+            return m->v[rec * m->nf + k] ? m->v[rec * m->nf + k] : "";
+    return NULL;
+}
+
+static int put_u8(Para *p, const char *s, uint16_t a)
+{
+    while (*s) {
+        unsigned char c = *s;
+        wch w;
+        if (c < 0x80) w = c, s++;
+        else if ((c & 0xE0) == 0xC0 && s[1]) w = ((c & 0x1F) << 6) | (s[1] & 0x3F), s += 2;
+        else if ((c & 0xF0) == 0xE0 && s[1] && s[2]) w = ((c & 0x0F) << 12) | ((s[1] & 0x3F) << 6) | (s[2] & 0x3F), s += 3;
+        else { w = '?'; s++; while ((*s & 0xC0) == 0x80) s++; }
+        if (!para_ins(p, p->len, &w, &a, 1))
+            return 0;
+    }
+    return 1;
+}
+
+Doc *doc_merge(const Doc *src, const MergeData *m)
+{
+    Doc *d = doc_new();
+    int32_t r, i, j, n = 0;
+    if (!d || m->nr <= 0) {
+        doc_free(d);
+        return NULL;
+    }
+    para_free(d->p[0]);
+    d->n = 0;
+    for (r = 0; r < m->nr; r++)
+        for (i = 0; i < src->n; i++) {
+            const Para *s = src->p[i];
+            Para *p = para_new(NULL, NULL, 0, s->style);
+            if (!p || !doc_room(d, n + 1)) {
+                para_free(p);
+                goto fail;
+            }
+            para_copy_fmt(p, s);
+            p->pbb = i == 0 ? r > 0 : s->pbb;  /* jeder Brief auf neuer Seite */
+            d->p[n++] = p;
+            d->n = n;
+            for (j = 0; j < s->len; j++) {
+                wch c = s->t[j];
+                if (c == 0xAB) {                /* «Feld» */
+                    char name[128];
+                    int32_t e, k = 0;
+                    const char *v;
+                    for (e = j + 1; e < s->len && s->t[e] != 0xBB && s->t[e] != 0xAB && k < 120; e++) {
+                        wch w = s->t[e];
+                        if (w < 0x80) name[k++] = w;
+                        else if (w < 0x800) name[k++] = 0xC0 | (w >> 6), name[k++] = 0x80 | (w & 0x3F);
+                        else name[k++] = 0xE0 | (w >> 12), name[k++] = 0x80 | ((w >> 6) & 0x3F), name[k++] = 0x80 | (w & 0x3F);
+                    }
+                    name[k] = 0;
+                    if (e < s->len && s->t[e] == 0xBB && (v = merge_val(m, r, name))) {
+                        if (!put_u8(p, v, s->a[j]))
+                            goto fail;
+                        j = e;
+                        continue;
+                    }
+                }
+                if (r > 0 && IS_NOTE(c)) {      /* Noten/Kommentare je Brief eigen */
+                    int id = doc_fn_new(doc_fn_text(NOTE_ID(c)));
+                    if (id)
+                        c = IS_EN(c) ? EN_CH(id) : FN_CH(id);
+                } else if (r > 0 && IS_CM(c)) {
+                    int id = doc_cm_new(doc_cm_text(CM_ID(c)), doc_cm_author(CM_ID(c)));
+                    if (id)
+                        c = CM_CH(id);
+                }
+                if (!para_ins(p, p->len, &c, &s->a[j], 1))
+                    goto fail;
+            }
+        }
+    d->pagenum = src->pagenum;
+    d->titlepg = src->titlepg;
+    d->pagecolor = src->pagecolor;
+    d->pgborder = src->pgborder;
+    d->lnnum = src->lnnum;
+    d->pgfmt = src->pgfmt;
+    d->pgstart = src->pgstart;
+    d->wmdiag = src->wmdiag;
+    d->pg_w = src->pg_w;
+    d->pg_h = src->pg_h;
+    d->m_t = src->m_t;
+    d->m_b = src->m_b;
+    d->m_l = src->m_l;
+    d->m_r = src->m_r;
+    doc_set_hf(d, 0, src->hf[0]);
+    doc_set_hf(d, 1, src->hf[1]);
+    doc_set_wmark(d, src->wmark);
+    d->modified = 1;
+    return d;
+fail:
+    if (!d->n) {                            /* doc_free erwartet mindestens einen Absatz */
+        free(d->p);
+        free(d);
+        return NULL;
+    }
+    doc_free(d);
+    return NULL;
+}

@@ -238,6 +238,15 @@ void  doc_set_prop(Doc *d, int which, const char *s);
 void  doc_set_wmark(Doc *d, const char *s);                       /* ""/NULL = weg */            /* ""/NULL = weg */               /* 0 Kopf, 1 Fuss; ""/NULL = weg */
 int   hf_col(const char *s, int col, char *out, int max);         /* Spalte 0..2 von s */
 #define TOC_HEAD 9
+/* Serienbrief: Empfaengerliste (CSV/TSV, erste Zeile Feldnamen), Briefe mit «Feld» */
+#define MERGE_FIELDS 64
+#define MERGE_ROWS   5000
+#define MERGE_CELL   255
+typedef struct MergeData { int nf, nr; char **f, **v; } MergeData;   /* v[rec * nf + feld], UTF-8 */
+int   merge_parse(MergeData *m, const char *buf, int32_t len);      /* 0: keine Felder / Speicher */
+void  merge_free(MergeData *m);
+const char *merge_val(const MergeData *m, int rec, const char *field);  /* NULL: Feld unbekannt */
+Doc  *doc_merge(const Doc *src, const MergeData *m);    /* je Datensatz eine Kopie, neue Seite */
 int   doc_replace_paras(Doc *d, int32_t at, int32_t ndel, const Frag *f);   /* mit Undo */
 void  doc_undo_squash(Doc *d);  /* letzten Schritt verwerfen (gleiche Absatzzahl wie der davor) */
 int   doc_set_border(Doc *d, int bits, int mode);   /* BD_*; mode 1: umschalten */

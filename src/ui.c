@@ -362,7 +362,8 @@ static LONG sym_bx, sym_by;                         /* Symbol-Klappliste unter d
 static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im Ribbon */
 static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
-static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x, wm_x;
+static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x, wm_x, mf_x;
+static MergeData mm;                    /* Empfaengerliste des Serienbriefs */
 static ULONG last_shd = 0x01D9D9D9;
 static LONG pc_x, pc_y;                 /* Klappliste Seitenfarbe */     /* Schattierungsknopf: zuletzt gewaehlte Farbe */
 
@@ -632,6 +633,25 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             x = text_btn(fui, x + 2, r2, T("Next"), "review.nextComment", FALSE, FALSE);
         }
         grp_end(&x, N_("Comments"));
+        break;
+    case TAB_MAIL:
+        {                                   /* Serienbrief: Liste, Feld, Fertigstellen */
+            char rb[48];
+            w = text_btn(fui, x, r1, T("Select Recipients"), "mailings.recipients", FALSE, FALSE);
+            if (mm.nr > 0) {
+                sprintf(rb, "%s: %ld", T("Recipients"), (long)mm.nr);
+                rtext(fui, x + 6, r2 + 1, rb, C_UIDIM, -1);
+                gw = x + 12 + font_textw(fui, rb);
+            } else
+                gw = x;
+            x = w > gw ? w : gw;
+        }
+        grp_end(&x, N_("Start Mail Merge"));
+        mf_x = x;
+        x = text_btn(fui, x, r1, T("Insert Merge Field"), "mailings.insertField", FALSE, mm.nf == 0);
+        grp_end(&x, N_("Write & Insert Fields"));
+        x = text_btn(fui, x, r1, T("Finish & Merge"), "mailings.finish", FALSE, mm.nr == 0);
+        grp_end(&x, N_("Finish"));
         break;
     case TAB_VIEW:
         w = text_btn(fui, x, r1, T("Print Layout"), "view.printLayout", TRUE, FALSE);
@@ -3441,6 +3461,95 @@ static void cmd_watermark(void)
     ui_title();
 }
 
+/* ---- Serienbrief ---- */
+static LONG ask_save(void);
+static void ar_clear(void);
+extern BOOL lossy;
+static void cmd_mm_recipients(void)
+{
+    char path[256];
+    LONG len;
+    UBYTE *s;
+    MergeData n;
+    if (!sys_file_req(T("Select Recipients"), "", path, FALSE) || !(s = sys_load(path, &len)))
+        return;
+    if (!merge_parse(&n, (const char *)s, len)) {
+        free(s);
+        sys_ask(T("The file could not be opened."), "OK", NULL, NULL);
+        return;
+    }
+    free(s);
+    if (!n.nr) {
+        merge_free(&n);
+        sys_ask(T("The recipient list has no entries."), "OK", NULL, NULL);
+        return;
+    }
+    merge_free(&mm);
+    mm = n;
+    ui_draw_all();
+}
+
+static void cmd_mm_field(void)
+{
+    static const char *lab[1];
+    char val[1][256];
+    const char *f;
+    Pos oc = D->caret, oa = D->anchor;
+    BOOL ok = TRUE;
+    LONG i, r;
+    if (!mm.nf) {
+        sys_ask(T("Select a recipient list first."), "OK", NULL, NULL);
+        return;
+    }
+    if (mm.nf <= 12) {                  /* Auswahl, sonst Name eintippen */
+        for (i = 0; i < mm.nf; i++)
+            ptxt[i] = mm.f[i];
+        if ((r = popup_text(mf_x, y_rib1 - 4, mm.nf, -1)) < 0)
+            return;
+        f = mm.f[r];
+    } else {
+        lab[0] = T("Field:");
+        val[0][0] = 0;
+        if (!ui_form(T("Insert Merge Field"), 1, lab, val) || !val[0][0])
+            return;
+        f = val[0];
+    }
+    D->undo_break = 1;
+    ok = doc_type(D, 0xAB);
+    while (ok && *f)
+        ok = doc_type(D, utf8_next(&f));
+    if (ok)
+        ok = doc_type(D, 0xBB);
+    after_edit(oc, oa, ok);
+    D->undo_break = 1;
+}
+
+static void cmd_mm_finish(void)
+{
+    Doc *n;
+    if (!mm.nr) {
+        sys_ask(T("Select a recipient list first."), "OK", NULL, NULL);
+        return;
+    }
+    if (!ask_save())
+        return;
+    sys_busy(TRUE);
+    n = doc_merge(D, &mm);
+    sys_busy(FALSE);
+    if (!n) {
+        sys_ask(T("Not enough memory."), "OK", NULL, NULL);
+        return;
+    }
+    doc_free(D);
+    D = n;
+    ui_file[0] = 0;
+    lossy = FALSE;
+    scrolly = 0;
+    ar_clear();
+    ui_draw_all();
+    ui_title();
+}
+
 static void cmd_linenumbers(void)
 {
     LONG r;
@@ -3562,7 +3671,7 @@ static LONG ask_save(void)
     }
 }
 
-static BOOL lossy;                      /* geladene DOCX hatte Unbekanntes */
+BOOL lossy;                             /* geladene DOCX hatte Unbekanntes */
 
 /* ---------- Automatisch speichern (wie Words AutoWiederherstellen) ----------
    Nach einer Aenderung und 3 s Ruhe, hoechstens alle 3 Minuten, eine Kopie nach
@@ -3935,6 +4044,8 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
     { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
     { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "layout.lineNumbers", cmd_linenumbers }, { "design.watermark", cmd_watermark },
+    { "mailings.recipients", cmd_mm_recipients }, { "mailings.insertField", cmd_mm_field },
+    { "mailings.finish", cmd_mm_finish },
     { "review.newComment", cmd_comment_new }, { "review.deleteComment", cmd_comment_delete },
     { "review.previousComment", cmd_comment_prev }, { "review.nextComment", cmd_comment_next }, { "insert.pageNumberFormat", cmd_pagefmt }, { "view.focus", cmd_focus }, { "para.borders", cmd_borders }, { "insert.horizontalLine", cmd_hline }, { "para.bottomBorder", cmd_border_bottom },
     { "para.shading", cmd_shading }, { "para.shadingPicker", cmd_shadepick }, { "layout.differentFirstPage", cmd_titlepg }, { "insert.textFromFile", cmd_insert_file },
@@ -4050,6 +4161,9 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Replace")), "H", "nav.replace");
     nmadd(NM_ITEM, L1(T("Go To")), "G", "edit.goto");
     nmadd(NM_ITEM, L1(T("Word Count")), 0, "review.wordCount");
+    nmadd(NM_ITEM, L1(T("Select Recipients")), 0, "mailings.recipients");
+    nmadd(NM_ITEM, L1(T("Insert Merge Field")), 0, "mailings.insertField");
+    nmadd(NM_ITEM, L1(T("Finish & Merge")), 0, "mailings.finish");
     nmadd(NM_ITEM, L1(T("New Comment")), 0, "review.newComment");
     nmadd(NM_ITEM, L1(T("Delete Comment")), 0, "review.deleteComment");
     nmadd(NM_ITEM, L1(T("Previous Comment")), 0, "review.previousComment");
