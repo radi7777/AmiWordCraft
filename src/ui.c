@@ -100,7 +100,7 @@ static void fmt1(char *out, const char *pat, const char *name, LONG v)
 
 /* ---------- Masse ---------- */
 Font *fui, *fuib, *fuii;
-static LONG y_tabs, y_rib, y_rib1, y_ruler, y_stat, gapx;
+static LONG y_tab0, y_tabs, y_rib, y_rib1, y_ruler, y_stat, gapx;
 char ui_file[256];
 ULONG ui_t_last, ui_t_sum, ui_t_max, ui_t_n;
 
@@ -117,7 +117,9 @@ BOOL ui_setup(void)
         fuii = fui;
     gapx = ecs ? 8 : 14;
     y_tabs = fui->lineh + (ecs ? 6 : 14);
-    y_rib = y_tabs + fui->lineh + (ecs ? 6 : 10);
+    /* ECS: Reiter stehen in der Titelzeile (spart eine Zeile), der Dateiname in der Statusleiste */
+    y_tab0 = ecs ? 0 : y_tabs;
+    y_rib = ecs ? y_tabs : y_tabs + fui->lineh + 10;
     y_rib1 = y_rib + 3 * fui->lineh + (ecs ? 14 : 24);
     y_ruler = y_rib1 + (ecs ? 4 : 8);
     y_stat = SH - fui->lineh - (ecs ? 6 : 12);
@@ -328,25 +330,37 @@ static LONG clear_btn(LONG x, LONG y)
 static const char *const tabs[] = { N_("File"), N_("Home"), N_("Insert"), N_("Draw"), N_("Design"),
     N_("Layout"), N_("References"), N_("Mailings"), N_("Review"), N_("View"), N_("Help") };
 
+#define SEARCH_W (gfx_mode == GFX_ECS ? 56 : 300)
+
+static void draw_search(void)
+{
+    LONG u = fui->lineh, w = SEARCH_W;
+    gfx_fill(SW - w - gapx, 3, w, y_tabs - 6, C_FIELD);
+    font_text(fui, SW - w - gapx + 8, (y_tabs - u) / 2, T("Search"), C_UIDIM, C_CHROME);
+}
+
 static void draw_title(void)
 {
     char buf[300];
-    if (ui_focus)
+    if (ui_focus || gfx_mode == GFX_ECS)    /* ECS: Zeile gehoert den Reitern (draw_ribbon) */
         return;
     const char *name = ui_file[0] ? (const char *)FilePart((STRPTR)ui_file) : T("Document1");
-    LONG u = fui->lineh, w = gfx_mode == GFX_ECS ? 150 : 300;
+    LONG u = fui->lineh;
     sprintf(buf, "%s%s - AmiWordCraft", name, D->modified ? " *" : "");
     gfx_noclip();
     gfx_fill(0, 0, SW, y_tabs, C_CHROME);
     font_text(fuib, (SW - font_textw(fuib, buf)) / 2, (y_tabs - u) / 2, buf, C_UITEXT, -1);
-    gfx_fill(SW - w - gapx, 3, w, y_tabs - 6, C_FIELD);
-    font_text(fui, SW - w - gapx + 8, (y_tabs - u) / 2, T("Search"), C_UIDIM, C_CHROME);
+    draw_search();
 }
 
 static int title_mod = -1;          /* Stand des "*" im Titel */
 void ui_title(void)
 {
     title_mod = D->modified;
+    if (gfx_mode == GFX_ECS) {
+        ui_status();
+        return;
+    }
     draw_title();
     gfx_flush(0, 0, SW, y_tabs);
 }
@@ -759,22 +773,25 @@ static void draw_ribbon_(LONG mask)
         nbtn = 0;
     gfx_noclip();
     /* Tabs */
-    if (rfull)
-        gfx_fill(0, y_tabs, SW, y_rib - y_tabs, C_CHROME);
-    x = gapx;
+    if (rfull) {
+        gfx_fill(0, y_tab0, SW, y_rib - y_tab0, C_CHROME);
+        if (ecs)
+            draw_search();
+    }
+    x = ecs ? 4 : gapx;
     for (i = 0; i < 11 && rfull; i++) {
         static const char *const tcmd[11] = { "file.backstage", "ui.tab?1", "ui.tab?2", "ui.tab?3", "ui.tab?4",
             "ui.tab?5", "ui.tab?6", "ui.tab?7", "ui.tab?8", "ui.tab?9", "ui.tab?10" };
         const char *t = T(tabs[i]);
         BOOL on = i == cur_tab;
         LONG tw = font_textw(on ? fuib : fui, t);
-        if (x + tw > SW - gapx)
+        if (x + tw > SW - gapx - (ecs ? SEARCH_W + gapx : 0))
             break;
-        font_text(on ? fuib : fui, x, y_tabs + 2, t, on ? C_ACCENT : C_UITEXT, -1);
+        font_text(on ? fuib : fui, x, y_tab0 + 2, t, on ? C_ACCENT : C_UITEXT, -1);
         if (on)
-            gfx_fill(x, y_tabs + 3 + u, tw, ecs ? 2 : 3, C_ACCENT);
-        add_btn(x - 3, y_tabs, tw + 6, y_rib - y_tabs, tcmd[i]);
-        x += tw + gapx * (ecs ? 1 : 2) + (ecs ? 2 : 0);
+            gfx_fill(x, y_tab0 + 3 + u, tw, ecs ? 2 : 3, C_ACCENT);
+        add_btn(x - 3, y_tab0, tw + 6, y_rib - y_tab0, tcmd[i]);
+        x += tw + (ecs ? 6 : gapx * 2);     /* ECS: eng, damit alle Reiter neben das Suchfeld passen */
     }
 
     if (rfull)
@@ -1184,6 +1201,14 @@ void ui_status(void)
     view_page(&pg, &npg);
     fmt1(a, T("Page {page} of {pages}"), "{page}", pg);
     fmt1(b, a, "{pages}", npg);
+    if (gfx_mode == GFX_ECS) {          /* Dateiname steht hier statt in der Titelzeile */
+        const char *name = ui_file[0] ? (const char *)FilePart((STRPTR)ui_file) : T("Document1");
+        strcpy(a, b);
+        strncpy(b, name, 40);
+        b[40] = 0;
+        strcat(b, D->modified ? " *    " : "    ");
+        strcat(b, a);
+    }
     if (doc_has_sel(D)) {               /* wie upstream: "{selected} of {words} words" */
         char c[120];
         fmt1(c, T("{selected} of {words} words"), "{selected}", sel_words());
@@ -1293,7 +1318,7 @@ const char *ui_btn_at(LONG x, LONG y)
     LONG i;
     if (ui_focus)
         return NULL;
-    if (y < y_tabs && x >= SW - (gfx_mode == GFX_ECS ? 150 : 300) - gapx && x < SW - gapx)
+    if (y < y_tabs && x >= SW - SEARCH_W - gapx && x < SW - gapx)
         return "nav.find";                      /* Suchfeld in der Titelleiste */
     if (y >= y_stat && x >= st_lang0 && x < st_lang1)
         return "proof.lang?s";
@@ -2465,7 +2490,7 @@ static void pop_restore(LONG x, LONG y, LONG w, LONG h)
         nav_draw();
     }
     gfx_noclip();
-    gfx_flush(0, y < vtop ? y_tabs : y, SW, h + (y < vtop ? y - y_tabs : 0));
+    gfx_flush(0, y < vtop ? y_tab0 : y, SW, h + (y < vtop ? y - y_tab0 : 0));
     if (y + h > y_stat)
         ui_status();
 }
@@ -2888,7 +2913,7 @@ static void ribbon_redraw(void)
 {
     draw_ribbon(RB_ALL);
     gfx_noclip();
-    gfx_flush(0, y_tabs, SW, y_rib1 - y_tabs);
+    gfx_flush(0, y_tab0, SW, y_rib1 - y_tab0);
 }
 
 static void cmd_tab(void)
