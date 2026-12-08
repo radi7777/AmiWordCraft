@@ -153,7 +153,7 @@ uint8_t *export_md(Doc *d, int32_t *len)
         for (j = 0; j < p->len; j++) {
             wch c = p->t[j];
             int f = md_flags(p->a[j]);
-            if (IS_IMG(c) || IS_CM(c) || IS_BM(c))  /* Markdown kennt weder Bilder noch Kommentare */
+            if (IS_IMG(c) || IS_CM(c) || IS_BM(c) || fmt_get(p->a[j])->rev == REV_DEL)  /* keine Bilder, Kommentare, geloeschter Text */
                 continue;
             if (IS_NOTE(c)) {               /* [^n], Text am Ende (Endnoten ebenso) */
                 if (nfn < FN_MAX)
@@ -453,7 +453,8 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
                 sb_s(&s, " ");
             }
             for (; j < p->len && p->a[j] == a; j++)
-                rtf_ch(&s, p->t[j]);
+                if (f->rev != REV_DEL)      /* Endfassung: geloeschter Text entfaellt */
+                    rtf_ch(&s, p->t[j]);
             if (grp) sb_s(&s, "}");
             if (f->link) sb_s(&s, "}}");
         }
@@ -503,7 +504,7 @@ static int same_run(uint16_t x, uint16_t y)
 {
     const Fmt *a = fmt_get(x), *b = fmt_get(y);
     return a->flags == b->flags && a->color == b->color && a->hilite == b->hilite && a->fx == b->fx &&
-           a->size == b->size && a->link == b->link && a->face == b->face;
+           a->size == b->size && a->link == b->link && a->face == b->face && a->rev == b->rev;
 }
 static void html_open(SB *s, const Fmt *f)
 {
@@ -611,7 +612,7 @@ uint8_t *export_html(Doc *d, int32_t *len)
         for (j = 0; j < p->len;) {
             int32_t k;
             wch c = p->t[j];
-            if (IS_CM(c)) { j++; continue; }
+            if (IS_CM(c) || fmt_get(p->a[j])->rev == REV_DEL) { j++; continue; }
             if (IS_BM(c)) {
                 sb_s(&s, "<a id=\"");
                 html_str(&s, doc_bm_name(BM_ID(c)));

@@ -505,6 +505,7 @@ static void finish_para(R *r, PP *pp)
 /* Laufformat -> Attribut-Index */
 typedef struct RP { int flags, sz, color, vanish, face, hilite, link, fx; } RP;
 
+static int rd_rev, rd_rau;              /* offenes w:ins/w:del beim Lesen */
 static uint16_t attr_of(const RP *rp, const PP *pp)
 {
     Fmt f;
@@ -519,6 +520,8 @@ static uint16_t attr_of(const RP *rp, const PP *pp)
     f.face = rp->face;
     f.hilite = rp->hilite;
     f.fx = rp->fx;
+    f.rev = (uint8_t)rd_rev;
+    f.rau = (uint8_t)(rd_rev ? rd_rau : 0);
     if ((f.link = rp->link) && !f.color && doc_link_url(f.link)[0] != '#') {   /* Vorlage "Hyperlink" */
         f.color = LINK_COLOR;
         f.flags |= A_UNDER;
@@ -583,9 +586,13 @@ static void read_settings(R *r)
         return;
     xml_init(&x, s, len);
     while (xml_next(&x, &t) != X_EOF)
-        if (t.type == X_START && !strcmp(lname(t.name), "autoHyphenation")) {
+        if (t.type == X_START && (!strcmp(lname(t.name), "autoHyphenation") || !strcmp(lname(t.name), "trackRevisions"))) {
             const char *v = xml_attr(&t, "w:val");
-            r->pg->autohyph = !v || (strcmp(v, "0") && strcmp(v, "false") && strcmp(v, "off"));
+            int on = !v || (strcmp(v, "0") && strcmp(v, "false") && strcmp(v, "off"));
+            if (lname(t.name)[0] == 'a')
+                r->pg->autohyph = on;
+            else
+                r->pg->track = on;
         }
     free(s);
 }
@@ -926,6 +933,18 @@ static void read_body(R *r, char *s, int32_t len)
                 read_drawing(r, &x, attr_of(&rp, &pp));
                 continue;
             }
+            /* Aenderungsverfolgung: eingefuegte/geloeschte Laeufe */
+            if (in_body && in_p && !in_ppr && !in_rpr && (xml_is(n, wp, "ins") || xml_is(n, wp, "del"))) {
+                rd_rev = xml_is(n, wp, "ins") ? REV_INS : REV_DEL;
+                rd_rau = doc_rev_author_id(wval(&t, wp, "author"));
+                continue;
+            }
+            if (rd_rev == REV_DEL && in_r && !rp.vanish && xml_is(n, wp, "delText")) {
+                uint16_t a = attr_of(&rp, &pp);
+                while (xml_next(&x, &t) == X_TEXT)
+                    add_text(r, t.text, t.tlen, a);
+                continue;
+            }
             /* ganze Teilbaeume, die nicht als Text zaehlen */
             if (xml_is(n, wp, "drawing") || xml_is(n, wp, "pict") || xml_is(n, wp, "object") ||
                 xml_is(n, wp, "del") || xml_is(n, wp, "moveFrom") || xml_is(n, wp, "instrText") ||
@@ -1210,6 +1229,7 @@ static void read_body(R *r, char *s, int32_t len)
             else if (xml_is(n, wp, "rPr")) in_rpr = 0;
             else if (xml_is(n, wp, "r")) in_r = in_rpr = 0;
             else if (xml_is(n, wp, "hyperlink")) cur_link = 0;
+            else if (!in_ppr && !in_rpr && (xml_is(n, wp, "ins") || xml_is(n, wp, "del"))) rd_rev = 0;
             else if (xml_is(n, wp, "p")) {
                 if (in_p) finish_para(r, &pp);
                 in_p = in_ppr = in_r = in_rpr = 0;
@@ -1259,7 +1279,9 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     pg->wmark = NULL;
     pg->wmdiag = 0;
     pg->autohyph = 0;
+    pg->track = 0;
     pg->lossy = 0;
+    rd_rev = rd_rau = 0;
     pg->hf[0] = pg->hf[1] = NULL;
     pg->prop[0] = pg->prop[1] = NULL;
     if (!r)
@@ -1602,10 +1624,12 @@ static void w_footnotes(SB *s, int en)
     sb_s(s, en ? "</w:endnotes>" : "</w:footnotes>");
 }
 
+static long rev_wid = 10000;           /* w:id der Aenderungen, getrennt von Kommentaren/Textmarken */
 static void w_runs(SB *s, const Para *p)
 {
     int32_t i = 0;
-    int lk = 0;                         /* offener w:hyperlink */
+    int lk = 0, rv;                     /* offener w:hyperlink */
+    const char *tc;
     while (i < p->len) {
         uint16_t a = p->a[i];
         int open = 0, l = fmt_get(a)->link;
@@ -1624,25 +1648,32 @@ static void w_runs(SB *s, const Para *p)
             }
             lk = l;
         }
+        rv = fmt_get(a)->rev;
+        tc = rv == REV_DEL ? "</w:delText>" : "</w:t>";
+        if (rv) {                       /* nachverfolgte Aenderung um den Lauf */
+            sb_i(s, rv == REV_INS ? "<w:ins w:id=\"%ld\" w:author=\"" : "<w:del w:id=\"%ld\" w:author=\"", ++rev_wid);
+            sb_attr(s, doc_rev_author(fmt_get(a)->rau));
+            sb_s(s, "\">");
+        }
         sb_s(s, "<w:r>");
         w_rpr(s, a);
         for (; i < p->len && p->a[i] == a; i++) {
             if (p->t[i] == '\t') {
-                if (open) { sb_s(s, "</w:t>"); open = 0; }
+                if (open) { sb_s(s, tc); open = 0; }
                 sb_s(s, "<w:tab/>");
             } else if (IS_IMG(p->t[i])) {
-                if (open) { sb_s(s, "</w:t>"); open = 0; }
+                if (open) { sb_s(s, tc); open = 0; }
                 w_image(s, IMG_ID(p->t[i]));
             } else if (IS_BM(p->t[i])) {    /* Textmarke: leerer Bereich */
                 long id = BM_ID(p->t[i]);
-                if (open) { sb_s(s, "</w:t>"); open = 0; }
+                if (open) { sb_s(s, tc); open = 0; }
                 sb_i(s, "</w:r><w:bookmarkStart w:id=\"%ld\" w:name=\"", id);
                 sb_attr(s, doc_bm_name(id));
                 sb_i(s, "\"/><w:bookmarkEnd w:id=\"%ld\"/><w:r>", id);
                 w_rpr(s, a);
             } else if (IS_CM(p->t[i])) {    /* Kommentar: leerer Bereich + Verweis */
                 long id = CM_ID(p->t[i]);
-                if (open) { sb_s(s, "</w:t>"); open = 0; }
+                if (open) { sb_s(s, tc); open = 0; }
                 sb_i(s, "</w:r><w:commentRangeStart w:id=\"%ld\"/>", id);
                 sb_i(s, "<w:commentRangeEnd w:id=\"%ld\"/>", id);
                 sb_i(s, "<w:r><w:commentReference w:id=\"%ld\"/></w:r><w:r>", id);
@@ -1650,26 +1681,28 @@ static void w_runs(SB *s, const Para *p)
                 cm_used[id] = 1;
                 cm_any = 1;
             } else if (IS_EN(p->t[i])) {    /* Endnote: wie Fussnote */
-                if (open) { sb_s(s, "</w:t>"); open = 0; }
+                if (open) { sb_s(s, tc); open = 0; }
                 sb_s(s, "</w:r><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr>");
                 sb_i(s, "<w:endnoteReference w:id=\"%ld\"/></w:r><w:r>", (long)EN_ID(p->t[i]));
                 w_rpr(s, a);
                 en_used[EN_ID(p->t[i])] = 1;
                 en_any = 1;
             } else if (IS_FN(p->t[i])) {    /* eigener Lauf, hochgestellt */
-                if (open) { sb_s(s, "</w:t>"); open = 0; }
+                if (open) { sb_s(s, tc); open = 0; }
                 sb_s(s, "</w:r><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr>");
                 sb_i(s, "<w:footnoteReference w:id=\"%ld\"/></w:r><w:r>", (long)FN_ID(p->t[i]));
                 w_rpr(s, a);
                 fn_used[FN_ID(p->t[i])] = 1;
                 fn_any = 1;
             } else {
-                if (!open) { sb_s(s, "<w:t xml:space=\"preserve\">"); open = 1; }
+                if (!open) { sb_s(s, rv == REV_DEL ? "<w:delText xml:space=\"preserve\">" : "<w:t xml:space=\"preserve\">"); open = 1; }
                 sb_wch(s, p->t[i]);
             }
         }
-        if (open) sb_s(s, "</w:t>");
+        if (open) sb_s(s, tc);
         sb_s(s, "</w:r>");
+        if (rv)
+            sb_s(s, rv == REV_INS ? "</w:ins>" : "</w:del>");
     }
     if (lk) sb_s(s, "</w:hyperlink>");
 }
@@ -2088,6 +2121,8 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     sb_s(&s, XHDR "<w:settings xmlns:w=\"" W_NS "\">");
     if (d->pagecolor)
         sb_s(&s, "<w:displayBackgroundShape/>");
+    if (d->track)
+        sb_s(&s, "<w:trackRevisions/>");
     sb_s(&s, "<w:defaultTabStop w:val=\"709\"/>");
     if (d->autohyph)
         sb_s(&s, "<w:autoHyphenation/>");

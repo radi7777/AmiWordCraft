@@ -324,6 +324,36 @@ int main(int argc, char **argv)
         doc_free(e);
     }
 
+    /* Aenderungsverfolgung: w:ins / w:del mit Autor, trackRevisions */
+    {
+        Doc *e = doc_new();
+        uint8_t *b;
+        Frag *g;
+        type(e, "alt neu");
+        e->track = 1;
+        doc_rev_user = "Anna Muster";
+        doc_set_caret(e, P(0, 0), 0);
+        doc_set_caret(e, P(0, 3), 1);
+        doc_delete_sel(e);
+        type(e, "X");
+        b = docx_write(e, &len);
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && pg.track == 1 && g->n == 1 && g->p[0]->len == 8 && !pg.lossy);
+        CHECK(g && fmt_get(g->p[0]->a[0])->rev == REV_DEL && fmt_get(g->p[0]->a[2])->rev == REV_DEL &&
+              fmt_get(g->p[0]->a[3])->rev == REV_INS && g->p[0]->t[3] == 'X' && !fmt_get(g->p[0]->a[4])->rev);
+        CHECK(g && !strcmp(doc_rev_author(fmt_get(g->p[0]->a[3])->rau), "Anna Muster"));
+        if (argc > 1 && b) {
+            char path[300];
+            FILE *o;
+            sprintf(path, "%.280s.rev.docx", argv[1]);
+            if ((o = fopen(path, "wb"))) { fwrite(b, 1, len, o); fclose(o); }
+        }
+        doc_rev_user = "AmiWordCraft";
+        frag_free(g);
+        free(b);
+        doc_free(e);
+    }
+
     /* automatische Silbentrennung in settings.xml */
     {
         Doc *e = doc_new();

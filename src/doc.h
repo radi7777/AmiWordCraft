@@ -28,7 +28,9 @@ typedef struct Fmt {
     uint8_t  hilite;        /* Textmarker 1..HL_NUM-1 (Word-Farben), 0 = keiner */
     uint16_t link;          /* Hyperlink (doc_link_url), 0 = keiner */
     uint8_t  fx;            /* FX_* Schrifteffekte */
+    uint8_t  rev, rau;      /* Aenderungsverfolgung: REV_INS/REV_DEL, Autor (doc_rev_author) */
 } Fmt;
+enum { REV_NONE, REV_INS, REV_DEL };
 enum { FX_CAPS = 1, FX_SMALL = 2, FX_DUNDER = 4, FX_DSTRIKE = 8 };
 #define LINK_COLOR 0x010563C1   /* Word-Formatvorlage "Hyperlink" */
 #define LINK_MAX 1024
@@ -197,6 +199,7 @@ typedef struct Doc {
     char    *wmark;             /* Wasserzeichen (UTF-8), NULL = keins */
     int      wmdiag;            /* in der DOCX diagonal (wird hier waagerecht gezeigt) */
     int      autohyph;          /* automatische Silbentrennung (w:autoHyphenation) */
+    int      track;             /* Aenderungen nachverfolgen (w:trackRevisions) */
     char    *prop[2];           /* Eigenschaften (UTF-8): PR_TITLE, PR_AUTHOR; NULL = keine */
     int32_t  pg_w, pg_h;        /* Seite in Twips (A4 hoch: 11906 x 16838) */
     int32_t  m_t, m_b, m_l, m_r;/* Raender in Twips */
@@ -265,6 +268,14 @@ int   doc_set_shading(Doc *d, uint32_t rgb);
 int   doc_sort_paras(Doc *d, int desc);     /* markierte (sonst alle) Absaetze; ein Undo-Schritt */
 int   doc_para_cmp(const Para *x, const Para *y);
 int   doc_table_sort(Doc *d, int desc);
+/* Aenderungsverfolgung */
+#define REV_AUTH_MAX 64
+int         doc_rev_author_id(const char *name);    /* 0 bei voller Tabelle */
+const char *doc_rev_author(int id);
+extern const char *doc_rev_user;            /* Autor neuer Aenderungen (UTF-8) */
+int   doc_rev_resolve(Doc *d, int all, int accept); /* Auswahl/Stelle bzw. alles annehmen/ablehnen */
+int   doc_rev_next(Doc *d, int dir);        /* Schreibmarke zur naechsten/vorigen Aenderung, markiert sie */
+int   doc_rev_count(const Doc *d);
 extern int doc_autocorr;                    /* AutoKorrektur an (Standard) */
 int   doc_autocorrect(Doc *d, wch typed, int de);   /* nach doc_type: Anfuehrungszeichen, (c), ... */     /* Tabelle an der Schreibmarke nach Spalte 1 */
 int   doc_toc_block(Doc *d, int32_t near, int32_t *t0, int32_t *t1);    /* Verzeichnis finden */

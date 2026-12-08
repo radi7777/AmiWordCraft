@@ -8,8 +8,9 @@
 #include "doc.h"
 
 /* ================= Formattabelle ================= */
-enum { FO_SETFLAG, FO_CLRFLAG, FO_SIZE, FO_GROW, FO_COLOR, FO_FACE, FO_HILITE, FO_LINK, FO_SETFX, FO_CLRFX };
+enum { FO_SETFLAG, FO_CLRFLAG, FO_SIZE, FO_GROW, FO_COLOR, FO_FACE, FO_HILITE, FO_LINK, FO_SETFX, FO_CLRFX, FO_REV };
 static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt);
+static uint16_t rev_attr(uint16_t a, int kind);
 #define FMT_MAX 4096
 static Fmt fmt_tab[FMT_MAX];
 static int fmt_n = 1;               /* 0 = Standard */
@@ -25,7 +26,7 @@ uint16_t fmt_id(const Fmt *f)
     for (i = 0; i < fmt_n; i++)
         if (fmt_tab[i].flags == f->flags && fmt_tab[i].size == f->size && fmt_tab[i].color == f->color &&
             fmt_tab[i].face == f->face && fmt_tab[i].hilite == f->hilite && fmt_tab[i].link == f->link &&
-            fmt_tab[i].fx == f->fx)
+            fmt_tab[i].fx == f->fx && fmt_tab[i].rev == f->rev && fmt_tab[i].rau == f->rau)
             return i;
     if (fmt_n == FMT_MAX)
         return 0;
@@ -497,7 +498,7 @@ int32_t doc_words(Doc *d)
         int in = 0;
         for (j = 0; j < d->p[i]->len; j++) {
             int w = d->p[i]->t[j] > ' ' && !IS_IMG(d->p[i]->t[j]);
-            if (IS_MARK(d->p[i]->t[j]))     /* Verweis trennt kein Wort */
+            if (IS_MARK(d->p[i]->t[j]) || fmt_get(d->p[i]->a[j])->rev == REV_DEL)  /* Verweis trennt kein Wort */
                 continue;
             if (w && !in)
                 n++;
@@ -800,8 +801,11 @@ int doc_type(Doc *d, wch c)
         a = fmt_apply(a, FO_LINK, 0, 0);     /* wie Word: hinter einem Link endet er */
     if (!undo_push(d, d->caret.p, 1, K_TYPE))
         return 0;
-    if (!para_ins(p, d->caret.o, &c, &a, 1))
-        return 0;
+    {
+        uint16_t ra = rev_attr(a, d->track ? REV_INS : REV_NONE);
+        if (!para_ins(p, d->caret.o, &c, &ra, 1))
+            return 0;
+    }
     set_chg(d, d->caret.p, 1, 1);
     d->chg.inplace = 1;
     d->chg.pos = d->caret.o;
@@ -817,6 +821,204 @@ int doc_type(Doc *d, wch c)
 }
 
 /* zwei Absaetze p, p+1 zusammenfuegen */
+/* ---------- Aenderungsverfolgung ---------- */
+static char *rv_auth[REV_AUTH_MAX];
+static int rv_n = 1;
+const char *doc_rev_user = "AmiWordCraft";
+
+int doc_rev_author_id(const char *s)
+{
+    int i;
+    if (!s || !*s)
+        s = "AmiWordCraft";
+    for (i = 1; i < rv_n; i++)
+        if (!strcmp(rv_auth[i], s))
+            return i;
+    if (rv_n == REV_AUTH_MAX || !(rv_auth[rv_n] = malloc(strlen(s) + 1)))
+        return 0;
+    strcpy(rv_auth[rv_n], s);
+    return rv_n++;
+}
+const char *doc_rev_author(int id) { return id > 0 && id < rv_n ? rv_auth[id] : "AmiWordCraft"; }
+
+static uint16_t rev_attr(uint16_t a, int kind)
+{
+    if (kind == REV_NONE)
+        return fmt_get(a)->rev ? fmt_apply(a, FO_REV, 0, 0) : a;
+    return fmt_apply(a, FO_REV, kind | (doc_rev_author_id(doc_rev_user) << 8), 0);
+}
+static void rev_mark(Para *p, int32_t s, int32_t e, int kind)
+{
+    for (; s < e && s < p->len; s++)
+        p->a[s] = rev_attr(p->a[s], kind);
+}
+
+/* nachverfolgt loeschen: eigene Einfuegung wirklich, sonst als geloescht markieren.
+   back: Schreibmarke davor (Ruecktaste), sonst dahinter */
+static int del_char(Doc *d, int32_t o);
+static int track_del(Doc *d, int32_t o, int back)
+{
+    Para *p = d->p[d->caret.p];
+    int r = fmt_get(p->a[o])->rev;
+    if (r == REV_INS)
+        return del_char(d, o);
+    if (r != REV_DEL) {
+        if (!undo_push(d, d->caret.p, 1, K_DEL))
+            return 0;
+        p->a[o] = rev_attr(p->a[o], REV_DEL);
+        set_chg(d, d->caret.p, 1, 1);
+        d->caret.o = back ? o : o + 1;
+        d->anchor = d->caret;
+        undo_commit(d, 1, K_DEL);
+        return 1;
+    }
+    d->caret.o = back ? o : o + 1;
+    d->anchor = d->caret;
+    return 1;
+}
+
+/* Markierung nachverfolgt loeschen; Absaetze bleiben, Schreibmarke ans Ende */
+static int track_del_sel(Doc *d)
+{
+    Pos a, b;
+    int32_t i, o;
+    doc_sel(d, &a, &b);
+    if (!undo_push(d, a.p, b.p - a.p + 1, K_EDIT))
+        return 0;
+    for (i = b.p; i >= a.p; i--) {
+        Para *p = d->p[i];
+        int32_t s = i == a.p ? a.o : 0, e = i == b.p ? b.o : p->len;
+        for (o = e - 1; o >= s; o--) {
+            int r = fmt_get(p->a[o])->rev;
+            if (r == REV_INS) {
+                para_del(p, o, 1);
+                if (i == b.p)
+                    b.o--;
+            } else if (r != REV_DEL)
+                p->a[o] = rev_attr(p->a[o], REV_DEL);
+        }
+        p->nl = 0;
+    }
+    set_chg(d, a.p, b.p - a.p + 1, b.p - a.p + 1);
+    d->caret = d->anchor = b;
+    undo_commit(d, b.p - a.p + 1, K_EDIT);
+    return 1;
+}
+
+int doc_rev_count(const Doc *d)
+{
+    int32_t i, j, n = 0;
+    for (i = 0; i < d->n; i++)
+        for (j = 0; j < d->p[i]->len; j++)
+            if (fmt_get(d->p[i]->a[j])->rev && (j == 0 || fmt_get(d->p[i]->a[j - 1])->rev != fmt_get(d->p[i]->a[j])->rev))
+                n++;
+    return n;
+}
+
+/* Bereich: Auswahl, sonst die Aenderung an der Schreibmarke, all: ganzes Dokument */
+int doc_rev_resolve(Doc *d, int all, int accept)
+{
+    Pos a, b;
+    int32_t i, o, n = 0;
+    if (all) {
+        a.p = 0; a.o = 0;
+        b.p = d->n - 1; b.o = d->p[b.p]->len;
+    } else if (doc_has_sel(d))
+        doc_sel(d, &a, &b);
+    else {                              /* zusammenhaengende Aenderung um die Schreibmarke */
+        Para *p = d->p[d->caret.p];
+        int32_t s = d->caret.o, e = d->caret.o;
+        int r = 0;
+        if (s < p->len && fmt_get(p->a[s])->rev)
+            r = fmt_get(p->a[s])->rev;
+        else if (s > 0 && fmt_get(p->a[s - 1])->rev)
+            r = fmt_get(p->a[--s])->rev, e = s;
+        if (!r)
+            return 0;
+        while (s > 0 && fmt_get(p->a[s - 1])->rev == r)
+            s--;
+        while (e < p->len && fmt_get(p->a[e])->rev == r)
+            e++;
+        a.p = b.p = d->caret.p;
+        a.o = s;
+        b.o = e;
+    }
+    for (i = a.p; i <= b.p && !n; i++)  /* gibt es ueberhaupt etwas? */
+        for (o = i == a.p ? a.o : 0; o < (i == b.p ? b.o : d->p[i]->len); o++)
+            if (fmt_get(d->p[i]->a[o])->rev) {
+                n = 1;
+                break;
+            }
+    if (!n || !undo_push(d, a.p, b.p - a.p + 1, K_EDIT))
+        return 0;
+    n = 0;
+    for (i = b.p; i >= a.p; i--) {
+        Para *p = d->p[i];
+        int32_t s = i == a.p ? a.o : 0, e = i == b.p ? b.o : p->len;
+        for (o = e - 1; o >= s; o--) {
+            int r = fmt_get(p->a[o])->rev;
+            if (!r)
+                continue;
+            n++;
+            if ((r == REV_INS) == (accept != 0))
+                p->a[o] = rev_attr(p->a[o], REV_NONE);
+            else {
+                para_del(p, o, 1);
+                if (i == b.p)
+                    b.o--;
+            }
+        }
+        p->nl = 0;
+    }
+    set_chg(d, a.p, b.p - a.p + 1, b.p - a.p + 1);
+    d->caret = d->anchor = all ? d->caret : a;
+    if (d->caret.p >= d->n) d->caret.p = d->anchor.p = d->n - 1;
+    if (d->caret.o > d->p[d->caret.p]->len) d->caret.o = d->anchor.o = d->p[d->caret.p]->len;
+    undo_commit(d, b.p - a.p + 1, K_EDIT);
+    return n > 0;
+}
+
+/* naechste (dir > 0) bzw. vorige Aenderung markieren */
+int doc_rev_next(Doc *d, int dir)
+{
+    int32_t i = d->caret.p, o = d->caret.o, k;
+    Pos a, b;
+    if (doc_has_sel(d)) {
+        doc_sel(d, &a, &b);
+        if (dir > 0) i = b.p, o = b.o; else i = a.p, o = a.o;
+    }
+    for (k = 0; k < 2 * (d->n + 1); k++) {
+        Para *p = d->p[i];
+        if (dir > 0) {
+            for (; o < p->len; o++)
+                if (fmt_get(p->a[o])->rev && (o == 0 || fmt_get(p->a[o - 1])->rev != fmt_get(p->a[o])->rev ||
+                                              (i == d->caret.p && o == d->caret.o && !doc_has_sel(d))))
+                    goto found;
+            i = i + 1 < d->n ? i + 1 : 0;
+            o = 0;
+        } else {
+            for (o--; o >= 0; o--)
+                if (fmt_get(p->a[o])->rev && (o == 0 || fmt_get(p->a[o - 1])->rev != fmt_get(p->a[o])->rev))
+                    goto found;
+            i = i > 0 ? i - 1 : d->n - 1;
+            o = d->p[i]->len;
+        }
+    }
+    return 0;
+found:
+    {
+        Para *p = d->p[i];
+        int r = fmt_get(p->a[o])->rev;
+        int32_t e = o;
+        while (e < p->len && fmt_get(p->a[e])->rev == r)
+            e++;
+        d->anchor.p = d->caret.p = i;
+        d->anchor.o = o;
+        d->caret.o = e;
+    }
+    return 1;
+}
+
 static int merge_next(Doc *d, int32_t p)
 {
     Para *a = d->p[p], *b = d->p[p + 1], *m;
@@ -860,6 +1062,16 @@ int doc_backspace(Doc *d)
     Pos c = d->caret;
     if (doc_has_sel(d))
         return doc_delete_sel(d);
+    if (d->track) {                     /* Absatzmarken werden nicht nachverfolgt: nur weiter */
+        if (c.o > 0)
+            return track_del(d, c.o - 1, 1);
+        if (c.p == 0)
+            return 0;
+        d->caret.p--;
+        d->caret.o = d->p[d->caret.p]->len;
+        d->anchor = d->caret;
+        return 1;
+    }
     if (c.o > 0)
         return del_char(d, c.o - 1);
     if (d->p[c.p]->list)                /* wie Word: erst die Aufzaehlung entfernen */
@@ -880,6 +1092,16 @@ int doc_delete(Doc *d)
     Pos c = d->caret;
     if (doc_has_sel(d))
         return doc_delete_sel(d);
+    if (d->track) {
+        if (c.o < d->p[c.p]->len)
+            return track_del(d, c.o, 0);
+        if (c.p >= d->n - 1)
+            return 0;
+        d->caret.p++;
+        d->caret.o = 0;
+        d->anchor = d->caret;
+        return 1;
+    }
     if (c.o < d->p[c.p]->len)
         return del_char(d, c.o);
     if (c.p >= d->n - 1)
@@ -935,6 +1157,8 @@ int doc_delete_sel(Doc *d)
     int32_t i;
     if (!doc_has_sel(d))
         return 0;
+    if (d->track)
+        return track_del_sel(d);
     doc_sel(d, &a, &b);
     for (i = a.p; i < b.p; i++)
         if (!same_cell(d->p[i], d->p[i + 1]))
@@ -993,7 +1217,14 @@ int doc_replace_matches(Doc *d, const Pos *m, int32_t n, int32_t qlen, const wch
         if (m[k].p < p0 || m[k].p > p1 || o < 0 || o + qlen > p->len)
             continue;
         for (i = 0; i < rlen; i++)
-            at[i] = p->a[o];
+            at[i] = rev_attr(p->a[o], d->track ? REV_INS : REV_NONE);
+        if (d->track) {                 /* alt als geloescht stehen lassen, neu dahinter */
+            rev_mark(p, o, o + qlen, REV_DEL);
+            if (rlen && !para_ins(p, o + qlen, r, at, rlen))
+                break;
+            done++;
+            continue;
+        }
         para_del(p, o, qlen);
         if (rlen && !para_ins(p, o, r, at, rlen))
             break;
@@ -1006,7 +1237,8 @@ int doc_replace_matches(Doc *d, const Pos *m, int32_t n, int32_t qlen, const wch
     for (k = n - 1, i = 0; k >= 0 && m[k].p == m[n - 1].p; k--)
         i++;
     d->caret.p = d->anchor.p = m[n - 1].p;
-    d->caret.o = d->anchor.o = m[n - 1].o + rlen + (i - 1) * (rlen - qlen);
+    d->caret.o = d->anchor.o = d->track ? m[n - 1].o + qlen + rlen + (i - 1) * rlen
+                                        : m[n - 1].o + rlen + (i - 1) * (rlen - qlen);
     if (d->caret.o > d->p[d->caret.p]->len)
         d->caret.o = d->anchor.o = d->p[d->caret.p]->len;
     set_chg(d, p0, p1 - p0 + 1, p1 - p0 + 1);
@@ -1048,6 +1280,10 @@ int doc_insert_frag(Doc *d, const Frag *f)
         neu[i]->cx = cur->cx;
         neu[i]->cw = cur->cw;
     }
+    /* eingefuegter Text: nachverfolgt als Einfuegung, sonst ohne Aenderungsmarken */
+    rev_mark(neu[0], c.o, c.o + f->p[0]->len, d->track ? REV_INS : REV_NONE);
+    for (i = 1; i < n; i++)
+        rev_mark(neu[i], 0, neu[i]->len, d->track ? REV_INS : REV_NONE);
     c.p += n - 1;
     c.o = neu[n - 1]->len;
     if (!para_ins(neu[n - 1], neu[n - 1]->len, cur->t + d->caret.o, cur->a + d->caret.o,
@@ -1108,6 +1344,7 @@ static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt)
         if (arg & FX_DSTRIKE) f.flags &= ~A_STRIKE;
         break;
     case FO_CLRFX:   f.fx &= ~arg; break;
+    case FO_REV:     f.rev = arg & 3; f.rau = f.rev ? (arg >> 8) & 255 : 0; break;
     case FO_HILITE:  f.hilite = arg < HL_NUM ? arg : 0; break;
     case FO_CLRFLAG: f.flags &= ~arg; break;
     case FO_SIZE:    f.size = arg; break;
@@ -2037,7 +2274,7 @@ uint8_t *frag_to_bytes(const Frag *f, int enc, int32_t *len)
         Para *p = f->p[i];
         for (j = 0; j < p->len; j++) {
             wch c = p->t[j];
-            if (IS_IMG(c) || IS_MARK(c))    /* Bilder/Verweise gibt es in Text nicht */
+            if (IS_IMG(c) || IS_MARK(c) || fmt_get(p->a[j])->rev == REV_DEL)  /* nur Endfassung, keine Verweise */
                 continue;
             if (enc == ENC_UTF8 && c >= 0x80) {
                 if (c < 0x800) {

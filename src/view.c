@@ -1232,6 +1232,15 @@ static void draw_box(LONG pi, LONG l, LONG y, LONG lh)
         gfx_fill(x1 - lw, gy, lw, y1 - gy, c);
 }
 
+/* Aenderungen: Farbe je Autor wie Word */
+static LONG rev_col(UWORD at)
+{
+    static const ULONG pal[8] = { 0xC00000, 0x2E75B6, 0x00A050, 0x7030A0, 0xC55A11, 0x0070C0, 0x806000, 0xD6006F };
+    if (gfx_mode != GFX_RTG && !pdf_on && !printing)
+        return C_ACCENT;
+    return GFX_RGB(pal[(fmt_get(at)->rau + 7) & 7]);
+}
+
 static void draw_line(LONG pi, LONG l)
 {
     Para *p = D->p[pi];
@@ -1276,6 +1285,17 @@ static void draw_line(LONG pi, LONG l)
     }
     if (!p->tbl && (p->bdr || p->shd))
         draw_box(pi, l, y, lh);
+    {                                   /* Aenderungsstrich am linken Rand */
+        LONG bx = textx - view_tw(300) - 2;
+        if (bx > pagex && !printing && !pdf_on)
+            gfx_fill(bx, y, 2, lh, paper());
+        for (i = p->ls[l]; i < p->ls[l + 1]; i++)
+            if (fmt_get(p->a[i])->rev) {
+                if (bx > pagex)
+                    gfx_fill(bx, y, hl > 1 ? hl : 1, lh, C_TEXT);
+                break;
+            }
+    }
     dirty(y, y + lh);
     base = y + p->la[l];
     if (!printing && doc_has_sel(D)) {
@@ -1318,7 +1338,7 @@ static void draw_line(LONG pi, LONG l)
         BOOL sel = i >= s0 && i < s1;
         LONG w = step(p, i, x, &g, &k), fl = fmt_get(at)->flags, fx = fmt_get(at)->fx;
         Font *f = cfont(p, i);
-        LONG col = sel ? C_SELTEXT : scol(p->style, at), bs = base + vshift(p->style, at);
+        LONG col = sel ? C_SELTEXT : fmt_get(at)->rev ? rev_col(at) : scol(p->style, at), bs = base + vshift(p->style, at);
         LONG mid = sel || fmt_get(at)->hilite ? -1 : smid(p->style, at);
         if (IS_IMG(p->t[i])) {
             Img *im = doc_img(IMG_ID(p->t[i]));
@@ -1384,6 +1404,10 @@ static void draw_line(LONG pi, LONG l)
         }
         if (pdf_on && fmt_get(at)->link)
             pdf_link(textx + (x >> 6), base - f->ascent, ((x + w) >> 6) - (x >> 6), f->lineh, fmt_get(at)->link);
+        if (fmt_get(at)->rev == REV_INS && !(fl & A_UNDER))
+            fl |= A_UNDER;                  /* eingefuegt: unterstrichen */
+        else if (fmt_get(at)->rev == REV_DEL)
+            fl |= A_STRIKE, fx &= ~FX_DSTRIKE;  /* geloescht: durchgestrichen */
         if ((fl & (A_UNDER | A_STRIKE)) || (fx & (FX_DUNDER | FX_DSTRIKE))) {
             LONG x0 = textx + (x >> 6), ww = ((x + w) >> 6) - (x >> 6);
             LONG uy = base + (f->lineh - f->ascent > 4 ? 2 : 1), sy = base - f->ascent * 3 / 10;

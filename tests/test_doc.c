@@ -535,6 +535,42 @@ int main(void)
         CHECK(!doc_table_sort(e, 0));       /* schon sortiert */
         doc_free(e);
     }
+    /* Aenderungsverfolgung */
+    {
+        Doc *e = doc_new();
+        int k;
+        type(e, "hello world");
+        e->track = 1;
+        doc_set_caret(e, P(0, 0), 0);
+        doc_set_caret(e, P(0, 5), 1);
+        CHECK(doc_delete_sel(e) && e->p[0]->len == 11 && fmt_get(e->p[0]->a[0])->rev == REV_DEL &&
+              fmt_get(e->p[0]->a[4])->rev == REV_DEL && !fmt_get(e->p[0]->a[5])->rev && e->caret.o == 5);
+        type(e, "XY");
+        CHECK(e->p[0]->len == 13 && fmt_get(e->p[0]->a[5])->rev == REV_INS && fmt_get(e->p[0]->a[6])->rev == REV_INS);
+        CHECK(doc_backspace(e) && e->p[0]->len == 12);  /* eigene Einfuegung: wirklich weg */
+        doc_set_caret(e, P(0, 12), 0);
+        CHECK(doc_backspace(e) && e->p[0]->len == 12 && fmt_get(e->p[0]->a[11])->rev == REV_DEL && e->caret.o == 11);
+        CHECK(doc_rev_count(e) == 3);
+        CHECK(!strcmp(doc_rev_author(fmt_get(e->p[0]->a[0])->rau), "AmiWordCraft"));
+        doc_set_caret(e, P(0, 0), 0);
+        CHECK(doc_rev_next(e, 1) && e->anchor.o == 0 && e->caret.o == 5);
+        CHECK(doc_rev_next(e, 1) && e->anchor.o == 5 && e->caret.o == 6);
+        CHECK(doc_rev_resolve(e, 1, 1) && e->p[0]->len == 6 && e->p[0]->t[0] == 'X' && e->p[0]->t[5] == 'l' &&
+              !doc_rev_count(e));
+        doc_undo(e);
+        CHECK(e->p[0]->len == 12 && doc_rev_count(e) == 3);
+        CHECK(doc_rev_resolve(e, 1, 0) && e->p[0]->len == 11 && e->p[0]->t[0] == 'h' && e->p[0]->t[10] == 'd');
+        for (k = 0; k < 11; k++)
+            if (fmt_get(e->p[0]->a[k])->rev) break;
+        CHECK(k == 11);
+        doc_enter(e);                       /* Absatzmarke: Ruecktaste geht nur zurueck */
+        CHECK(e->n == 2 && doc_backspace(e) && e->n == 2 && e->caret.p == 0);
+        e->track = 0;
+        doc_set_caret(e, P(0, 0), 0);
+        type(e, "q");
+        CHECK(!fmt_get(e->p[0]->a[0])->rev);
+        doc_free(e);
+    }
     /* AutoKorrektur */
     {
         Doc *e = doc_new();

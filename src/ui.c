@@ -363,7 +363,7 @@ static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im R
 static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
 static LONG keep_x;
-static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x, wm_x, mf_x, bm_x, hyph_x;
+static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x, wm_x, mf_x, bm_x, hyph_x, acc_x, rej_x;
 static MergeData mm;                    /* Empfaengerliste des Serienbriefs */
 static ULONG last_shd = 0x01D9D9D9;
 static LONG pc_x, pc_y;                 /* Klappliste Seitenfarbe */     /* Schattierungsknopf: zuletzt gewaehlte Farbe */
@@ -653,6 +653,18 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             x = text_btn(fui, x + 2, r2, T("Next"), "review.nextComment", FALSE, FALSE);
         }
         grp_end(&x, N_("Comments"));
+        if (gfx_mode == GFX_RTG) {          /* Nachverfolgung (ECS: Menue) */
+            x = text_btn(fui, x, r1, T("Track Changes"), "review.trackChanges", D->track != 0, FALSE);
+            grp_end(&x, N_("Tracking"));
+            acc_x = x;
+            w = text_btn(fui, x, r1, T("Accept"), "review.accept", FALSE, FALSE);
+            gw = text_btn(fui, x, r2, T("Previous"), "review.previousChange", FALSE, FALSE);
+            rej_x = (w > gw ? w : gw) + 2;
+            w = text_btn(fui, rej_x, r1, T("Reject"), "review.reject", FALSE, FALSE);
+            gw = text_btn(fui, rej_x, r2, T("Next"), "review.nextChange", FALSE, FALSE);
+            x = w > gw ? w : gw;
+            grp_end(&x, N_("Changes"));
+        }
         break;
     case TAB_MAIL:
         {                                   /* Serienbrief: Liste, Feld, Fertigstellen */
@@ -4143,6 +4155,12 @@ static void load_into(const char *path)
         doc_set_wmark(D, pg.wmark);
         D->wmdiag = pg.wmdiag;
         D->autohyph = pg.autohyph;
+        D->track = pg.track;
+        if (D->track) {
+            static char au[128];
+            cm_author(au, sizeof(au));
+            doc_rev_user = au[0] ? au : "AmiWordCraft";
+        }
         doc_set_hf(D, 0, pg.hf[0]);
         doc_set_hf(D, 1, pg.hf[1]);
         doc_set_prop(D, PR_TITLE, pg.prop[PR_TITLE]);
@@ -4394,6 +4412,88 @@ static void cmd_new(void)
 }
 
 static void cmd_updates(void) { upd_check(TRUE); }
+/* ---------- Aenderungsverfolgung ---------- */
+static void rev_user(void)
+{
+    static char au[128];
+    cm_author(au, sizeof(au));
+    doc_rev_user = au[0] ? au : "AmiWordCraft";
+}
+
+static void cmd_track(void)
+{
+    rev_user();
+    D->track = !D->track;
+    D->modified = 1;
+    ui_title();
+    ui_status_msg(D->track ? T("Track Changes is on") : T("Track Changes is off"));
+    ui_draw_all();
+}
+
+static void sel_moved(Pos oc, Pos oa)
+{
+    view_caret_moved(oc, oa);
+    view_ensure_caret();
+    view_flush();
+    ui_update();
+}
+
+static void rev_resolve(int accept)
+{
+    static char it[2][64];
+    Pos oc = D->caret, oa = D->anchor;
+    LONG r;
+    strcpy(it[0], T(accept ? "Accept This Change" : "Reject This Change"));
+    strcpy(it[1], T(accept ? "Accept All Changes" : "Reject All Changes"));
+    ptxt[0] = it[0];
+    ptxt[1] = it[1];
+    if (ui_arg && ui_arg[0] == 'a')         /* aus dem Menue: ohne Auswahlliste */
+        r = 1;
+    else if (ui_arg && ui_arg[0] == 'o')
+        r = 0;
+    else
+        r = popup_text(accept ? acc_x : rej_x, y_rib1 - 4, 2, -1);
+    if (r < 0)
+        return;
+    if (r == 1)
+        sys_busy(TRUE);
+    if (!doc_rev_resolve(D, (int)r, accept)) {
+        if (r == 1)
+            sys_busy(FALSE);
+        ui_status_msg(T("No changes"));
+        return;
+    }
+    after_edit(oc, oa, TRUE);
+    if (r == 1)
+        sys_busy(FALSE);
+    oc = D->caret;
+    oa = D->anchor;
+    if (r == 0 && doc_rev_next(D, 1))       /* wie Word: weiter zur naechsten */
+        sel_moved(oc, oa);
+    ui_title();
+}
+static void cmd_rev_accept(void) { rev_resolve(1); }
+static void cmd_rev_reject(void) { rev_resolve(0); }
+
+static void rev_step(int dir)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    if (!doc_rev_next(D, dir)) {
+        ui_status_msg(T("No changes"));
+        DisplayBeep(NULL);
+        return;
+    }
+    sel_moved(oc, oa);
+    {
+        const Fmt *f = fmt_get(D->p[D->caret.p]->a[D->anchor.o]);
+        char m[120];
+        sprintf(m, "%s: %.60s", T(f->rev == REV_INS ? "Inserted" : "Deleted"), doc_rev_author(f->rau));
+        ui_status_msg(m);
+    }
+}
+static void cmd_rev_next(void) { rev_step(1); }
+static void cmd_rev_prev(void) { rev_step(-1); }
+
 /* AutoKorrektur ein/aus, bleibt in ENVARC:AmiWordCraft/autocorrect ("0" = aus) */
 static void cmd_autocorr(void)
 {
@@ -4443,7 +4543,7 @@ static void cmd_quit(void)
 
 static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "file.new", cmd_new }, { "file.open", cmd_open }, { "file.save", cmd_save },
-    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "help.checkUpdates", cmd_updates }, { "help.help", cmd_help }, { "review.autoCorrect", cmd_autocorr }, { "layout.hyphenation", cmd_hyphenation }, { "help.about", cmd_about },
+    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "help.checkUpdates", cmd_updates }, { "help.help", cmd_help }, { "review.autoCorrect", cmd_autocorr }, { "review.trackChanges", cmd_track }, { "review.accept", cmd_rev_accept }, { "review.reject", cmd_rev_reject }, { "review.nextChange", cmd_rev_next }, { "review.previousChange", cmd_rev_prev }, { "layout.hyphenation", cmd_hyphenation }, { "help.about", cmd_about },
     { "edit.undo", cmd_undo }, { "edit.redo", cmd_redo },
     { "edit.cut", cmd_cut }, { "edit.copy", cmd_copy }, { "edit.paste", cmd_paste },
     { "select.all", cmd_selall },
@@ -4577,6 +4677,13 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Delete Comment")), 0, "review.deleteComment");
     nmadd(NM_ITEM, L1(T("Previous Comment")), 0, "review.previousComment");
     nmadd(NM_ITEM, L1(T("Next Comment")), 0, "review.nextComment");
+    nmadd(NM_ITEM, L1(T("Track Changes")), 0, "review.trackChanges");
+    nmadd(NM_ITEM, L1(T("Accept This Change")), 0, "review.accept?one");
+    nmadd(NM_ITEM, L1(T("Accept All Changes")), 0, "review.accept?all");
+    nmadd(NM_ITEM, L1(T("Reject This Change")), 0, "review.reject?one");
+    nmadd(NM_ITEM, L1(T("Reject All Changes")), 0, "review.reject?all");
+    nmadd(NM_ITEM, L1(T("Previous Change")), 0, "review.previousChange");
+    nmadd(NM_ITEM, L1(T("Next Change")), 0, "review.nextChange");
     nmadd(NM_TITLE, L1(T("Insert")), 0, 0);
     nmadd(NM_ITEM, L1(T("Insert Footnote")), 0, "references.footnote");
     nmadd(NM_ITEM, L1(T("Insert Endnote")), 0, "references.endnote");
