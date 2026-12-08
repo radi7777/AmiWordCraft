@@ -615,9 +615,21 @@ static BOOL open_ecs(ULONG want_id)
         id = HIRESLACE_KEY;
         h = 400;
     }
+    w = 640;
+    {   /* Groesse wie in den Overscan-Prefs (Text-Overscan), sonst passt das Bild nicht auf den Monitor */
+        struct Rectangle r;
+        if (QueryOverscan(id, &r, OSCAN_TEXT)) {
+            w = r.MaxX - r.MinX + 1;
+            h = r.MaxY - r.MinY + 1;
+        }
+        if (w < 320) w = 640;
+        if (h < 200) h = 400;
+        w &= ~15;                       /* Puffer arbeitet in 16-Pixel-Worten */
+    }
     scr = OpenScreenTags(NULL,
         SA_DisplayID, id,
-        SA_Width, 640, SA_Height, h, SA_Depth, 2,
+        SA_Width, w, SA_Height, h, SA_Depth, 2,
+        SA_Overscan, OSCAN_TEXT,
         SA_Colors32, (ULONG)pal,
         SA_Quiet, TRUE, SA_ShowTitle, FALSE,
         SA_Type, CUSTOMSCREEN, SA_Draggable, FALSE,
