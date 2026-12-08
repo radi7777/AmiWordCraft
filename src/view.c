@@ -726,6 +726,12 @@ static void draw_marker(Para *p, LONG base)
     }
 }
 
+/* Papier: Seitenfarbe nur auf dem RTG-Bildschirm (Word druckt sie auch nicht) */
+static LONG paper(void)
+{
+    return D->pagecolor && gfx_mode == GFX_RTG && !printing && !pdf_on ? GFX_RGB(D->pagecolor & 0xFFFFFF) : C_PAPER;
+}
+
 /* Rahmen/Schattierung: gleiche Nachbarn bilden einen Kasten (wie Word) */
 static BOOL same_box(Para *p, Para *q)
 {
@@ -777,9 +783,9 @@ static void draw_line(LONG pi, LONG l)
     page_clip();
     if (p->tbl) {                       /* nur das Zellinnere, Rahmen bleiben */
         LONG x0 = textx + view_tw(p->cx) + 1, x1 = textx + view_tw(p->cx + p->cw);
-        gfx_fill(x0, y, x1 - x0, lh, C_PAPER);
+        gfx_fill(x0, y, x1 - x0, lh, paper());
     } else
-        gfx_fill(textx - 4 - BPAD, y, textw + 8 + caretw + 2 * BPAD, lh, C_PAPER);
+        gfx_fill(textx - 4 - BPAD, y, textw + 8 + caretw + 2 * BPAD, lh, paper());
     if (!p->tbl && (p->bdr || p->shd))
         draw_box(pi, l, y, lh);
     dirty(y, y + lh);
@@ -942,7 +948,14 @@ static void draw_pages(LONG y0, LONG y1)
         LONG t = sy(pg * pstride);
         if (pg < 0 || pg >= npages || t >= y1 || t + pageh + 2 <= y0)
             continue;
-        gfx_fill(pagex, t, pagew, pageh, C_PAPER);
+        gfx_fill(pagex, t, pagew, pageh, paper());
+        if (D->pgborder) {              /* Seitenrahmen 24 pt vom Blattrand */
+            LONG o = view_tw(480), lw = view_tw(10) > 1 ? view_tw(10) : 1;
+            gfx_fill(pagex + o, t + o, pagew - 2 * o, lw, C_TEXT);
+            gfx_fill(pagex + o, t + pageh - o - lw, pagew - 2 * o, lw, C_TEXT);
+            gfx_fill(pagex + o, t + o, lw, pageh - 2 * o, C_TEXT);
+            gfx_fill(pagex + pagew - o - lw, t + o, lw, pageh - 2 * o, C_TEXT);
+        }
         if (rtg && !printing) {
             gfx_fill(pagex + pagew, t + 3, 2, pageh, C_SHADOW);
             gfx_fill(pagex + 3, t + pageh, pagew - 1, 2, C_SHADOW);

@@ -154,6 +154,8 @@ typedef struct Doc {
     int      pagenum;           /* Seitenzahlen in der Fusszeile */
     char    *hf[2];             /* Kopf-/Fusszeile (UTF-8): "links\tMitte\trechts", NULL = keine */
     int      titlepg;           /* erste Seite anders: ohne Kopf-/Fusszeile und Seitenzahl */
+    uint32_t pagecolor;         /* Seitenfarbe 0x01RRGGBB (nur Bildschirm, wie Word), 0 = weiss */
+    int      pgborder;          /* Seitenrahmen: Kasten 24 pt vom Blattrand */
     int32_t  pg_w, pg_h;        /* Seite in Twips (A4 hoch: 11906 x 16838) */
     int32_t  m_t, m_b, m_l, m_r;/* Raender in Twips */
 } Doc;

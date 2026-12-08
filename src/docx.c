@@ -671,6 +671,11 @@ static void read_sect(R *r, Xml *x, const char *wp)
             if (xml_is(t.name, wp, "pgSz")) {
                 int w = ival(&t, wp, "w", 0), h = ival(&t, wp, "h", 0);
                 if (w > 1000 && h > 1000 && w < 32000 && h < 32000) { r->pg->pg_w = w; r->pg->pg_h = h; }
+            } else if (xml_is(t.name, wp, "top") || xml_is(t.name, wp, "left") ||
+                       xml_is(t.name, wp, "bottom") || xml_is(t.name, wp, "right")) {
+                const char *v = wval(&t, wp, "val");     /* nur in w:pgBorders */
+                if (v && strcmp(v, "none") && strcmp(v, "nil"))
+                    r->pg->pgborder = 1;
             } else if (xml_is(t.name, wp, "titlePg")) {
                 r->pg->titlepg = onoff(&t, wp);
             } else if (xml_is(t.name, wp, "pgMar")) {
@@ -749,6 +754,10 @@ static void read_body(R *r, char *s, int32_t len)
             }
             if (xml_is(n, wp, "document") || xml_is(n, NULL, "document")) {
                 wprefix(&t, wp, sizeof(wp));
+            } else if (xml_is(n, wp, "background")) {
+                const char *v = wval(&t, wp, "color");
+                uint32_t c = hexcolor(v);
+                r->pg->pagecolor = v && strcmp(v, "auto") && c != 0xFFFFFF ? 0x01000000 | c : 0;
             } else if (xml_is(n, wp, "body")) {
                 in_body = 1;
             } else if (!in_body) {
@@ -1016,6 +1025,8 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     pg->m_t = pg->m_b = pg->m_l = pg->m_r = 1440;
     pg->pagenum = 0;
     pg->titlepg = 0;
+    pg->pagecolor = 0;
+    pg->pgborder = 0;
     pg->lossy = 0;
     pg->hf[0] = pg->hf[1] = NULL;
     if (!r)
@@ -1360,7 +1371,13 @@ static void w_document(SB *s, Doc *d, int *nnum)
     sb_s(s, XHDR "<w:document xmlns:w=\"" W_NS "\" xmlns:r=\"" R_NS "\""
              " xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\""
              " xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\""
-             " xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><w:body>");
+             " xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">");
+    if (d->pagecolor) {
+        char b[48];
+        sprintf(b, "<w:background w:color=\"%06lX\"/>", (unsigned long)(d->pagecolor & 0xFFFFFF));
+        sb_s(s, b);
+    }
+    sb_s(s, "<w:body>");
     for (i = 0; i < d->n; i++) {
         const Para *p = d->p[i];
         if (p->tbl) {                   /* Tabelle, Zeile, Zelle oeffnen */
@@ -1470,6 +1487,12 @@ static void w_document(SB *s, Doc *d, int *nnum)
     sb_i(s, " w:right=\"%ld\"", (long)d->m_r);
     sb_i(s, " w:bottom=\"%ld\"", (long)d->m_b);
     sb_i(s, " w:left=\"%ld\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/>", (long)d->m_l);
+    if (d->pgborder)
+        sb_s(s, "<w:pgBorders w:offsetFrom=\"page\">"
+                "<w:top w:val=\"single\" w:sz=\"4\" w:space=\"24\" w:color=\"auto\"/>"
+                "<w:left w:val=\"single\" w:sz=\"4\" w:space=\"24\" w:color=\"auto\"/>"
+                "<w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"24\" w:color=\"auto\"/>"
+                "<w:right w:val=\"single\" w:sz=\"4\" w:space=\"24\" w:color=\"auto\"/></w:pgBorders>");
     if (d->titlepg && (d->hf[0] || d->hf[1] || d->pagenum))
         sb_s(s, "<w:titlePg/>");
     sb_s(s, "</w:sectPr></w:body></w:document>");
@@ -1640,7 +1663,10 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     ok &= add_sb(z, "word/styles.xml", &s);
     w_numbering(&s, nnum);
     ok &= add_sb(z, "word/numbering.xml", &s);
-    sb_s(&s, XHDR "<w:settings xmlns:w=\"" W_NS "\"><w:defaultTabStop w:val=\"709\"/>"
+    sb_s(&s, XHDR "<w:settings xmlns:w=\"" W_NS "\">");
+    if (d->pagecolor)
+        sb_s(&s, "<w:displayBackgroundShape/>");
+    sb_s(&s, "<w:defaultTabStop w:val=\"709\"/>"
              "<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat>"
              "</w:settings>");
     ok &= add_sb(z, "word/settings.xml", &s);

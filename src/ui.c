@@ -360,7 +360,8 @@ static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im R
 static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
 static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x;
-static ULONG last_shd = 0x01D9D9D9;     /* Schattierungsknopf: zuletzt gewaehlte Farbe */
+static ULONG last_shd = 0x01D9D9D9;
+static LONG pc_x, pc_y;                 /* Klappliste Seitenfarbe */     /* Schattierungsknopf: zuletzt gewaehlte Farbe */
 
 /* ---------- Reiter Einfuegen, Layout, Ansicht ---------- */
 static LONG grp_x, grp_rl;
@@ -526,6 +527,25 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         spin(x, r2, lw, T("After:"), nb, "para.spacing?a-", "para.spacing?a+");
         x = w;
         grp_end(&x, N_("Paragraph"));
+        break;
+    case TAB_DESIGN:
+        {                                   /* Seitenfarbe: Farbfeld, Seitenrahmen: Kasten */
+            LONG s = fui->lineh - 4;
+            w = text_btn(fui, x + s + 8, r1, T("Page Color"), "design.pageColor", FALSE, FALSE);
+            rfill(x + 2, r1 + 2, s, s, C_UIDIM);
+            rfill(x + 3, r1 + 3, s - 2, s - 2, D->pagecolor ? GFX_RGB(D->pagecolor & 0xFFFFFF) : C_PAPER);
+            radd(x, r1, w - x, fui->lineh + 2, "design.pageColor");
+            pc_x = x;
+            pc_y = r1 + fui->lineh + 2;
+            gw = text_btn(fui, x + s + 8, r2, T("Page Borders"), "design.pageBorders", D->pgborder, FALSE);
+            rfill(x + 2, r2 + 2, s, 1, C_UITEXT);
+            rfill(x + 2, r2 + 1 + s, s, 1, C_UITEXT);
+            rfill(x + 2, r2 + 2, 1, s, C_UITEXT);
+            rfill(x + 1 + s, r2 + 2, 1, s, C_UITEXT);
+            radd(x, r2, gw - x, fui->lineh + 2, "design.pageBorders");
+            x = w > gw ? w : gw;
+        }
+        grp_end(&x, N_("Page Background"));
         break;
     case TAB_REFS:
         {                                   /* Verzeichnis-Symbol: Zeilen mit Punkten */
@@ -2966,6 +2986,27 @@ static void set_shading(ULONG rgb)
     view_flush();
 }
 static void cmd_shading(void) { set_shading(last_shd); }
+static void cmd_pagecolor(void)
+{
+    LONG i, w = 0, r, n = sizeof(scolors) / sizeof(scolors[0]);
+    for (i = 0; i < n; i++)
+        if (font_textw(fui, T(scolors[i].n)) > w)
+            w = font_textw(fui, T(scolors[i].n));
+    r = popup(pc_x, pc_y, w + fui->lineh + 20, n, -1, shd_item);
+    if (r < 0)
+        return;
+    D->pagecolor = r ? 0x01000000 | scolors[r].rgb : 0;
+    D->modified = 1;
+    ar_touch();
+    ui_draw_all();
+}
+static void cmd_pageborders(void)
+{
+    D->pgborder = !D->pgborder;
+    D->modified = 1;
+    ar_touch();
+    ui_draw_all();
+}
 static void cmd_shadepick(void)
 {
     LONG i, w = 0, r, n = sizeof(scolors) / sizeof(scolors[0]);
@@ -3152,6 +3193,8 @@ static void load_into(const char *path)
         D->m_t = pg.m_t; D->m_b = pg.m_b; D->m_l = pg.m_l; D->m_r = pg.m_r;
         D->pagenum = pg.pagenum;
         D->titlepg = pg.titlepg;
+        D->pagecolor = pg.pagecolor;
+        D->pgborder = pg.pgborder;
         doc_set_hf(D, 0, pg.hf[0]);
         doc_set_hf(D, 1, pg.hf[1]);
         free(pg.hf[0]);
@@ -3171,6 +3214,8 @@ static void load_into(const char *path)
         frag_free(f);
         D->enc = enc;
         D->titlepg = 0;
+        D->pagecolor = 0;
+        D->pgborder = 0;
         doc_set_hf(D, 0, NULL);
         doc_set_hf(D, 1, NULL);
     } else {
@@ -3413,7 +3458,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.bold", cmd_bold }, { "format.italic", cmd_italic },
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
     { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
-    { "para.sort", cmd_sort }, { "para.borders", cmd_borders }, { "para.bottomBorder", cmd_border_bottom },
+    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "para.borders", cmd_borders }, { "para.bottomBorder", cmd_border_bottom },
     { "para.shading", cmd_shading }, { "para.shadingPicker", cmd_shadepick }, { "layout.differentFirstPage", cmd_titlepg }, { "insert.textFromFile", cmd_insert_file },
     { "format.allCaps", cmd_caps }, { "format.smallCaps", cmd_scaps },
     { "format.doubleUnderline", cmd_dunder }, { "format.doubleStrikethrough", cmd_dstrike },
@@ -3536,6 +3581,8 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Edit Footer")), 0, "insert.footer");
     nmadd(NM_ITEM, L1(T("Page numbering")), 0, "insert.pageNumber");
     nmadd(NM_ITEM, L1(T("Different First Page")), 0, "layout.differentFirstPage");
+    nmadd(NM_ITEM, L1(T("Page Color")), 0, "design.pageColor");
+    nmadd(NM_ITEM, L1(T("Page Borders")), 0, "design.pageBorders");
     nmadd(NM_ITEM, L1(T("Insert Picture")), 0, "insert.picture");
     nmadd(NM_ITEM, L1(T("Symbol")), 0, "insert.symbol");
     nmadd(NM_ITEM, L1(T("Nonbreaking Space")), 0, "text.nbsp");

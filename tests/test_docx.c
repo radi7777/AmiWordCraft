@@ -240,8 +240,17 @@ int main(int argc, char **argv)
         e->p[0]->bdr = BD_BOX;
         e->p[0]->shd = 0x01D9D9D9;
         e->p[1]->bdr = BD_BOTTOM;
+        e->pagecolor = 0x01FFF2CC;
+        e->pgborder = 1;
         b = docx_write(e, &len);
         g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(pg.pagecolor == 0x01FFF2CC && pg.pgborder == 1);
+        if (argc > 1 && b) {
+            char path[300];
+            FILE *o;
+            sprintf(path, "%.280s.bd.docx", argv[1]);
+            if ((o = fopen(path, "wb"))) { fwrite(b, 1, len, o); fclose(o); }
+        }
         CHECK(g && g->n == 3 && g->p[0]->bdr == BD_BOX && g->p[0]->shd == 0x01D9D9D9 &&
               g->p[1]->bdr == BD_BOTTOM && !g->p[1]->shd && !g->p[2]->bdr);
         frag_free(g);

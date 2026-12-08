@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 293
+#define TR_N 296
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -173,7 +173,10 @@ static const char *const tr_en[TR_N] = {
     "Outside Borders",
     "PDF document (*.pdf)",
     "Page",
+    "Page Background",
+    "Page Borders",
     "Page Break",
+    "Page Color",
     "Page Number",
     "Page Setup",
     "Page Width",
@@ -468,7 +471,10 @@ static const char *const tr_de[TR_N] = {
     "Au\303\237enrahmen",
     "PDF-Dokument (*.pdf)",
     "Seite",
+    "Seitenhintergrund",
+    "Seitenrahmen",
     "Seitenumbruch",
+    "Seitenfarbe",
     "Seitenzahl",
     "Seite einrichten",
     "Seitenbreite",
