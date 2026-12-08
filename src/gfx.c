@@ -66,14 +66,39 @@ static const struct { UBYTE c; ULONG std, hi; } hc_tab[] = {
     { C_UIDIM, 0xFF616161, 0xFF4A4A4A }, { C_BTNON, 0xFFC5D7EE, 0xFFA9C4EA },
     { C_SELBG, 0xFFC6DAF6, 0xFFA6C4F0 },
 };
-BOOL gfx_hicontrast;
+BOOL gfx_hicontrast, gfx_dark;
+/* Dunkler Modus: nur die Oberflaeche, die Seite bleibt weiss (wie Word mit weisser Seite) */
+static const struct { UBYTE c; ULONG v; } dk_tab[] = {
+    { C_CHROME, 0xFF292929 }, { C_CANVAS, 0xFF1B1B1B }, { C_UITEXT, 0xFFE8E8E8 },
+    { C_UIDIM, 0xFFA8A8A8 }, { C_ACCENT, 0xFF6CA6F0 }, { C_SEP, 0xFF4A4A4A },
+    { C_SHADOW, 0xFF0A0A0A }, { C_STATUS, 0xFF292929 }, { C_BTNON, 0xFF2F4F78 },
+    { C_THUMB, 0xFF6A6A6A }, { C_SIDE, 0xFF1F3A7A }, { C_SIDEHOT, 0xFF3355A8 },
+    { C_SIDEDIM, 0xFF6F82B8 }, { C_FIELD, 0xFF3A3A3A },
+};
+static ULONG std_col[C_NUM];
 
-void gfx_contrast(BOOL on)
+static void apply_cols(void)
 {
     LONG i;
+    if (!std_col[C_PAPER])
+        memcpy(std_col, rtg_col, sizeof(std_col));
+    memcpy(rtg_col, std_col, sizeof(rtg_col));
+    if (gfx_hicontrast)
+        for (i = 0; i < (LONG)(sizeof(hc_tab) / sizeof(hc_tab[0])); i++)
+            rtg_col[hc_tab[i].c] = hc_tab[i].hi;
+    if (gfx_dark)
+        for (i = 0; i < (LONG)(sizeof(dk_tab) / sizeof(dk_tab[0])); i++)
+            rtg_col[dk_tab[i].c] = dk_tab[i].v;
+}
+void gfx_contrast(BOOL on)
+{
     gfx_hicontrast = on;
-    for (i = 0; i < (LONG)(sizeof(hc_tab) / sizeof(hc_tab[0])); i++)
-        rtg_col[hc_tab[i].c] = on ? hc_tab[i].hi : hc_tab[i].std;
+    apply_cols();
+}
+void gfx_darkmode(BOOL on)
+{
+    gfx_dark = on;
+    apply_cols();
 }
 
 /* ECS-Index: 0 Hellgrau, 1 Schwarz, 2 Weiss, 3 Blau */

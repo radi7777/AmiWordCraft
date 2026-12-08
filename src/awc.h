@@ -59,7 +59,8 @@ void gfx_noclip(void);
 void gfx_fill(LONG x, LONG y, LONG w, LONG h, LONG col);
 void gfx_flush(LONG x, LONG y, LONG w, LONG h);
 void gfx_target(ULONG *buf, LONG w, LONG h);
-extern BOOL gfx_hicontrast;
+extern BOOL gfx_hicontrast, gfx_dark;
+void gfx_darkmode(BOOL on);   /* RTG: dunkle Oberflaeche, Seite bleibt weiss */
 void gfx_contrast(BOOL on);  /* RTG: dunklere Grautoene fuer Ribbon, Hintergrund, Linien */    /* Drucken: in ARGB-Puffer zeichnen, NULL = Bildschirm */
 /* Rechteck um dy Zeilen verschieben (Puffer + Bildschirm, Blitter) */
 void gfx_scroll(LONG x, LONG y, LONG w, LONG h, LONG dy);

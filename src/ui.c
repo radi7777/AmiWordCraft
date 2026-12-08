@@ -674,6 +674,8 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         if (gfx_mode == GFX_RTG) {
             gw = text_btn(fui, x, r2, T("High Contrast"), "view.contrast", gfx_hicontrast, FALSE);
             if (gw > w) w = gw;
+            gw = text_btn(fui, gw + 4, r2, T("Dark Mode"), "view.darkMode", gfx_dark, FALSE);
+            if (gw > w) w = gw;
         }
         x = w;
         grp_end(&x, N_("Display"));
@@ -954,7 +956,7 @@ static void draw_ribbon_(LONG mask)
                 }
                 gfx_clip(bx + 2, r1, bx + bw - 2, r1 + bh);
                 font_text(pf, bx + 4, r1 + 3, gal[i].st == ST_TITLE ? "AaBb" : "AaBbCcDd",
-                          ST_IS_HEAD(gal[i].st) ? C_HEADING : C_UITEXT,
+                          ST_IS_HEAD(gal[i].st) ? (gfx_dark ? GFX_RGB(0x8CB8EC) : C_HEADING) : C_UITEXT,
                           ST_IS_HEAD(gal[i].st) ? -1 : C_CHROME);
                 font_text(fui, bx + (bw - font_textw(fui, n)) / 2, r1 + bh - u - 2, n, C_UITEXT, C_CHROME);
                 gfx_noclip();
@@ -3806,6 +3808,19 @@ static void cmd_ruler(void)
     ui_draw_all();
 }
 
+static void cmd_dark(void)
+{
+    gfx_darkmode(!gfx_dark);
+    if (gfx_dark)
+        SetVar((STRPTR)"AmiWordCraft/dark", (STRPTR)"1", -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+    else {
+        DeleteVar((STRPTR)"AmiWordCraft/dark", GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+        DeleteVar((STRPTR)"AmiWordCraft/dark", GVF_GLOBAL_ONLY);
+    }
+    view_draw_all();
+    ui_draw_all();
+}
+
 /* Einstellung bleibt in ENVARC:AmiWordCraft/contrast */
 static void cmd_contrast(void)
 {
@@ -4277,7 +4292,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
     { "para.dialog", cmd_paradlg }, { "para.keep", cmd_keep },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
-    { "view.ruler", cmd_ruler }, { "view.screenMode", cmd_screenmode }, { "view.contrast", cmd_contrast }, { "view.printLayout", cmd_nothing },
+    { "view.ruler", cmd_ruler }, { "view.screenMode", cmd_screenmode }, { "view.contrast", cmd_contrast }, { "view.darkMode", cmd_dark }, { "view.printLayout", cmd_nothing },
     { "view.navigationPane", cmd_navpane }, { "nav.find", nav_find }, { "nav.replace", nav_replace },
 };
 
@@ -4455,8 +4470,10 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1("100%"), 0, "view.zoom100");
     nmadd(NM_ITEM, L1(T("Page Width")), 0, "view.pageWidth");
     nmadd(NM_ITEM, L1(T("One Page")), 0, "view.onePage");
-    if (gfx_mode == GFX_RTG)
+    if (gfx_mode == GFX_RTG) {
         nmadd(NM_ITEM, L1(T("High Contrast")), 0, "view.contrast");
+        nmadd(NM_ITEM, L1(T("Dark Mode")), 0, "view.darkMode");
+    }
     nmadd(NM_ITEM, L1(T("Screen Mode...")), 0, "view.screenMode");
     nmadd(NM_TITLE, L1(T("Help")), 0, 0);
     nmadd(NM_ITEM, L1(T("Check for Updates...")), 0, "help.checkUpdates");
