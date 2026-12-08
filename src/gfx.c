@@ -252,14 +252,14 @@ static inline void ecs_row(LONG y, LONG x, ULONG mask, LONG c)
             r0[k] = (r0[k] & ~a_) | (f_ & c0) | (m_ & h0); \
             r1[k] = (r1[k] & ~a_) | (f_ & c1) | (m_ & h1); } } while (0)
 
-static void ecs_glyph(LONG x, LONG y, Glyph *g, LONG c, LONG mid)
+/* ein 32 Pixel breiter Streifen eines Glyphs (h+1 Zeilen) */
+static void ecs_strip(LONG x, LONG y, LONG h, LONG gw, const ULONG *mf, const ULONG *mm, LONG c, LONG mid)
 {
-    LONG j, wi = x >> 4, sh = x & 15, gw = g->w > 32 ? 32 : g->w;
+    LONG j, wi = x >> 4, sh = x & 15;
     UWORD c0 = c & 1 ? 0xFFFF : 0, c1 = c & 2 ? 0xFFFF : 0;
     UWORD h0 = mid & 1 ? 0xFFFF : 0, h1 = mid & 2 ? 0xFFFF : 0;
-    ULONG *mf = mid >= 0 ? g->m_full : g->m_mono, *mm = g->m_mid;
     if (x < cx0 || x + gw > cx1) {          /* Rand: langsamer Weg mit Clip */
-        for (j = 0; j <= g->h; j++) {
+        for (j = 0; j <= h; j++) {
             LONG yy = y + j;
             if (yy < cy0 || yy >= cy1)
                 continue;
@@ -269,7 +269,7 @@ static void ecs_glyph(LONG x, LONG y, Glyph *g, LONG c, LONG mid)
         }
         return;
     }
-    for (j = 0; j <= g->h; j++) {
+    for (j = 0; j <= h; j++) {
         LONG yy = y + j;
         ULONG f, m;
         UWORD *r0, *r1;
@@ -288,6 +288,16 @@ static void ecs_glyph(LONG x, LONG y, Glyph *g, LONG c, LONG mid)
             if (sh)
                 PUT2(2, f << (16 - sh), m << (16 - sh));
         }
+    }
+}
+
+static void ecs_glyph(LONG x, LONG y, Glyph *g, LONG c, LONG mid)
+{
+    LONG k, n = g->h + 1, ns = GLYPH_NS(g);
+    ULONG *mf = mid >= 0 ? g->m_full : g->m_mono, *mm = g->m_mid;
+    for (k = 0; k < ns; k++) {
+        LONG gw = g->w - 32 * k;
+        ecs_strip(x + 32 * k, y, g->h, gw > 32 ? 32 : gw, mf + k * n, mm + k * n, c, mid);
     }
 }
 

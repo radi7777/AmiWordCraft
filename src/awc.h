@@ -81,6 +81,7 @@ typedef struct Glyph {
     ULONG *m_mid;           /*      Halbton (Kantenglaettung, Deflicker) */
     ULONG *m_mono;          /*      einfarbig, wenn kein Halbton passt */
 } Glyph;
+#define GLYPH_NS(g) (((g)->w + 31) >> 5)    /* ECS: Streifen zu 32 Pixeln je Maske */
 
 typedef struct Font {
     UBYTE *data;

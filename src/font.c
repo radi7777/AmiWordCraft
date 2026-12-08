@@ -78,7 +78,7 @@ static void drop_file(UBYTE *d)
  * werden deshalb je Font/Groesse/Modus neben der TTF gespeichert:
  *   fonts/SourceSans3-Regular-14.ecs1   (ECS, Deflicker an)
  *   fonts/SourceSans3-Regular-16.rgb    (RTG)
- * Format (big endian): "AWG2", LONG Anzahl, je Glyph:
+ * Format (big endian): "AWG3", LONG Anzahl, je Glyph:
  *   UWORD c, UBYTE hat_daten, UBYTE 0, WORD w,h,xoff,yoff, LONG adv, Daten
  *   Daten: RTG w*h Bytes, ECS 3*(h+1) LONGs */
 static void glyph_free(Glyph *g);
@@ -123,7 +123,7 @@ static LONG gdata(Font *f, Glyph *g)
 {
     if (!g->w)
         return 0;
-    return f->mode == GFX_RTG ? g->w * g->h : 3 * (g->h + 1) * 4;
+    return f->mode == GFX_RTG ? g->w * g->h : 3 * (g->h + 1) * GLYPH_NS(g) * 4;
 }
 
 static void cache_load(Font *f)
@@ -132,6 +132,7 @@ static void cache_load(Font *f)
     BPTR fh;
     LONG len, n, i;
     UBYTE *d, *p, *e;
+    BOOL old;
     cache_name(f, name);
     if (!(fh = Open((STRPTR)name, MODE_OLDFILE)))
         return;
@@ -146,7 +147,10 @@ static void cache_load(Font *f)
     if (!d)
         return;
     e = d + len;
-    if (memcmp(d, "AWG2", 4))
+    /* AWG2: ECS-Masken nur 32 Pixel breit; breitere Glyphen waren abgeschnitten
+       und werden verworfen (neu gerastert), der Rest passt unveraendert */
+    old = !memcmp(d, "AWG2", 4);
+    if (!old && memcmp(d, "AWG3", 4))
         goto out;
     n = *(LONG *)(d + 4);
     p = d + 8;
@@ -164,6 +168,11 @@ static void cache_load(Font *f)
         if (!has)
             g->w = g->h = 0;
         sz = gdata(f, g);
+        if (old && f->mode != GFX_RTG && g->w > 32) {
+            p += 3 * (g->h + 1) * 4;
+            FreeVec(g);
+            continue;
+        }
         if (p + sz > e) {
             FreeVec(g);
             break;
@@ -179,8 +188,8 @@ static void cache_load(Font *f)
                 g->cov = m;
             else {
                 g->m_full = (ULONG *)m;
-                g->m_mid = g->m_full + g->h + 1;
-                g->m_mono = g->m_full + 2 * (g->h + 1);
+                g->m_mid = g->m_full + (g->h + 1) * GLYPH_NS(g);
+                g->m_mono = g->m_full + 2 * (g->h + 1) * GLYPH_NS(g);
             }
             p += sz;
         }
@@ -209,7 +218,7 @@ static void cache_save(Font *f)
         }
     if (!(d = AllocVec(len, MEMF_ANY)))
         return;
-    memcpy(d, "AWG2", 4);
+    memcpy(d, "AWG3", 4);
     *(LONG *)(d + 4) = n;
     p = d + 8;
     for (i = 0; i < 65536; i++) {
@@ -318,38 +327,43 @@ void font_free(Font *f)
     FreeVec(f);
 }
 
+/* ECS-Masken: je 32 Pixel ein Streifen aus h+1 Zeilen (Streifen nacheinander) */
 static void make_masks(Glyph *g, const UBYTE *cov, LONG w, LONG h)
 {
-    LONG n = h + 1, x, y, ww = w > 32 ? 32 : w;
-    ULONG *m = AllocVec(n * 3 * sizeof(ULONG), MEMF_ANY | MEMF_CLEAR);
+    LONG n = h + 1, ns = (w + 31) >> 5, x, y, k;
+    ULONG *m = AllocVec(n * ns * 3 * sizeof(ULONG), MEMF_ANY | MEMF_CLEAR);
     if (!m)
         return;
     g->m_full = m;
-    g->m_mid = m + n;
-    g->m_mono = m + 2 * n;
+    g->m_mid = m + n * ns;
+    g->m_mono = m + 2 * n * ns;
     for (y = 0; y < h; y++) {
         const UBYTE *s = cov + y * w;
-        for (x = 0; x < ww; x++) {
-            ULONG bit = 0x80000000UL >> x;
+        for (x = 0; x < w; x++) {
+            LONG o = (x >> 5) * n + y;
+            ULONG bit = 0x80000000UL >> (x & 31);
             UBYTE a = s[x];
             if (a >= 150)
-                g->m_full[y] |= bit;
+                g->m_full[o] |= bit;
             else if (a >= 60)
-                g->m_mid[y] |= bit;
+                g->m_mid[o] |= bit;
             if (a >= 110)
-                g->m_mono[y] |= bit;
+                g->m_mono[o] |= bit;
         }
     }
     if (!font_deflicker)
         return;
-    for (y = 0; y < h; y++) {
-        ULONG up = y ? (g->m_full[y - 1] | g->m_mid[y - 1]) : 0;
-        ULONG dn = g->m_full[y + 1] | g->m_mid[y + 1];
-        ULONG thin = g->m_full[y] & ~up & ~dn;
-        g->m_mid[y + 1] |= thin;
-        up = y ? g->m_mono[y - 1] : 0;
-        thin = g->m_mono[y] & ~up & ~g->m_mono[y + 1];
-        g->m_mono[y + 1] |= thin;
+    for (k = 0; k < ns; k++) {
+        ULONG *mf = g->m_full + k * n, *mm = g->m_mid + k * n, *mo = g->m_mono + k * n;
+        for (y = 0; y < h; y++) {
+            ULONG up = y ? (mf[y - 1] | mm[y - 1]) : 0;
+            ULONG dn = mf[y + 1] | mm[y + 1];
+            ULONG thin = mf[y] & ~up & ~dn;
+            mm[y + 1] |= thin;
+            up = y ? mo[y - 1] : 0;
+            thin = mo[y] & ~up & ~mo[y + 1];
+            mo[y + 1] |= thin;
+        }
     }
 }
 
