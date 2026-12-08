@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 301
+#define TR_N 304
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -42,6 +42,8 @@ static const char *const tr_en[TR_N] = {
     "Clear All Formatting",
     "Clipboard",
     "Contents",
+    "Convert Text to Table",
+    "Convert to Text",
     "Copies:",
     "Copy",
     "Could not check for updates:\012{error}",
@@ -61,6 +63,7 @@ static const char *const tr_en[TR_N] = {
     "Different First Page",
     "Discard",
     "Display",
+    "Distribute Columns",
     "Do you want to save your changes?",
     "Document1",
     "Documents you open will show up here.",
@@ -345,6 +348,8 @@ static const char *const tr_de[TR_N] = {
     "Alle Formatierungen l\303\266schen",
     "Zwischenablage",
     "Inhalt",
+    "Text in Tabelle umwandeln",
+    "In Text umwandeln",
     "Kopien:",
     "Kopieren",
     "Die Update-Suche ist fehlgeschlagen:\012{error}",
@@ -364,6 +369,7 @@ static const char *const tr_de[TR_N] = {
     "Andere erste Seite",
     "Verwerfen",
     "Anzeige",
+    "Spalten verteilen",
     "M\303\266chten Sie die \303\204nderungen speichern?",
     "Dokument1",
     "Ge\303\266ffnete Dokumente werden hier angezeigt.",

@@ -471,6 +471,30 @@ int main(void)
         CHECK(e->n == 9);
         doc_free(e);
     }
+    /* Text -> Tabelle -> Text, Spalten verteilen */
+    {
+        Doc *e = doc_new();
+        type(e, "a\tb\tc");
+        doc_enter(e);
+        type(e, "d\te");
+        doc_enter(e);
+        type(e, "danach");
+        doc_set_caret(e, P(0, 0), 0);
+        doc_set_caret(e, P(1, 3), 1);
+        CHECK(doc_text_to_table(e) && e->n == 7 && e->p[0]->tbl && e->p[5]->tbl && !e->p[6]->tbl);
+        CHECK(e->p[2]->len == 1 && e->p[2]->t[0] == 'c' && e->p[5]->len == 0 && e->p[4]->row == 1 && e->p[4]->col == 1);
+        e->p[0]->cw = 1000; e->p[3]->cw = 1000;
+        e->p[1]->cx = e->p[4]->cx = 1000;
+        doc_set_caret(e, P(1, 0), 0);
+        CHECK(doc_table_distribute(e) && abs(e->p[0]->cw - e->p[1]->cw) <= 1 && e->p[1]->cx == e->p[4]->cx && e->p[0]->cw > 1000);
+        CHECK(doc_table_to_text(e) && e->n == 3 && !e->p[0]->tbl && e->p[0]->len == 5 && e->p[1]->len == 4 && e->p[1]->t[3] == '\t');
+        doc_undo(e);
+        CHECK(e->n == 7 && e->p[0]->tbl);
+        doc_undo(e);
+        doc_undo(e);
+        CHECK(e->n == 3 && !e->p[0]->tbl && e->p[0]->len == 5);
+        doc_free(e);
+    }
     printf("doc: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

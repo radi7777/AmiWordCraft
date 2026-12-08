@@ -500,6 +500,11 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             gw = text_btn(fui, w + 4, r2, T("Insert Right"), "table.insertRight", FALSE, FALSE);
             w = i > gw ? i : gw;
             x = gfx_mode == GFX_ECS ? w : del_btn(w + 4, r1);
+            if (gfx_mode == GFX_RTG) {          /* genug Platz: Verteilen und Umwandeln */
+                w = text_btn(fui, x + 8, r1, T("Distribute Columns"), "table.distributeColumns", FALSE, FALSE);
+                gw = text_btn(fui, x + 8, r2, T("Convert to Text"), "table.toText", FALSE, FALSE);
+                x = w > gw ? w : gw;
+            }
             grp_end(&x, N_("Rows & Columns"));
         }
         break;
@@ -2275,14 +2280,24 @@ static void cmd_zoompick(void)
 
 /* ---------- Tabellen ---------- */
 /* Raster wie Word: Maus ueber die Zellen bestimmt Zeilen x Spalten */
+static void cmd_tbl_fromtext(void)
+{
+    edit(doc_text_to_table);
+    view_draw_all();
+    view_flush();
+}
 static void cmd_table(void)
 {
     enum { GC = 10, GR = 8 };
     LONG cs = gfx_mode == GFX_ECS ? 14 : 18, ih = fui->lineh + 6;
-    LONG w = GC * cs + 12, h = ih + GR * cs + 10, x = table_x, y = table_y, hr = 0, hc = 0, res = 0;
-    BOOL done = FALSE, redraw = TRUE;
+    LONG w = GC * cs + 12, h = ih + GR * cs + 10 + ih, x = table_x, y = table_y, hr = 0, hc = 0, res = 0;
+    LONG fy = ih + GR * cs + 6;         /* Zeile "Text in Tabelle umwandeln" */
+    const char *conv = T("Convert Text to Table");
+    BOOL done = FALSE, redraw = TRUE, hot = FALSE;
     if (D->p[D->caret.p]->tbl)
         return;
+    if (font_textw(fui, conv) + 16 > w)
+        w = font_textw(fui, conv) + 16;
     if (x + w > SW) x = SW - w;
     if (y + h > SH) y = SH - h;
     while (!done) {
@@ -2307,6 +2322,9 @@ static void cmd_table(void)
                     if (!on)
                         gfx_fill(cx + 1, cy + 1, cs - 4, cs - 4, C_PAPER);
                 }
+            gfx_fill(x + 1, y + fy - 2, w - 2, 1, C_UIDIM);
+            gfx_fill(x + 1, y + fy, w - 2, ih - 2, hot ? C_SELBG : C_FIELD);
+            font_text(fui, x + 6, y + fy + 2, conv, hot ? C_SELTEXT : C_UITEXT, hot ? -1 : C_CHROME);
             gfx_flush(x, y, w, h);
             redraw = FALSE;
         }
@@ -2320,18 +2338,30 @@ static void cmd_table(void)
                 nc = mx / cs + 1;
                 nr = my / cs + 1;
             }
+            {
+                LONG ry = m->MouseY - y - fy, rx = m->MouseX - x;
+                BOOL nh = ry >= 0 && ry < ih && rx >= 0 && rx < w;
+                if (nh != hot) {
+                    hot = nh;
+                    redraw = TRUE;
+                }
+            }
             if (cl == IDCMP_MOUSEMOVE && (nr != hr || nc != hc)) {
                 hr = nr;
                 hc = nc;
                 redraw = TRUE;
             } else if (cl == IDCMP_MOUSEBUTTONS && code == SELECTDOWN) {
-                res = nr && nc ? nr * 100 + nc : 0;
+                res = hot ? -1 : nr && nc ? nr * 100 + nc : 0;
                 done = TRUE;
             } else if (cl == IDCMP_VANILLAKEY && code == 27)
                 done = TRUE;
         }
     }
     pop_restore(x, y, w, h);
+    if (res < 0) {
+        cmd_tbl_fromtext();
+        return;
+    }
     if (res) {
         Pos oc = D->caret, oa = D->anchor;
         BOOL was = D->modified;
@@ -2357,6 +2387,22 @@ static void cmd_colright(void) { table_op(TB_COL_RIGHT); }
 static void cmd_delrow(void)   { table_op(TB_DEL_ROW); }
 static void cmd_delcol(void)   { table_op(TB_DEL_COL); }
 static void cmd_deltable(void) { table_op(TB_DEL_TABLE); }
+static void cmd_tbl_totext(void)
+{
+    if (D->p[D->caret.p]->tbl) {
+        edit(doc_table_to_text);
+        view_draw_all();
+        view_flush();
+    }
+}
+static void cmd_tbl_distribute(void)
+{
+    if (D->p[D->caret.p]->tbl) {
+        edit(doc_table_distribute);
+        view_draw_all();
+        view_flush();
+    }
+}
 static void cmd_tabledel(void)
 {
     LONG r;
@@ -3584,6 +3630,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "insert.table", cmd_table }, { "table.insertAbove", cmd_rowabove }, { "table.insertBelow", cmd_rowbelow },
     { "table.insertLeft", cmd_colleft }, { "table.insertRight", cmd_colright }, { "table.delete", cmd_tabledel },
     { "table.deleteRows", cmd_delrow }, { "table.deleteColumns", cmd_delcol }, { "table.deleteTable", cmd_deltable },
+    { "table.toText", cmd_tbl_totext }, { "table.fromText", cmd_tbl_fromtext }, { "table.distributeColumns", cmd_tbl_distribute },
     { "format.changeCase", cmd_case }, { "para.stylePicker", cmd_stylepick }, { "para.heading3", cmd_h3 }, { "view.formattingMarks", cmd_marks },
     { "para.normal", cmd_normal }, { "para.noSpacing", cmd_nosp },
     { "para.heading1", cmd_h1 }, { "para.heading2", cmd_h2 }, { "para.title", cmd_title },
@@ -3718,6 +3765,10 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Delete Rows")), 0, "table.deleteRows");
     nmadd(NM_ITEM, L1(T("Delete Columns")), 0, "table.deleteColumns");
     nmadd(NM_ITEM, L1(T("Delete Table")), 0, "table.deleteTable");
+    nmadd(NM_ITEM, 0, 0, 0);
+    nmadd(NM_ITEM, L1(T("Distribute Columns")), 0, "table.distributeColumns");
+    nmadd(NM_ITEM, L1(T("Convert to Text")), 0, "table.toText");
+    nmadd(NM_ITEM, L1(T("Convert Text to Table")), 0, "table.fromText");
     nmadd(NM_TITLE, L1(T("Format")), 0, 0);
     nmadd(NM_ITEM, L1(T("Bold")), "B", "format.bold");
     nmadd(NM_ITEM, L1(T("Italic")), "I", "format.italic");

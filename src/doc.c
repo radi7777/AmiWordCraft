@@ -2012,3 +2012,150 @@ void doc_replace_all(Doc *d, Frag *f)
     d->modified = 0;
     set_chg(d, 0, 0, d->n);
 }
+
+/* ---------- Tabelle <-> Text ---------- */
+static void frag_drop(Frag *f)
+{
+    int32_t i;
+    for (i = 0; i < f->n; i++)
+        para_free(f->p[i]);
+    free(f->p);
+    f->p = NULL;
+    f->n = 0;
+}
+
+/* Tabelle an der Schreibmarke -> ein Absatz je Zeile, Zellen durch Tabulatoren getrennt */
+int doc_table_to_text(Doc *d)
+{
+    int32_t t0, t1, i;
+    Frag f;
+    int ok;
+    if (!doc_table_bounds(d, d->caret.p, &t0, &t1))
+        return 0;
+    if (!(f.p = calloc(t1 - t0 + 1, sizeof(Para *))))
+        return 0;
+    f.n = 0;
+    for (i = t0; i <= t1; i++) {
+        Para *p = d->p[i], *q;
+        wch sep;
+        uint16_t a = p->len ? p->a[0] : 0;
+        if (i == t0 || p->row != d->p[i - 1]->row) {     /* neue Zeile */
+            if (!(q = para_new(NULL, NULL, 0, p->style)))
+                goto fail;
+            para_copy_fmt(q, p);
+            q->tbl = 0;
+            q->row = q->col = 0;
+            q->cx = q->cw = 0;
+            q->shd = 0;
+            q->sa = -1;
+            f.p[f.n++] = q;
+        } else {
+            q = f.p[f.n - 1];
+            sep = same_cell(d->p[i - 1], p) ? ' ' : '\t';
+            if (!para_ins(q, q->len, &sep, &a, 1))
+                goto fail;
+        }
+        if (!para_ins(q, q->len, p->t, p->a, p->len))
+            goto fail;
+    }
+    ok = doc_replace_paras(d, t0, t1 - t0 + 1, &f);
+    frag_drop(&f);
+    return ok;
+fail:
+    frag_drop(&f);
+    return 0;
+}
+
+/* markierte Absaetze -> Tabelle, Spalten an den Tabulatoren */
+int doc_text_to_table(Doc *d)
+{
+    Pos a, b;
+    int32_t i, j, cols = 1, rows, w;
+    Frag f;
+    int ok;
+    doc_sel(d, &a, &b);
+    if (b.p > a.p && b.o == 0)          /* Auswahl endet am Absatzanfang: der zaehlt nicht */
+        b.p--;
+    rows = b.p - a.p + 1;
+    for (i = a.p; i <= b.p; i++) {
+        int32_t c = 1;
+        if (d->p[i]->tbl)
+            return 0;
+        for (j = 0; j < d->p[i]->len; j++)
+            if (d->p[i]->t[j] == '\t')
+                c++;
+        if (c > cols) cols = c;
+    }
+    if (cols > 30 || rows > 200)
+        return 0;
+    w = d->pg_w - d->m_l - d->m_r - d->p[a.p]->lind;
+    if (w < cols * 400) w = cols * 400;
+    if (!(f.p = calloc(rows * cols, sizeof(Para *))))
+        return 0;
+    f.n = 0;
+    for (i = a.p; i <= b.p; i++) {
+        Para *p = d->p[i];
+        int32_t s = 0, c;
+        for (c = 0; c < cols; c++) {
+            int32_t e = s;
+            int x0 = w * c / cols, x1 = w * (c + 1) / cols;
+            Para *q = cell_para(i - a.p, c, p->lind + x0, x1 - x0);
+            if (!q)
+                goto fail;
+            f.p[f.n++] = q;
+            while (e < p->len && p->t[e] != '\t')
+                e++;
+            if (s < p->len) {
+                q->style = p->style;
+                q->align = p->align;
+                if (!para_ins(q, 0, p->t + s, p->a + s, e - s))
+                    goto fail;
+            }
+            s = e < p->len ? e + 1 : p->len + 1;
+        }
+    }
+    ok = doc_replace_paras(d, a.p, rows, &f);
+    frag_drop(&f);
+    return ok;
+fail:
+    frag_drop(&f);
+    return 0;
+}
+
+/* Spalten gleichmaessig verteilen (nur wenn alle Zeilen gleich viele Zellen haben) */
+int doc_table_distribute(Doc *d)
+{
+    int32_t t0, t1, i, x0 = 0x7FFF, x1 = -0x7FFF, cols = -1, c = 0, row = -1;
+    if (!doc_table_bounds(d, d->caret.p, &t0, &t1))
+        return 0;
+    for (i = t0; i <= t1; i++) {
+        Para *p = d->p[i];
+        if (p->cx < x0) x0 = p->cx;
+        if (p->cx + p->cw > x1) x1 = p->cx + p->cw;
+        if (p->row != row) {
+            if (row >= 0 && cols >= 0 && c != cols)
+                return 0;
+            if (row >= 0) cols = c;
+            row = p->row;
+            c = 0;
+        }
+        if (i == t0 || !same_cell(d->p[i - 1], p))
+            c++;
+    }
+    if (cols >= 0 && c != cols)
+        return 0;
+    cols = c;
+    if (!undo_push(d, t0, t1 - t0 + 1, K_EDIT))
+        return 0;
+    for (i = t0; i <= t1; i++) {
+        Para *p = d->p[i];
+        int k = p->col;
+        int a = x0 + (x1 - x0) * k / cols, e = x0 + (x1 - x0) * (k + 1) / cols;
+        p->cx = a;
+        p->cw = e - a;
+        p->nl = 0;
+    }
+    set_chg(d, t0, t1 - t0 + 1, t1 - t0 + 1);
+    undo_commit(d, t1 - t0 + 1, K_EDIT);
+    return 1;
+}

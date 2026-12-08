@@ -237,6 +237,9 @@ int   doc_table_bounds(Doc *d, int32_t p, int32_t *t0, int32_t *t1);  /* 0: kein
 int   doc_insert_table(Doc *d, int rows, int cols);
 enum { TB_ROW_ABOVE, TB_ROW_BELOW, TB_COL_LEFT, TB_COL_RIGHT, TB_DEL_ROW, TB_DEL_COL, TB_DEL_TABLE };
 int   doc_table_op(Doc *d, int op);
+int   doc_table_to_text(Doc *d);                /* Tabelle -> Absaetze mit Tabulatoren */
+int   doc_text_to_table(Doc *d);                /* markierte Absaetze -> Tabelle */
+int   doc_table_distribute(Doc *d);             /* Spalten gleich breit */
 int   doc_next_cell(Doc *d, int dir);           /* Tab/Umschalt+Tab; letzte Zelle: neue Zeile */
 /* Treffer ersetzen (ein Undo-Schritt), liefert die Anzahl */
 int   doc_replace_matches(Doc *d, const Pos *m, int32_t n, int32_t qlen, const wch *r, int32_t rlen);                    /* Absatz teilen, neuer beginnt neue Seite */
