@@ -46,6 +46,10 @@ int main(int argc, char **argv)
         dobj->do_CurrentY = NO_ICON_POSITION;
         if (dobj->do_Type == WBTOOL)
             dobj->do_StackSize = 65536;
+        /* nichts vom Standard-Icon erben: Tooltype CLI startet "aus der Shell" (Requester) */
+        dobj->do_ToolTypes = NULL;
+        dobj->do_DefaultTool = NULL;
+        dobj->do_ToolWindow = NULL;
         IconControl(dobj,
             ICONCTRLA_SetWidth, 64, ICONCTRLA_SetHeight, 64,
             ICONCTRLA_SetPaletteSize1, 256, ICONCTRLA_SetPalette1, (ULONG)buf,
