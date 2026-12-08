@@ -165,6 +165,7 @@ typedef struct Doc {
     int      titlepg;           /* erste Seite anders: ohne Kopf-/Fusszeile und Seitenzahl */
     uint32_t pagecolor;         /* Seitenfarbe 0x01RRGGBB (nur Bildschirm, wie Word), 0 = weiss */
     int      pgborder;          /* Seitenrahmen: Kasten 24 pt vom Blattrand */
+    char    *prop[2];           /* Eigenschaften (UTF-8): PR_TITLE, PR_AUTHOR; NULL = keine */
     int32_t  pg_w, pg_h;        /* Seite in Twips (A4 hoch: 11906 x 16838) */
     int32_t  m_t, m_b, m_l, m_r;/* Raender in Twips */
 } Doc;
@@ -207,7 +208,9 @@ int   doc_clear_format(Doc *d);                  /* Zeichen- und Absatzformat au
 enum { CASE_SENTENCE, CASE_LOWER, CASE_UPPER, CASE_WORDS, CASE_TOGGLE };
 int   doc_change_case(Doc *d, int mode);         /* nur mit Auswahl */
 uint16_t doc_attr_at_caret(Doc *d);
-void  doc_set_hf(Doc *d, int which, const char *s);               /* 0 Kopf, 1 Fuss; ""/NULL = weg */
+void  doc_set_hf(Doc *d, int which, const char *s);
+enum { PR_TITLE, PR_AUTHOR };
+void  doc_set_prop(Doc *d, int which, const char *s);            /* ""/NULL = weg */               /* 0 Kopf, 1 Fuss; ""/NULL = weg */
 int   hf_col(const char *s, int col, char *out, int max);         /* Spalte 0..2 von s */
 #define TOC_HEAD 9
 int   doc_replace_paras(Doc *d, int32_t at, int32_t ndel, const Frag *f);   /* mit Undo */

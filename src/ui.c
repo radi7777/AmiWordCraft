@@ -1575,6 +1575,29 @@ static void cmd_unlink(void)
 
 static BOOL toc_jump(LONG pi);
 /* Strg+Klick auf einen Link (main.c); TRUE: war einer */
+/* ---------- Dokumenteigenschaften (Titel, Autor) ---------- */
+static void cmd_properties(void)
+{
+    static const char *lab[2];
+    char val[2][256];
+    int i;
+    lab[0] = T("Title:");
+    lab[1] = T("Author:");
+    for (i = 0; i < 2; i++) {
+        strncpy(val[i], D->prop[i] ? D->prop[i] : "", 255);
+        val[i][255] = 0;
+    }
+    if (!ui_form(T("Document Properties"), 2, lab, val))
+        return;
+    for (i = 0; i < 2; i++)
+        if (strcmp(val[i], D->prop[i] ? D->prop[i] : "")) {
+            doc_set_prop(D, i, val[i]);
+            D->modified = 1;
+            ar_touch();
+        }
+    ui_title();
+}
+
 /* ---------- Fussnoten ---------- */
 static BOOL fn_edit(int id)
 {
@@ -3359,8 +3382,9 @@ static void load_into(const char *path)
         D->pgborder = pg.pgborder;
         doc_set_hf(D, 0, pg.hf[0]);
         doc_set_hf(D, 1, pg.hf[1]);
-        free(pg.hf[0]);
-        free(pg.hf[1]);
+        doc_set_prop(D, PR_TITLE, pg.prop[PR_TITLE]);
+        doc_set_prop(D, PR_AUTHOR, pg.prop[PR_AUTHOR]);
+        docx_page_free(&pg);
         lossy = pg.lossy;
         goto loaded;
     }
@@ -3380,6 +3404,8 @@ static void load_into(const char *path)
         D->pgborder = 0;
         doc_set_hf(D, 0, NULL);
         doc_set_hf(D, 1, NULL);
+        doc_set_prop(D, PR_TITLE, NULL);
+        doc_set_prop(D, PR_AUTHOR, NULL);
     } else {
         Doc *n = doc_new();
         if (!n) return;
@@ -3417,10 +3443,8 @@ static void cmd_insert_file(void)
         return;
     if (docx_sniff(s, len)) {
         DocxPage pg;
-        if ((f = docx_read(s, len, &pg))) {
-            free(pg.hf[0]);
-            free(pg.hf[1]);
-        }
+        if ((f = docx_read(s, len, &pg)))
+            docx_page_free(&pg);
     } else if (len)
         f = frag_from_bytes(s, len, ENC_AUTO, NULL);
     free(s);
@@ -3640,7 +3664,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.color", cmd_color }, { "format.colorPicker", cmd_colorpick },
     { "para.bullets", cmd_bullets }, { "para.numbering", cmd_numbering },
     { "para.indent", cmd_indent }, { "para.outdent", cmd_outdent },
-    { "references.footnote", cmd_footnote }, { "references.editFootnote", cmd_footnote_edit },
+    { "references.footnote", cmd_footnote }, { "file.properties", cmd_properties }, { "references.editFootnote", cmd_footnote_edit },
     { "references.toc", cmd_toc }, { "references.updateToc", cmd_toc_update },
     { "references.removeToc", cmd_toc_remove },
     { "insert.link", cmd_link }, { "insert.removeLink", cmd_unlink }, { "insert.openLink", cmd_open_link },
@@ -3714,6 +3738,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Open...")), "O", "file.open");
     nmadd(NM_ITEM, L1(T("Save")), "S", "file.save");
     nmadd(NM_ITEM, L1(T("Save As...")), 0, "file.saveAs");
+    nmadd(NM_ITEM, L1(T("Properties")), 0, "file.properties");
     nmadd(NM_ITEM, 0, 0, 0);
     nmadd(NM_ITEM, L1(T("Quit")), "Q", "file.exit");
     nmadd(NM_TITLE, L1(T("Edit")), 0, 0);

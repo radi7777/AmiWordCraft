@@ -14,6 +14,7 @@
 #include "awc.h"
 #include "doc.h"
 #include "pdf.h"
+#include "view.h"
 #include "zlib.h"
 #include "stb_truetype.h"
 #include "stb_image.h"
@@ -629,7 +630,7 @@ static void write_image(LONG id)
 
 UBYTE *pdf_finish(LONG *len)
 {
-    LONG i, xref;
+    LONG i, xref, info_obj = 0;
     char t[24];
     pdf_on = FALSE;
     free(pg.b);
@@ -672,6 +673,23 @@ UBYTE *pdf_finish(LONG *len)
     obj_begin(1);
     bs(&out, "<< /Type /Catalog /Pages 2 0 R >>");
     obj_end();
+    if ((D->prop[PR_TITLE] || D->prop[PR_AUTHOR]) && (info_obj = reserve())) {
+        obj_begin(info_obj);                /* Dokumenteigenschaften: UTF-16BE mit BOM */
+        bs(&out, "<< /Producer (AmiWordCraft)");
+        for (i = 0; i < 2; i++)
+            if (D->prop[i]) {
+                const char *q = D->prop[i];
+                bs(&out, i == PR_TITLE ? " /Title <FEFF" : " /Author <FEFF");
+                while (*q) {
+                    UWORD c = utf8_next(&q);
+                    sprintf(t, "%04lX", (unsigned long)c);
+                    bs(&out, t);
+                }
+                bs(&out, ">");
+            }
+        bs(&out, " >>");
+        obj_end();
+    }
     xref = out.n;
     bs(&out, "xref\n0 ");
     bl(&out, nobj + 1);
@@ -685,7 +703,13 @@ UBYTE *pdf_finish(LONG *len)
     }
     bs(&out, "trailer\n<< /Size ");
     bl(&out, nobj + 1);
-    bs(&out, " /Root 1 0 R >>\nstartxref\n");
+    bs(&out, " /Root 1 0 R");
+    if (info_obj) {
+        bs(&out, " /Info ");
+        bl(&out, info_obj);
+        bs(&out, " 0 R");
+    }
+    bs(&out, " >>\nstartxref\n");
     bl(&out, xref);
     bs(&out, "\n%%EOF\n");
     for (i = 0; i < npf; i++) {

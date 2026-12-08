@@ -569,6 +569,34 @@ static void hf_add(char *col, const char *s, int n, int sep)
     }
 }
 
+/* docProps/core.xml: dc:title, dc:creator (Praefix egal) */
+static void read_core(R *r)
+{
+    int32_t len;
+    char *s = (char *)part(r, "docProps/core.xml", &len);
+    int which = -1;
+    Xml x;
+    XTok t;
+    if (!s)
+        return;
+    xml_init(&x, s, len);
+    while (xml_next(&x, &t) != X_EOF) {
+        if (t.type == X_START) {
+            const char *c = strchr(t.name, ':'), *ln = c ? c + 1 : t.name;
+            which = !strcmp(ln, "title") ? PR_TITLE : !strcmp(ln, "creator") ? PR_AUTHOR : -1;
+        } else if (t.type == X_TEXT && which >= 0 && !r->pg->prop[which]) {
+            char *v = malloc(t.tlen + 1);
+            if (v) {
+                memcpy(v, t.text, t.tlen);
+                v[t.tlen] = 0;
+                r->pg->prop[which] = v;
+            }
+        } else if (t.type == X_END)
+            which = -1;
+    }
+    free(s);
+}
+
 /* footnotes.xml: Text jeder Note (Absaetze mit Leerzeichen verbunden, hoechstens 254 Bytes) */
 static void read_footnotes(R *r, const char *path)
 {
@@ -1106,12 +1134,14 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     pg->pgborder = 0;
     pg->lossy = 0;
     pg->hf[0] = pg->hf[1] = NULL;
+    pg->prop[0] = pg->prop[1] = NULL;
     if (!r)
         return NULL;
     r->pg = pg;
     if (!(r->z = zip_open(d, len)))
         goto out;
     read_rels(r, "_rels/.rels");
+    read_core(r);
     if ((rl = rel_by_type(r, "officeDocument")))
         cpy(main, rl->target[0] == '/' ? rl->target + 1 : rl->target, sizeof(main));
     {
@@ -1169,7 +1199,19 @@ out:
     free(r->a);
     zip_close(r->z);
     free(r);
+    if (!f)
+        docx_page_free(pg);
     return f;
+}
+
+void docx_page_free(DocxPage *pg)
+{
+    int i;
+    for (i = 0; i < 2; i++) {
+        free(pg->hf[i]);
+        free(pg->prop[i]);
+        pg->hf[i] = pg->prop[i] = NULL;
+    }
 }
 
 /* ===================== Schreiben ===================== */
@@ -1742,13 +1784,34 @@ uint8_t *docx_write(Doc *d, int32_t *len)
         sb_s(&s, "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>");
     if (d->pagenum || d->hf[1])
         sb_s(&s, "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>");
+    if (d->prop[0] || d->prop[1])
+        sb_s(&s, "<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>");
     if (fn_any)
         sb_s(&s, "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>");
     sb_s(&s, "</Types>");
     ok &= add_sb(z, "[Content_Types].xml", &s);
     sb_s(&s, XHDR "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
-             "<Relationship Id=\"rId1\" Type=\"" REL_T "officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+             "<Relationship Id=\"rId1\" Type=\"" REL_T "officeDocument\" Target=\"word/document.xml\"/>");
+    if (d->prop[0] || d->prop[1])
+        sb_s(&s, "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>");
+    sb_s(&s, "</Relationships>");
     ok &= add_sb(z, "_rels/.rels", &s);
+    if (d->prop[0] || d->prop[1]) {
+        sb_s(&s, XHDR "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\""
+                 " xmlns:dc=\"http://purl.org/dc/elements/1.1/\">");
+        if (d->prop[PR_TITLE]) {
+            sb_s(&s, "<dc:title>");
+            sb_attr(&s, d->prop[PR_TITLE]);
+            sb_s(&s, "</dc:title>");
+        }
+        if (d->prop[PR_AUTHOR]) {
+            sb_s(&s, "<dc:creator>");
+            sb_attr(&s, d->prop[PR_AUTHOR]);
+            sb_s(&s, "</dc:creator>");
+        }
+        sb_s(&s, "</cp:coreProperties>");
+        ok &= add_sb(z, "docProps/core.xml", &s);
+    }
     ok &= add_sb(z, "word/document.xml", &doc);
     for (i = 0; i < IMG_MAX; i++)
         if (img_used[i]) {

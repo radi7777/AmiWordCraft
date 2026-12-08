@@ -11,10 +11,12 @@ typedef struct DocxPage {
     int     titlepg;                            /* erste Seite anders (leer) */
     uint32_t pagecolor;                         /* w:background */
     int     pgborder;                           /* w:pgBorders */
+    char   *prop[2];                            /* docProps/core.xml: Titel, Autor (malloc) */
 } DocxPage;
 
 int      docx_sniff(const uint8_t *d, int32_t len);     /* ZIP mit word/document.xml? */
 /* NULL bei Fehler; pg erhaelt die Seiteneinrichtung (Standard: A4) */
 Frag    *docx_read(const uint8_t *d, int32_t len, DocxPage *pg);
 uint8_t *docx_write(Doc *d, int32_t *len);              /* malloc */
+void     docx_page_free(DocxPage *pg);                  /* hf und prop freigeben */
 #endif

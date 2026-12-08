@@ -85,9 +85,9 @@ enum { PG_HOME, PG_NEW, PG_ABOUT, PG_EXPORT, PG_PRINT };
 static LONG copies = 1;
 static char prn[40], pstat[120];
 static BOOL prn_ok;
-enum { IT_HOME, IT_NEW, IT_OPEN, IT_SAVE, IT_SAVEAS, IT_PRINT, IT_EXPORT, IT_OPTIONS, IT_ABOUT, IT_N };
+enum { IT_HOME, IT_NEW, IT_OPEN, IT_INFO, IT_SAVE, IT_SAVEAS, IT_PRINT, IT_EXPORT, IT_OPTIONS, IT_ABOUT, IT_N };
 static const char *const itn[IT_N] = {
-    N_("Home"), N_("New"), N_("Open"), N_("Save"), N_("Save As"), N_("Print"), N_("Export"),
+    N_("Home"), N_("New"), N_("Open"), N_("Info"), N_("Save"), N_("Save As"), N_("Print"), N_("Export"),
     N_("Options"), N_("About") };
 
 typedef struct Hit { WORD x, y, w, h; WORD what; } Hit;   /* what: 0..IT_N-1, 100+ Kachel, 200+ Datei, 99 zurueck */
@@ -401,6 +401,10 @@ void bs_run(void)
             case IT_OPEN:
                 ui_draw_all();
                 ui_run("file.open");
+                return;
+            case IT_INFO:                   /* Dokumenteigenschaften */
+                ui_draw_all();
+                ui_run("file.properties");
                 return;
             case IT_SAVE:
             case IT_SAVEAS:

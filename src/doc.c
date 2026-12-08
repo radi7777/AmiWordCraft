@@ -350,7 +350,18 @@ void doc_free(Doc *d)
     clear_redo(d);
     free(d->hf[0]);
     free(d->hf[1]);
+    free(d->prop[0]);
+    free(d->prop[1]);
     free(d);
+}
+
+void doc_set_prop(Doc *d, int which, const char *s)
+{
+    char *n = NULL;
+    if (s && *s && (n = malloc(strlen(s) + 1)))
+        strcpy(n, s);
+    free(d->prop[which]);
+    d->prop[which] = n;
 }
 
 void doc_set_hf(Doc *d, int which, const char *s)

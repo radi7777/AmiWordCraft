@@ -305,7 +305,10 @@ static void bench(void)
         t_undo = tmr_us() - t0;
         printf("docx write: %lu us, read: %lu us (%ld bytes, %s)\n", (unsigned long)t_full,
                (unsigned long)t_undo, (long)n, f ? "ok" : "FEHLER");
-        if (f) frag_free(f);
+        if (f) {
+            frag_free(f);
+            docx_page_free(&pg);
+        }
         free(b);
     }
     printf("mode %s %ldx%ld\n", gfx_name(), (long)SW, (long)SH);
