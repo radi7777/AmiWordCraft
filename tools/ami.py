@@ -57,6 +57,13 @@ def main():
         for k in range(1, 9):
             a.input_move(x0 + (x1 - x0) * k // 8, y0 + (y1 - y0) * k // 8)
         a.input_button("left", False)
+    elif op == "rdown":                # Menue: rechte Taste halten bei x y
+        a.input_move(int(sys.argv[3]), int(sys.argv[4]))
+        a.input_button("right", True)
+    elif op == "rmove":
+        a.input_move(int(sys.argv[3]), int(sys.argv[4]))
+    elif op == "rup":                  # loslassen (waehlt den Punkt unter dem Zeiger)
+        a.input_button("right", False)
     elif op == "key":                  # tools/ami.py pi key esc [qualifier, z.B. 8 = Ctrl]
         k = sys.argv[3]
         k = int(k, 0) if k.startswith("0x") else k

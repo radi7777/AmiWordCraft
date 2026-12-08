@@ -966,6 +966,8 @@ int doc_rev_resolve(Doc *d, int all, int accept)
                 para_del(p, o, 1);
                 if (i == b.p)
                     b.o--;
+                if (i == d->caret.p && o < d->caret.o)
+                    d->caret.o--;
             }
         }
         p->nl = 0;

@@ -559,7 +559,8 @@ int main(void)
               !doc_rev_count(e));
         doc_undo(e);
         CHECK(e->p[0]->len == 12 && doc_rev_count(e) == 3);
-        CHECK(doc_rev_resolve(e, 1, 0) && e->p[0]->len == 11 && e->p[0]->t[0] == 'h' && e->p[0]->t[10] == 'd');
+        doc_set_caret(e, P(0, 12), 0);
+        CHECK(doc_rev_resolve(e, 1, 0) && e->caret.o == 11 && e->p[0]->len == 11 && e->p[0]->t[0] == 'h' && e->p[0]->t[10] == 'd');
         for (k = 0; k < 11; k++)
             if (fmt_get(e->p[0]->a[k])->rev) break;
         CHECK(k == 11);
