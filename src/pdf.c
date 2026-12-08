@@ -20,6 +20,7 @@
 #include "stb_image.h"
 
 BOOL pdf_on;
+LONG pdf_tscale = 256;
 
 typedef struct Buf { char *b; LONG n, cap; BOOL err; } Buf;
 
@@ -226,11 +227,11 @@ void pdf_text(Font *f, LONG x64, LONG y, UWORD c, ULONG rgb)
         set_rgb(rgb, TRUE);
         cur_rgb = rgb;
     }
-    if (fi != cur_font || f->px != cur_size) {
+    if (fi != cur_font || f->px * pdf_tscale != cur_size) {
         bs(&pg, "/F");
         bl(&pg, fi);
         bs(&pg, " ");
-        bh(&pg, f->px * 25);            /* px bei 288 dpi -> pt */
+        bh(&pg, f->px * 25 * pdf_tscale / 256);     /* px bei 288 dpi -> pt */
         bs(&pg, "Tf\n");
         bs(&pg, f->fakebold ? "2 Tr " : "0 Tr ");
         if (f->fakebold) {
@@ -238,7 +239,7 @@ void pdf_text(Font *f, LONG x64, LONG y, UWORD c, ULONG rgb)
             bs(&pg, "w\n");
         }
         cur_font = fi;
-        cur_size = f->px;
+        cur_size = f->px * pdf_tscale;
     }
     bs(&pg, "1 0 0 1 ");
     bh(&pg, x64 * 25 / 64);

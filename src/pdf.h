@@ -4,7 +4,8 @@
 #include "awc.h"
 
 #define PDF_DPI 288
-extern BOOL pdf_on;             /* Zeichnen geht an den PDF-Schreiber */
+extern BOOL pdf_on;
+extern LONG pdf_tscale;         /* Textgroesse x/256 (nur fuers Wasserzeichen) */             /* Zeichnen geht an den PDF-Schreiber */
 BOOL   pdf_begin(void);
 void   pdf_page_begin(LONG w_tw, LONG h_tw);
 void   pdf_page_end(void);

@@ -960,9 +960,9 @@ static void draw_line(LONG pi, LONG l)
     if (p->tbl) {                       /* nur das Zellinnere, Rahmen bleiben */
         LONG x0 = textx + view_tw(p->cx) + 1, x1 = textx + view_tw(p->cx + p->cw);
         gfx_fill(x0, y, x1 - x0, lh, shd_col(p));
-    } else
+    } else if (!printing && !pdf_on)    /* Druck/PDF: Seite ist schon weiss (und traegt das Wasserzeichen) */
         gfx_fill(textx - 4 - BPAD, y, textw + 8 + caretw + 2 * BPAD, lh, paper());
-    if (D->wmark) {                     /* Wasserzeichen hinter der Zeile wiederherstellen */
+    if (D->wmark && !printing && !pdf_on) { /* Wasserzeichen hinter der Zeile wiederherstellen */
         draw_wmark(p->ly[l] / pstride, y, y + lh);
         page_clip();
     }
@@ -1173,6 +1173,18 @@ static void draw_wmark(LONG pg, LONG y0, LONG y1)
     if (top >= y1 || top + fo->lineh <= y0)
         return;
     col = gfx_mode == GFX_RTG || printing || pdf_on ? GFX_RGB(0xE4E4E4) : C_CHROME;
+    if (pdf_on && view_pt_px(msz) > fo->px && fo->px > 0) {
+        /* PDF: Schrift ist auf 250 px begrenzt; Vektortext einfach groesser setzen */
+        LONG want = view_pt_px(msz), x64;
+        const char *s = D->wmark;
+        pdf_tscale = want * 256 / fo->px;
+        x64 = (textx << 6) + ((textw << 6) - (font_textw(fo, D->wmark) << 6) * pdf_tscale / 256) / 2;
+        top = cy - fo->lineh * pdf_tscale / 512;
+        while (*s)
+            x64 += font_char(fo, x64, top + fo->ascent * pdf_tscale / 256, utf8_next(&s), col, -1) * pdf_tscale / 256;
+        pdf_tscale = 256;
+        return;
+    }
     gfx_clip(pagex, y0, pagex + pagew, y1);
     font_text(fo, textx + (textw - font_textw(fo, D->wmark)) / 2, top, D->wmark, col, -1);
 }
@@ -1205,7 +1217,8 @@ static void draw_pages(LONG y0, LONG y1)
 {
     LONG pg, rtg = gfx_mode == GFX_RTG;
     gfx_clip(pagex, y0, pagex + pagew + 2, y1);
-    gfx_fill(pagex, y0, pagew + 2, y1 - y0, C_CANVAS);
+    if (!pdf_on)                        /* PDF: weisses Papier wird nicht gemalt, also auch kein Grau */
+        gfx_fill(pagex, y0, pagew + 2, y1 - y0, C_CANVAS);
     for (pg = (y0 - sy(0)) / pstride - 1; pg <= (y1 - sy(0)) / pstride; pg++) {
         LONG t = sy(pg * pstride);
         if (pg < 0 || pg >= npages || t >= y1 || t + pageh + 2 <= y0)
