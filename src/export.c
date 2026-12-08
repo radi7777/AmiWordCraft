@@ -153,7 +153,7 @@ uint8_t *export_md(Doc *d, int32_t *len)
         for (j = 0; j < p->len; j++) {
             wch c = p->t[j];
             int f = md_flags(p->a[j]);
-            if (IS_IMG(c))                  /* Markdown kann keine Bilder einbetten */
+            if (IS_IMG(c) || IS_CM(c))      /* Markdown kennt weder Bilder noch Kommentare */
                 continue;
             if (IS_FN(c)) {                 /* [^n], Text am Ende */
                 if (nfn < FN_MAX)
@@ -255,6 +255,17 @@ static void rtf_fn(SB *s, int id)       /* Fussnote mit automatischer Nummer */
 
 static void rtf_ch(SB *s, wch c)
 {
+    if (IS_CM(c)) {                     /* Kommentar als RTF-Anmerkung */
+        const char *t = doc_cm_text(CM_ID(c)), *a = doc_cm_author(CM_ID(c));
+        sb_s(s, "{\\*\\atnauthor ");
+        while (*a)
+            rtf_ch(s, u8next(&a));
+        sb_s(s, "}\\chatn{\\*\\annotation\\pard\\plain ");
+        while (*t)
+            rtf_ch(s, u8next(&t));
+        sb_s(s, "}");
+        return;
+    }
     if (IS_FN(c)) {
         rtf_fn(s, FN_ID(c));
         return;

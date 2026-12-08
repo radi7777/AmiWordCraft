@@ -612,6 +612,19 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         gw = text_btn(fui, x, r2, T("Check Spelling as You Type"), "proof.show", proof_show, FALSE);
         x = w > gw ? w : gw;
         grp_end(&x, N_("Language"));
+        {                                   /* Kommentare: Sprechblase als Symbol */
+            LONG s = fui->lineh - 4, cx = x;
+            gw = text_btn(fui, x, r2, T("New Comment"), "review.newComment", FALSE, FALSE);
+            rfill(x + (gw - x - s) / 2, r1 + 2, s, s * 2 / 3, C_ACCENT);
+            rfill(x + (gw - x - s) / 2 + 2, r1 + 2 + s * 2 / 3, 3, 3, C_ACCENT);
+            radd(cx, r1, gw - cx, r2 - r1, "review.newComment");
+            x = gw + 4;
+            w = text_btn(fui, x, r1, T("Delete"), "review.deleteComment", FALSE, FALSE);
+            gw = text_btn(fui, x, r2, T("Previous"), "review.previousComment", FALSE, FALSE);
+            x = w > gw ? w : gw;
+            x = text_btn(fui, x + 2, r2, T("Next"), "review.nextComment", FALSE, FALSE);
+        }
+        grp_end(&x, N_("Comments"));
         break;
     case TAB_VIEW:
         w = text_btn(fui, x, r1, T("Print Layout"), "view.printLayout", TRUE, FALSE);
@@ -1687,9 +1700,129 @@ static void cmd_footnote_edit(void)
         fn_edit(FN_ID(p->t[o - 1]));
 }
 
+/* ---- Kommentare ---- */
+static void cm_author(char *out, LONG n)
+{
+    out[0] = 0;
+    if (GetVar((STRPTR)"AmiWordCraft/author", (STRPTR)out, n, GVF_GLOBAL_ONLY) <= 0) {
+        if (D->prop[PR_AUTHOR]) {
+            strncpy(out, D->prop[PR_AUTHOR], n - 1);
+            out[n - 1] = 0;
+        } else
+            out[0] = 0;
+    }
+}
+
+static BOOL cm_edit(int id)
+{
+    static const char *lab[1];
+    char val[1][256];
+    lab[0] = T("Comment:");
+    strncpy(val[0], doc_cm_text(id), 255);
+    val[0][255] = 0;
+    if (!ui_form(T("Edit Comment"), 1, lab, val))
+        return FALSE;
+    doc_cm_set(id, val[0]);
+    D->modified = 1;
+    ar_touch();
+    view_draw_all();
+    view_flush();
+    ui_title();
+    return TRUE;
+}
+
+/* Anker direkt an der Position (dahinter oder davor): Offset, sonst -1 */
+static LONG cm_near(Pos at)
+{
+    Para *p = D->p[at.p];
+    if (at.o > 0 && IS_CM(p->t[at.o - 1]))
+        return at.o - 1;
+    if (at.o < p->len && IS_CM(p->t[at.o]))
+        return at.o;
+    return -1;
+}
+
+static void cmd_comment_new(void)
+{
+    static const char *lab[2];
+    char val[2][256];
+    Pos oc = D->caret, oa = D->anchor;
+    int id;
+    lab[0] = T("Comment:");
+    lab[1] = T("Author:");
+    val[0][0] = 0;
+    cm_author(val[1], sizeof(val[1]));
+    if (!ui_form(T("New Comment"), 2, lab, val) || !val[0][0])
+        return;
+    if (val[1][0])
+        SetVar((STRPTR)"AmiWordCraft/author", (STRPTR)val[1], -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+    if (doc_has_sel(D)) {               /* hinter die Markierung */
+        Pos a, b;
+        doc_sel(D, &a, &b);
+        D->caret = D->anchor = b;
+    }
+    if (!(id = doc_cm_new(val[0], val[1])))
+        return;
+    after_edit(oc, oa, doc_type(D, CM_CH(id)));
+    view_draw_all();
+    view_flush();
+}
+
+static void cmd_comment_delete(void)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    LONG o = cm_near(D->caret);
+    if (o < 0)
+        return;
+    D->anchor.p = D->caret.p;
+    D->anchor.o = o;
+    D->caret.o = o + 1;
+    after_edit(oc, oa, doc_delete_sel(D));
+    view_draw_all();
+    view_flush();
+}
+
+/* naechster/vorheriger Anker; Schreibmarke dahinter, Text zeigen */
+static void comment_step(int dir)
+{
+    LONG pi = D->caret.p, o = D->caret.o + (dir > 0 ? 0 : -2);
+    Pos oc = D->caret;
+    while (pi >= 0 && pi < D->n) {
+        Para *p = D->p[pi];
+        if (dir > 0) {
+            for (; o < p->len; o++)
+                if (o >= 0 && IS_CM(p->t[o]))
+                    goto found;
+            pi++;
+            o = 0;
+        } else {
+            if (o >= p->len)
+                o = p->len - 1;
+            for (; o >= 0; o--)
+                if (IS_CM(p->t[o]))
+                    goto found;
+            if (--pi >= 0)
+                o = D->p[pi]->len - 1;
+        }
+    }
+    DisplayBeep(NULL);
+    return;
+found:
+    D->caret.p = D->anchor.p = pi;
+    D->caret.o = D->anchor.o = o + 1;
+    after_edit(oc, oc, FALSE);
+    if (gfx_mode != GFX_RTG)            /* ECS: keine Sprechblasen, Text gleich zeigen */
+        cm_edit(CM_ID(D->p[pi]->t[o]));
+}
+
+static void cmd_comment_next(void) { comment_step(1); }
+static void cmd_comment_prev(void) { comment_step(-1); }
+
 BOOL ui_footnote_at(Pos at)
 {
     Para *p = D->p[at.p];
+    if (cm_near(at) >= 0)
+        return cm_edit(CM_ID(p->t[cm_near(at)]));
     if (at.o < p->len && IS_FN(p->t[at.o]))
         return fn_edit(FN_ID(p->t[at.o]));
     if (at.o > 0 && IS_FN(p->t[at.o - 1]))
@@ -3780,7 +3913,9 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.bold", cmd_bold }, { "format.italic", cmd_italic },
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
     { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
-    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "layout.lineNumbers", cmd_linenumbers }, { "design.watermark", cmd_watermark }, { "insert.pageNumberFormat", cmd_pagefmt }, { "view.focus", cmd_focus }, { "para.borders", cmd_borders }, { "insert.horizontalLine", cmd_hline }, { "para.bottomBorder", cmd_border_bottom },
+    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "layout.lineNumbers", cmd_linenumbers }, { "design.watermark", cmd_watermark },
+    { "review.newComment", cmd_comment_new }, { "review.deleteComment", cmd_comment_delete },
+    { "review.previousComment", cmd_comment_prev }, { "review.nextComment", cmd_comment_next }, { "insert.pageNumberFormat", cmd_pagefmt }, { "view.focus", cmd_focus }, { "para.borders", cmd_borders }, { "insert.horizontalLine", cmd_hline }, { "para.bottomBorder", cmd_border_bottom },
     { "para.shading", cmd_shading }, { "para.shadingPicker", cmd_shadepick }, { "layout.differentFirstPage", cmd_titlepg }, { "insert.textFromFile", cmd_insert_file },
     { "format.allCaps", cmd_caps }, { "format.smallCaps", cmd_scaps },
     { "format.doubleUnderline", cmd_dunder }, { "format.doubleStrikethrough", cmd_dstrike },
@@ -3894,6 +4029,10 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Replace")), "H", "nav.replace");
     nmadd(NM_ITEM, L1(T("Go To")), "G", "edit.goto");
     nmadd(NM_ITEM, L1(T("Word Count")), 0, "review.wordCount");
+    nmadd(NM_ITEM, L1(T("New Comment")), 0, "review.newComment");
+    nmadd(NM_ITEM, L1(T("Delete Comment")), 0, "review.deleteComment");
+    nmadd(NM_ITEM, L1(T("Previous Comment")), 0, "review.previousComment");
+    nmadd(NM_ITEM, L1(T("Next Comment")), 0, "review.nextComment");
     nmadd(NM_TITLE, L1(T("Insert")), 0, 0);
     nmadd(NM_ITEM, L1(T("Insert Footnote")), 0, "references.footnote");
     nmadd(NM_ITEM, L1(T("Edit Footnote")), 0, "references.editFootnote");

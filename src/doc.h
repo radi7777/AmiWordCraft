@@ -62,6 +62,16 @@ int         doc_fn_new(const char *utf8);       /* 0: Tabelle voll */
 const char *doc_fn_text(int id);                /* "" wenn unbekannt */
 void        doc_fn_set(int id, const char *utf8);
 int         doc_fn_count(void);                 /* je angelegt (0: keine Fussnoten im Spiel) */
+/* Kommentare: Ankerzeichen im Text, Text und Autor in einer Tabelle */
+#define CM_MAX   256
+#define CM_CH(id) ((wch)(0xE200 + (id)))
+#define IS_CM(c)  ((c) > 0xE200 && (c) < 0xE200 + CM_MAX)
+#define CM_ID(c)  ((c) - 0xE200)
+int         doc_cm_new(const char *utf8, const char *author);  /* 0: Tabelle voll */
+const char *doc_cm_text(int id);
+const char *doc_cm_author(int id);
+void        doc_cm_set(int id, const char *utf8);
+int         doc_cm_count(void);
 typedef struct Img {
     uint8_t *data;
     int32_t  len;

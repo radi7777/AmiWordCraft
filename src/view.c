@@ -465,6 +465,9 @@ static LONG fn_line_h(Para *p, LONG l)
 }
 static LONG fn_area(LONG pg) { return pg >= 0 && pg < FNP && fnh[pg] ? fnh[pg] + fn_sep() : 0; }
 
+static LONG cm_w(Font *f) { return f->ascent / 2 + 3; }
+static LONG cm_col(void) { return gfx_mode == GFX_RTG ? GFX_RGB(0xE8A317) : C_ACCENT; }
+
 static inline LONG adv(Para *p, LONG i, LONG x)
 {
     Glyph *g;
@@ -474,6 +477,8 @@ static inline LONG adv(Para *p, LONG i, LONG x)
     }
     if (IS_FN(p->t[i]))
         return digits64(view_font(p->style, sup_attr(p->a[i])), fnnum[FN_ID(p->t[i])]);
+    if (IS_CM(p->t[i]))                 /* Kommentaranker: kleines Faehnchen, nicht gedruckt */
+        return printing || pdf_on ? 0 : cm_w(cfont(p, i)) << 6;
     if (p->t[i] == '\t') {
         LONG tw = tabw64();
         if (p->toc && p->toc != TOC_HEAD) {     /* Verzeichnis: letzter Tab rechtsbuendig bis zum Rand */
@@ -845,6 +850,122 @@ static void page_clip(void)
     gfx_clip(pagex, vtop, pagex + pagew + 2, vbot);
 }
 
+/* Kommentare als Sprechblasen rechts neben der Seite (nur RTG und wenn Platz ist).
+   Neu gezeichnet, wenn sich Lage oder Inhalt der sichtbaren Anker aendern */
+static ULONG bal_sig;
+static LONG bal_x0, bal_x1;
+static void bal_text(Font *f, LONG x, LONG *y, LONG w, const char *s, LONG col, LONG maxl)
+{
+    char line[256], word[256];
+    LONG n = 0, k;
+    line[0] = 0;
+    while (*s && maxl > 0) {
+        for (k = 0; s[k] && s[k] != ' ' && k < 200; k++)
+            word[k] = s[k];
+        word[k] = 0;
+        s += k;
+        while (*s == ' ')
+            s++;
+        if (n && (n + 1 + k >= (LONG)sizeof(line) || font_textw(f, line) + font_textw(f, " ") + font_textw(f, word) > w)) {
+            font_text(f, x, *y, line, C_TEXT, -1);
+            *y += f->lineh;
+            maxl--;
+            n = 0;
+            line[0] = 0;
+        }
+        if (maxl <= 0)
+            break;
+        if (n)
+            line[n++] = ' ';
+        memcpy(line + n, word, k + 1);
+        n += k;
+    }
+    if (n && maxl > 0) {
+        font_text(f, x, *y, line, C_TEXT, -1);
+        *y += f->lineh;
+    }
+}
+
+static void draw_balloons(void)
+{
+    LONG x0 = pagex + pagew + 24, w = sbx - 12 - x0, i, l, j, lasty = vtop, pass;
+    ULONG sig = 7;
+    Fmt fm;
+    Font *f, *fb;
+    if (gfx_mode != GFX_RTG || printing || pdf_on || !doc_cm_count()) {
+        bal_sig = 0;
+        return;
+    }
+    if (w > 300)
+        w = 300;
+    memset(&fm, 0, sizeof(fm));
+    fm.size = 9;
+    f = view_font(ST_NORMAL, fmt_id(&fm));
+    fm.flags = A_BOLD;
+    fb = view_font(ST_NORMAL, fmt_id(&fm));
+    for (pass = 0; pass < 2; pass++) {
+        if (pass == 1) {
+            if (sig == bal_sig && x0 == bal_x0 && x0 + w == bal_x1)
+                return;
+            if (bal_x1 > bal_x0) {          /* alte Spalte loeschen */
+                gfx_clip(bal_x0 - 21, vtop, bal_x1, vbot);
+                gfx_fill(bal_x0 - 21, vtop, bal_x1 - bal_x0 + 21, vbot - vtop, C_CANVAS);
+                gfx_flush(bal_x0 - 21, vtop, bal_x1 - bal_x0 + 21, vbot - vtop);
+            }
+            bal_sig = sig;
+            bal_x0 = x0;
+            bal_x1 = w >= 120 ? x0 + w : x0;
+            if (w < 120)
+                return;
+            gfx_clip(x0 - 21, vtop, x0 + w, vbot);
+        }
+        for (i = 0; i < D->n; i++) {
+            Para *p = D->p[i];
+            for (l = 0; l < p->lnl; l++) {
+                LONG ly = sy(p->ly[l]);
+                if (ly + p->lh[l] < vtop || ly > vbot)
+                    continue;
+                for (j = p->ls[l]; j < p->ls[l + 1] && j < p->len; j++) {
+                    int id;
+                    LONG by, y, h;
+                    if (!IS_CM(p->t[j]))
+                        continue;
+                    id = CM_ID(p->t[j]);
+                    if (pass == 0) {
+                        sig = sig * 31 + id * 977 + ly + (ULONG)doc_cm_text(id) + strlen(doc_cm_text(id));
+                        continue;
+                    }
+                    /* Hoehe vorab: Text unsichtbar setzen geht nicht, also grob schaetzen */
+                    by = ly > lasty ? ly : lasty;
+                    y = by + 4;
+                    gfx_fill(pagex + pagew + 3, ly + p->lh[l] / 2, by - ly > 0 ? 19 : x0 - pagex - pagew - 3, 1, cm_col());
+                    if (by > ly) {                  /* Knick nach unten zur Blase */
+                        gfx_fill(pagex + pagew + 21, ly + p->lh[l] / 2, 1, by + 8 - ly - p->lh[l] / 2, cm_col());
+                        gfx_fill(pagex + pagew + 21, by + 8, x0 - pagex - pagew - 21, 1, cm_col());
+                    }
+                    h = 8 + fb->lineh;
+                    {                               /* Hoehe: Zeilen zaehlen (ohne zu zeichnen) */
+                        LONG ty = 0;
+                        gfx_clip(0, 0, 0, 0);
+                        bal_text(f, x0 + 8, &ty, w - 14, doc_cm_text(id), C_TEXT, 8);
+                        gfx_clip(x0 - 21, vtop, x0 + w, vbot);
+                        h += ty;
+                    }
+                    gfx_fill(x0, by, w, h, GFX_RGB(0xC8C8C8));
+                    gfx_fill(x0 + 1, by + 1, w - 2, h - 2, C_PAPER);
+                    gfx_fill(x0 + 1, by + 1, 3, h - 2, cm_col());
+                    font_text(fb, x0 + 8, y, doc_cm_author(id)[0] ? doc_cm_author(id) : "?", C_TEXT, -1);
+                    y += fb->lineh;
+                    bal_text(f, x0 + 8, &y, w - 14, doc_cm_text(id), C_TEXT, 8);
+                    lasty = by + h + 6;
+                }
+            }
+        }
+    }
+    gfx_flush(x0 - 21, vtop, w + 21, vbot - vtop);
+    page_clip();
+}
+
 void view_flush(void)
 {
     if (dy0 < vtop) dy0 = vtop;
@@ -855,6 +976,8 @@ void view_flush(void)
     }
     dy0 = 0x7FFFFFFF;
     dy1 = 0;
+    if (doc_cm_count())
+        draw_balloons();
 }
 
 /* Aufzaehlungszeichen bzw. Nummer vor der ersten Zeile */
@@ -1064,6 +1187,12 @@ static void draw_line(LONG pi, LONG l)
         if (p->t[i] == 0xA0 && view_show_marks && !printing) {     /* geschuetztes Leerzeichen: ° */
             Glyph *mg = font_glyph(f, 0xB0);
             font_char(f, (textx << 6) + x + (mg ? (w - mg->adv) / 2 : 0), base, 0xB0, C_UIDIM, -1);
+        } else if (IS_CM(p->t[i])) {      /* Kommentaranker: Faehnchen ueber der Grundlinie */
+            if (!printing && !pdf_on) {
+                LONG cx = textx + (x >> 6) + 1, ch = f->ascent * 2 / 3, cw = cm_w(f) - 2;
+                gfx_fill(cx, base - f->ascent, 2, f->ascent, cm_col());
+                gfx_fill(cx, base - f->ascent, cw, ch / 2 + 1, cm_col());
+            }
         } else if (IS_FN(p->t[i])) {      /* Fussnotenverweis: hochgestellte Nummer */
             char nb[12], *q;
             LONG dx = (textx << 6) + x;
@@ -1355,6 +1484,7 @@ void view_draw_all(void)
         scrolly = total_h() - (vbot - vtop) > 0 ? total_h() - (vbot - vtop) : 0;
     draw_area(vtop, vbot);
     fn_changed = FALSE;
+    bal_sig = 0;                        /* Sprechblasen neu (Flaeche wurde evtl. uebermalt) */
     view_flush();
     view_draw_scrollbar();
 }

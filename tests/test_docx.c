@@ -251,6 +251,37 @@ int main(int argc, char **argv)
         doc_free(e);
     }
 
+    /* Kommentare: Anker im Text, Text und Autor in comments.xml; nicht im Markdown */
+    {
+        Doc *e = doc_new();
+        uint8_t *b;
+        Frag *g;
+        int c1 = doc_cm_new("Bitte pr\xC3\xBC" "fen & <x>", "Anna Muster");
+        type(e, "Satz");
+        doc_type(e, CM_CH(c1));
+        type(e, " Ende");
+        b = docx_write(e, &len);
+        CHECK(b != NULL);
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && g->n == 1 && g->p[0]->len == 10 && IS_CM(g->p[0]->t[4]) && !pg.lossy);
+        if (g && IS_CM(g->p[0]->t[4])) {
+            int id = CM_ID(g->p[0]->t[4]);
+            CHECK(id != c1 && !strcmp(doc_cm_text(id), "Bitte pr\xC3\xBC" "fen & <x>") && !strcmp(doc_cm_author(id), "Anna Muster"));
+        }
+        if (argc > 1 && b) {
+            char path[300];
+            FILE *o;
+            sprintf(path, "%.280s.cm.docx", argv[1]);
+            if ((o = fopen(path, "wb"))) { fwrite(b, 1, len, o); fclose(o); }
+        }
+        frag_free(g);
+        free(b);
+        b = export_md(e, &len);
+        CHECK(b && strstr((char *)b, "Satz Ende"));
+        free(b);
+        doc_free(e);
+    }
+
     /* Fussnoten: Verweis im Text, Text in footnotes.xml */
     {
         Doc *e = doc_new();
