@@ -2015,6 +2015,7 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     memset(en_used, 0, sizeof(en_used));
     en_any = 0;
     cm_any = 0;
+    rev_wid = 10000;
     fn_any = 0;
     pic_no = 0;
     w_document(&doc, d, &nnum);         /* zuerst: sammelt die benutzten Bilder */
