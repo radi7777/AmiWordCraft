@@ -612,7 +612,13 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         gw = text_btn(fui, x, r2, T("Check Spelling as You Type"), "proof.show", proof_show, FALSE);
         x = w > gw ? w : gw;
         grp_end(&x, N_("Language"));
-        {                                   /* Kommentare: Sprechblase als Symbol */
+        if (gfx_mode != GFX_RTG) {          /* ECS: schmal, zwei Zeilen */
+            w = text_btn(fui, x, r1, T("New Comment"), "review.newComment", FALSE, FALSE);
+            gw = text_btn(fui, x, r2, T("Delete"), "review.deleteComment", FALSE, FALSE);
+            gw = text_btn(fui, gw + 2, r2, "<", "review.previousComment", FALSE, FALSE);
+            gw = text_btn(fui, gw + 2, r2, ">", "review.nextComment", FALSE, FALSE);
+            x = w > gw ? w : gw;
+        } else {                            /* Kommentare: Sprechblase als Symbol */
             LONG s = fui->lineh - 4, cx = x;
             gw = text_btn(fui, x, r2, T("New Comment"), "review.newComment", FALSE, FALSE);
             rfill(x + (gw - x - s) / 2, r1 + 2, s, s * 2 / 3, C_ACCENT);
@@ -1719,10 +1725,17 @@ static BOOL cm_edit(int id)
 {
     static const char *lab[1];
     char val[1][256];
+    char title[200];
     lab[0] = T("Comment:");
     strncpy(val[0], doc_cm_text(id), 255);
     val[0][255] = 0;
-    if (!ui_form(T("Edit Comment"), 1, lab, val))
+    strncpy(title, T("Edit Comment"), 80);
+    title[80] = 0;
+    if (doc_cm_author(id)[0]) {         /* Autor im Titel (ECS hat keine Sprechblasen) */
+        strcat(title, " - ");
+        strncat(title, doc_cm_author(id), 100);
+    }
+    if (!ui_form(title, 1, lab, val))
         return FALSE;
     doc_cm_set(id, val[0]);
     D->modified = 1;
