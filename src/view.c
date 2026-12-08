@@ -835,6 +835,7 @@ static LONG find_para(LONG cy)
 }
 
 /* Seiten (Papier, Schatten, Seitenzahl) im Bildschirmbereich y0..y1 */
+static void draw_hf(int which, LONG pg, LONG fy, LONG y0, LONG y1);
 static void draw_pages(LONG y0, LONG y1)
 {
     LONG pg, rtg = gfx_mode == GFX_RTG;
@@ -849,16 +850,47 @@ static void draw_pages(LONG y0, LONG y1)
             gfx_fill(pagex + pagew, t + 3, 2, pageh, C_SHADOW);
             gfx_fill(pagex + 3, t + pageh, pagew - 1, 2, C_SHADOW);
         }
-        if (D->pagenum) {
-            Font *f = view_font(ST_NORMAL, 0);
-            char nb[12];
-            LONG fy = t + pageh - bmargin / 2 - f->lineh / 2;
-            if (fy < y1 && fy + f->lineh > y0) {
-                sprintf(nb, "%ld", (long)pg + 1);
-                font_text(f, textx + (textw - font_textw(f, nb)) / 2, fy, nb, printing ? C_TEXT : C_UIDIM, C_CHROME);
-            }
-        }
+        draw_hf(0, pg, t + tmargin / 2 - view_font(ST_NORMAL, 0)->lineh / 2, y0, y1);
+        draw_hf(1, pg, t + pageh - bmargin / 2 - view_font(ST_NORMAL, 0)->lineh / 2, y0, y1);
     }
+}
+
+/* Kopf- (which 0) bzw. Fusszeile (1) einer Seite: drei Spalten wie Words
+   Vorlage "Leer (drei Spalten)"; die Seitenzahl steht in der Fusszeile in der
+   Mitte bzw. rechts, wenn die Mitte belegt ist */
+static void draw_hf(int which, LONG pg, LONG fy, LONG y0, LONG y1)
+{
+    Font *f = view_font(ST_NORMAL, 0);
+    char col[3][140], raw[120];
+    LONG i, c = printing ? C_TEXT : C_UIDIM;
+    BOOL tok = D->hf[which] && strstr(D->hf[which], "{PAGE}");
+    if (fy >= y1 || fy + f->lineh <= y0)
+        return;
+    for (i = 0; i < 3; i++) {           /* {PAGE} -> Seitenzahl (bzw. nichts, wenn aus) */
+        char *o = col[i], *q;
+        const char *s = raw;
+        hf_col(D->hf[which], i, raw, sizeof(raw));
+        while ((q = strstr(s, "{PAGE}"))) {
+            memcpy(o, s, q - s);
+            o += q - s;
+            if (D->pagenum)
+                sprintf(o, "%ld", (long)pg + 1), o += strlen(o);
+            s = q + 6;
+        }
+        strcpy(o, s);
+    }
+    if (which == 1 && D->pagenum && !tok) {
+        i = !col[1][0] ? 1 : 2;
+        if (col[i][0])
+            strcat(col[i], "  ");
+        sprintf(col[i] + strlen(col[i]), "%ld", (long)pg + 1);
+    }
+    if (col[0][0])
+        font_text(f, textx, fy, col[0], c, C_CHROME);
+    if (col[1][0])
+        font_text(f, textx + (textw - font_textw(f, col[1])) / 2, fy, col[1], c, C_CHROME);
+    if (col[2][0])
+        font_text(f, textx + textw - font_textw(f, col[2]), fy, col[2], c, C_CHROME);
 }
 
 /* Rahmen einer Tabellenzelle (Raster wie Words "Tabellenraster") */

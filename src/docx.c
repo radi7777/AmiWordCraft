@@ -24,7 +24,7 @@
 
 /* ===================== Lesen ===================== */
 
-typedef struct Rel { char id[32], type[24], target[128]; } Rel;
+typedef struct Rel { char id[32], type[24], target[320]; int ext; } Rel;
 typedef struct StyleDef {
     char id[48], based[48];
     int  ours;              /* ST_* oder -1 (unbekannt: ueber basedOn) */
@@ -119,8 +119,9 @@ static void read_rels(R *r, const char *path)
             Rel *e = &r->rel[r->nrel];
             const char *ty = xml_attr(&t, "Type"), *slash;
             const char *mode = xml_attr(&t, "TargetMode");
-            if (mode && ieq(mode, "External"))
-                continue;
+            e->ext = mode && ieq(mode, "External");
+            if (e->ext && (!ty || !strstr(ty, "/hyperlink")))
+                continue;                   /* nur externe Links behalten */
             cpy(e->id, xml_attr(&t, "Id"), sizeof(e->id));
             slash = ty ? strrchr(ty, '/') : NULL;
             cpy(e->type, slash ? slash + 1 : "", sizeof(e->type));
@@ -152,13 +153,20 @@ static const Rel *rel_by_type(R *r, const char *type)
     return NULL;
 }
 
-static const Rel *rel_by_id(R *r, const char *id)
+static const Rel *rel_any(R *r, const char *id)
 {
     int i;
     for (i = 0; id && i < r->nrel; i++)
         if (!strcmp(r->rel[i].id, id))
             return &r->rel[i];
     return NULL;
+}
+
+/* nur Teile im Paket (Bilder, Kopf-/Fusszeilen) */
+static const Rel *rel_by_id(R *r, const char *id)
+{
+    const Rel *rl = rel_any(r, id);
+    return rl && !rl->ext ? rl : NULL;
 }
 
 static int onoff(const XTok *t, const char *wp)
@@ -484,7 +492,7 @@ static void finish_para(R *r, PP *pp)
 }
 
 /* Laufformat -> Attribut-Index */
-typedef struct RP { int flags, sz, color, vanish, face, hilite; } RP;
+typedef struct RP { int flags, sz, color, vanish, face, hilite, link; } RP;
 
 static uint16_t attr_of(const RP *rp, const PP *pp)
 {
@@ -499,6 +507,10 @@ static uint16_t attr_of(const RP *rp, const PP *pp)
     f.color = rp->color;
     f.face = rp->face;
     f.hilite = rp->hilite;
+    if ((f.link = rp->link) && !f.color) {     /* Vorlage "Hyperlink": blau, unterstrichen */
+        f.color = LINK_COLOR;
+        f.flags |= A_UNDER;
+    }
     return fmt_id(&f);
 }
 
@@ -533,6 +545,115 @@ static void add_text(R *r, const char *s, int32_t n, uint16_t a)
     }
 }
 
+/* Kopf-/Fusszeilenteil -> "links\tMitte\trechts" (malloc). Tabulatoren trennen die
+   Spalten, sonst entscheidet die Ausrichtung des Absatzes. Feld PAGE -> *page */
+static void hf_add(char *col, const char *s, int n, int sep)
+{
+    int l = strlen(col);
+    if (sep && l && n && l < 250 && col[l - 1] != ' ')
+        col[l++] = ' ', col[l] = 0;
+    if (l + n > 254)
+        n = 254 - l;
+    if (n > 0) {
+        memcpy(col + l, s, n);
+        col[l + n] = 0;
+    }
+}
+
+static char *read_hf(R *r, const char *path, int *page)
+{
+    int32_t len;
+    char *s = (char *)part(r, path, &len), *res;
+    char col[3][256], para[3][256], wp[16] = "w";
+    int pc = 0, jc = 0, in_t = 0, in_ppr = 0, fld = 0, skip = 0, i, first = 1;
+    Xml x;
+    XTok t;
+    if (!s)
+        return NULL;
+    col[0][0] = col[1][0] = col[2][0] = 0;
+    para[0][0] = para[1][0] = para[2][0] = 0;
+    xml_init(&x, s, len);
+    while (xml_next(&x, &t) != X_EOF) {
+        if (t.type == X_START) {
+            const char *n = t.name;
+            if (first) {                    /* Praefix vom Wurzelelement (w:hdr / w:ftr) */
+                const char *c = strchr(n, ':');
+                first = 0;
+                if (c && c - n < (int)sizeof(wp)) { memcpy(wp, n, c - n); wp[c - n] = 0; }
+            }
+            if (xml_is(n, wp, "p")) {
+                pc = jc = 0;
+                para[0][0] = para[1][0] = para[2][0] = 0;
+            } else if (xml_is(n, wp, "pPr"))
+                in_ppr = 1;
+            else if (in_ppr && xml_is(n, wp, "jc")) {
+                const char *v = wval(&t, wp, "val");
+                jc = v && !strcmp(v, "center") ? 1 : v && (!strcmp(v, "right") || !strcmp(v, "end")) ? 2 : 0;
+            } else if (!in_ppr && (xml_is(n, wp, "tab") || xml_is(n, wp, "ptab"))) {
+                if (pc < 2) pc++;
+            } else if (xml_is(n, wp, "t") && !t.empty)
+                in_t = 1;
+            else if (xml_is(n, wp, "fldSimple")) {
+                const char *v = wval(&t, wp, "instr");
+                if (v && strstr(v, "NUMPAGES"))
+                    r->pg->lossy = 1;
+                else if (v && strstr(v, "PAGE")) {
+                    *page = 1;
+                    hf_add(para[pc], "{PAGE}", 6, 0);
+                }
+                skip++;
+            } else if (xml_is(n, wp, "fldChar")) {
+                const char *v = wval(&t, wp, "fldCharType");
+                if (v && !strcmp(v, "begin")) fld = 1;
+                else if (v && !strcmp(v, "separate")) fld = fld == 4 ? 2 : 0;   /* Ergebnis von PAGE weglassen */
+                else if (v && !strcmp(v, "end")) fld = 0;
+            } else if (xml_is(n, wp, "instrText") && !t.empty) {
+                if (xml_next(&x, &t) == X_TEXT) {
+                    char ins[64];
+                    int l = t.tlen < 63 ? t.tlen : 63;
+                    memcpy(ins, t.text, l);
+                    ins[l] = 0;
+                    if (strstr(ins, "NUMPAGES")) {
+                        r->pg->lossy = 1;
+                        fld = 4;
+                    } else if (strstr(ins, "PAGE")) {
+                        *page = 1;
+                        hf_add(para[pc], "{PAGE}", 6, 0);
+                        fld = 4;
+                    } else
+                        fld = 3;            /* anderes Feld: Ergebnis behalten */
+                }
+            } else if (xml_is(n, wp, "drawing") || xml_is(n, wp, "pict")) {
+                r->pg->lossy = 1;
+                xml_skip(&x, &t);
+            }
+        } else if (t.type == X_END) {
+            const char *n = t.name;
+            if (xml_is(n, wp, "pPr"))
+                in_ppr = 0;
+            else if (xml_is(n, wp, "t"))
+                in_t = 0;
+            else if (xml_is(n, wp, "fldSimple"))
+                skip--;
+            else if (xml_is(n, wp, "p")) {
+                if (pc == 0) {              /* ohne Tabulator: nach Ausrichtung */
+                    hf_add(col[jc], para[0], strlen(para[0]), 1);
+                } else
+                    for (i = 0; i <= pc; i++)
+                        hf_add(col[i], para[i], strlen(para[i]), 1);
+            }
+        } else if (t.type == X_TEXT && in_t && !skip && fld != 2) {
+            hf_add(para[pc], t.text, t.tlen, 0);
+        }
+    }
+    free(s);
+    if (!col[0][0] && !col[1][0] && !col[2][0])
+        return NULL;
+    if ((res = malloc(strlen(col[0]) + strlen(col[1]) + strlen(col[2]) + 3)))
+        sprintf(res, "%s\t%s\t%s", col[0], col[1], col[2]);
+    return res;
+}
+
 static void read_sect(R *r, Xml *x, const char *wp)
 {
     XTok t;
@@ -549,24 +670,23 @@ static void read_sect(R *r, Xml *x, const char *wp)
                 if ((v = abs(ival(&t, wp, "bottom", -1))) >= 0 && v < 8000) r->pg->m_b = v;
                 if ((v = ival(&t, wp, "left", -1)) >= 0 && v < 8000) r->pg->m_l = v;
                 if ((v = ival(&t, wp, "right", -1)) >= 0 && v < 8000) r->pg->m_r = v;
-            } else if (xml_is(t.name, wp, "headerReference")) {
-                r->pg->lossy = 1;
-            } else if (xml_is(t.name, wp, "footerReference")) {
+            } else if (xml_is(t.name, wp, "headerReference") || xml_is(t.name, wp, "footerReference")) {
+                int which = xml_is(t.name, wp, "footerReference");
+                const char *ty = wval(&t, wp, "type");
                 const Rel *rl = rel_by_id(r, xml_attr(&t, "r:id"));
-                if (rl) {
+                if (ty && strcmp(ty, "default")) {
+                    r->pg->lossy = 1;       /* erste/gerade Seiten: nicht unterstuetzt */
+                } else if (rl) {
                     char path[160];
-                    int32_t len;
-                    char *f;
+                    int page = 0;
                     rel_path(r, rl->target, path, sizeof(path));
-                    if ((f = (char *)part(r, path, &len))) {
-                        const char *q = f;
-                        while ((q = strstr(q, "PAGE")) != NULL) {
-                            char b = q > f ? q[-1] : ' ', e = q[4];
-                            if ((b == ' ' || b == '"' || b == '>') && (e == ' ' || e == '"' || e == '<' || e == '\\'))
-                                r->pg->pagenum = 1;
-                            q += 4;
-                        }
-                        free(f);
+                    free(r->pg->hf[which]);
+                    r->pg->hf[which] = read_hf(r, path, &page);
+                    if (page) {
+                        if (which)
+                            r->pg->pagenum = 1;
+                        else
+                            r->pg->lossy = 1;   /* Seitenzahl oben: nicht unterstuetzt */
                     }
                 }
             }
@@ -582,7 +702,7 @@ static void read_body(R *r, char *s, int32_t len)
     char wp[16] = "w";
     PP pp;
     RP rp;
-    int in_p = 0, in_ppr = 0, in_r = 0, in_rpr = 0, in_body = 0;
+    int in_p = 0, in_ppr = 0, in_r = 0, in_rpr = 0, in_body = 0, cur_link = 0;
     int tbl = 0;
     int pend_pbb = 0;
     /* Tabelle (nur die aeussere; verschachtelte landen in der Zelle) */
@@ -713,9 +833,19 @@ static void read_body(R *r, char *s, int32_t len)
                     pp.lsp = ival(&t, wp, "line", 240) * 100 / 240;
             } else if (in_ppr && xml_is(n, wp, "pageBreakBefore")) {
                 pp.pbb = onoff(&t, wp);
+            } else if (in_p && xml_is(n, wp, "hyperlink")) {
+                const Rel *rl = rel_any(r, xml_attr(&t, "r:id"));
+                const char *anc = wval(&t, wp, "anchor");
+                cur_link = rl && rl->ext ? doc_link_id(rl->target) : 0;
+                if (!cur_link && anc && anc[0]) {     /* Sprungmarke im Dokument: "#name" */
+                    char u[80];
+                    sprintf(u, "#%.70s", anc);
+                    cur_link = doc_link_id(u);
+                }
             } else if (in_p && xml_is(n, wp, "r")) {
                 in_r = 1;
                 memset(&rp, 0, sizeof(rp));
+                rp.link = cur_link;
             } else if (in_r && xml_is(n, wp, "rPr")) {
                 in_rpr = 1;
             } else if (in_rpr) {
@@ -792,6 +922,7 @@ static void read_body(R *r, char *s, int32_t len)
             }
             else if (xml_is(n, wp, "rPr")) in_rpr = 0;
             else if (xml_is(n, wp, "r")) in_r = in_rpr = 0;
+            else if (xml_is(n, wp, "hyperlink")) cur_link = 0;
             else if (xml_is(n, wp, "p")) {
                 if (in_p) finish_para(r, &pp);
                 in_p = in_ppr = in_r = in_rpr = 0;
@@ -834,6 +965,7 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     pg->m_t = pg->m_b = pg->m_l = pg->m_r = 1440;
     pg->pagenum = 0;
     pg->lossy = 0;
+    pg->hf[0] = pg->hf[1] = NULL;
     if (!r)
         return NULL;
     r->pg = pg;
@@ -937,6 +1069,53 @@ static void sb_wch(SB *s, wch c)
 }
 
 #define XHDR "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
+static void sb_attr(SB *s, const char *v);
+
+/* Kopf-/Fusszeile: ein Absatz mit Tabstopps Mitte/rechts; {PAGE} -> Feld PAGE */
+static void w_hf(SB *s, Doc *d, int which)
+{
+    char col[3][256];
+    long tw = d->pg_w - d->m_l - d->m_r;
+    int i, last = 0, tok = d->hf[which] && strstr(d->hf[which], "{PAGE}");
+    for (i = 0; i < 3; i++) {
+        hf_col(d->hf[which], i, col[i], sizeof(col[i]) - 8);
+        if (col[i][0]) last = i;
+    }
+    if (which == 1 && d->pagenum && !tok) {    /* wie in der Ansicht: Mitte, sonst rechts */
+        i = !col[1][0] ? 1 : 2;
+        strcat(col[i], col[i][0] ? " {PAGE}" : "{PAGE}");
+        if (i > last) last = i;
+    }
+    sb_s(s, XHDR);
+    sb_s(s, which ? "<w:ftr" : "<w:hdr");
+    sb_s(s, " xmlns:w=\"" W_NS "\" xmlns:r=\"" R_NS "\"><w:p><w:pPr>");
+    sb_i(s, "<w:tabs><w:tab w:val=\"center\" w:pos=\"%ld\"/>", tw / 2);
+    sb_i(s, "<w:tab w:val=\"right\" w:pos=\"%ld\"/></w:tabs><w:spacing w:after=\"0\"/></w:pPr>", tw);
+    for (i = 0; i <= last; i++) {
+        const char *p = col[i], *q;
+        if (i > 0)
+            sb_s(s, "<w:r><w:tab/></w:r>");
+        while (*p) {
+            q = strstr(p, "{PAGE}");
+            if (q != p) {
+                char seg[256];
+                int n = q ? q - p : (int)strlen(p);
+                memcpy(seg, p, n);
+                seg[n] = 0;
+                sb_s(s, "<w:r><w:t xml:space=\"preserve\">");
+                sb_attr(s, seg);
+                sb_s(s, "</w:t></w:r>");
+                p += n;
+            }
+            if (q == p) {
+                if (d->pagenum)
+                    sb_s(s, "<w:fldSimple w:instr=\" PAGE \"><w:r><w:t>1</w:t></w:r></w:fldSimple>");
+                p += 6;
+            }
+        }
+    }
+    sb_s(s, which ? "</w:p></w:ftr>" : "</w:p></w:hdr>");
+}
 
 /* Attributwert (UTF-8) mit Entities */
 static void sb_attr(SB *s, const char *v)
@@ -1020,12 +1199,30 @@ static void w_image(SB *s, int id)
             "</a:graphicData></a:graphic></wp:inline></w:drawing>");
 }
 
+static uint8_t link_used[LINK_MAX];
+
 static void w_runs(SB *s, const Para *p)
 {
     int32_t i = 0;
+    int lk = 0;                         /* offener w:hyperlink */
     while (i < p->len) {
         uint16_t a = p->a[i];
-        int open = 0;
+        int open = 0, l = fmt_get(a)->link;
+        if (l != lk) {
+            if (lk) sb_s(s, "</w:hyperlink>");
+            if (l) {
+                const char *u = doc_link_url(l);
+                if (u[0] == '#') {
+                    sb_s(s, "<w:hyperlink w:anchor=\"");
+                    sb_attr(s, u + 1);
+                    sb_s(s, "\">");
+                } else {
+                    link_used[l] = 1;
+                    sb_i(s, "<w:hyperlink r:id=\"rIdLink%ld\">", (long)l);
+                }
+            }
+            lk = l;
+        }
         sb_s(s, "<w:r>");
         w_rpr(s, a);
         for (; i < p->len && p->a[i] == a; i++) {
@@ -1043,6 +1240,7 @@ static void w_runs(SB *s, const Para *p)
         if (open) sb_s(s, "</w:t>");
         sb_s(s, "</w:r>");
     }
+    if (lk) sb_s(s, "</w:hyperlink>");
 }
 
 static const char *const style_id[ST_NUM] = { "Normal", "NoSpacing", "Title", "Heading1", "Heading2", "Heading3" };
@@ -1173,7 +1371,8 @@ static void w_document(SB *s, Doc *d, int *nnum)
         }
     }
     sb_s(s, "<w:sectPr>");
-    if (d->pagenum) sb_s(s, "<w:footerReference w:type=\"default\" r:id=\"rId4\"/>");
+    if (d->hf[0]) sb_s(s, "<w:headerReference w:type=\"default\" r:id=\"rId5\"/>");
+    if (d->pagenum || d->hf[1]) sb_s(s, "<w:footerReference w:type=\"default\" r:id=\"rId4\"/>");
     sb_i(s, "<w:pgSz w:w=\"%ld\"", (long)d->pg_w);
     sb_i(s, " w:h=\"%ld\"", (long)d->pg_h);
     if (d->pg_w > d->pg_h) sb_s(s, " w:orient=\"landscape\"");
@@ -1280,6 +1479,7 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     memset(&s, 0, sizeof(s));
     memset(&doc, 0, sizeof(doc));
     memset(img_used, 0, sizeof(img_used));
+    memset(link_used, 0, sizeof(link_used));
     pic_no = 0;
     w_document(&doc, d, &nnum);         /* zuerst: sammelt die benutzten Bilder */
     sb_s(&s, XHDR "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
@@ -1303,7 +1503,9 @@ uint8_t *docx_write(Doc *d, int32_t *len)
              "<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>"
              "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"
              "<Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>");
-    if (d->pagenum)
+    if (d->hf[0])
+        sb_s(&s, "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>");
+    if (d->pagenum || d->hf[1])
         sb_s(&s, "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>");
     sb_s(&s, "</Types>");
     ok &= add_sb(z, "[Content_Types].xml", &s);
@@ -1322,8 +1524,17 @@ uint8_t *docx_write(Doc *d, int32_t *len)
              "<Relationship Id=\"rId1\" Type=\"" REL_T "styles\" Target=\"styles.xml\"/>"
              "<Relationship Id=\"rId2\" Type=\"" REL_T "numbering\" Target=\"numbering.xml\"/>"
              "<Relationship Id=\"rId3\" Type=\"" REL_T "settings\" Target=\"settings.xml\"/>");
-    if (d->pagenum)
+    if (d->pagenum || d->hf[1])
         sb_s(&s, "<Relationship Id=\"rId4\" Type=\"" REL_T "footer\" Target=\"footer1.xml\"/>");
+    if (d->hf[0])
+        sb_s(&s, "<Relationship Id=\"rId5\" Type=\"" REL_T "header\" Target=\"header1.xml\"/>");
+    for (i = 1; i < LINK_MAX; i++)
+        if (link_used[i] && doc_link_url(i)) {
+            sb_i(&s, "<Relationship Id=\"rIdLink%ld\"", (long)i);
+            sb_s(&s, " Type=\"" REL_T "hyperlink\" Target=\"");
+            sb_attr(&s, doc_link_url(i));
+            sb_s(&s, "\" TargetMode=\"External\"/>");
+        }
     for (i = 0; i < IMG_MAX; i++)
         if (img_used[i]) {
             sb_i(&s, "<Relationship Id=\"rIdImg%ld\"", (long)i);
@@ -1342,9 +1553,12 @@ uint8_t *docx_write(Doc *d, int32_t *len)
              "<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat>"
              "</w:settings>");
     ok &= add_sb(z, "word/settings.xml", &s);
-    if (d->pagenum) {
-        sb_s(&s, XHDR "<w:ftr xmlns:w=\"" W_NS "\" xmlns:r=\"" R_NS "\"><w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr>"
-                 "<w:fldSimple w:instr=\" PAGE \"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>");
+    if (d->hf[0]) {
+        w_hf(&s, d, 0);
+        ok &= add_sb(z, "word/header1.xml", &s);
+    }
+    if (d->pagenum || d->hf[1]) {
+        w_hf(&s, d, 1);
         ok &= add_sb(z, "word/footer1.xml", &s);
     }
     if (!ok) {

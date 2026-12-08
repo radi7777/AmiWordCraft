@@ -12,10 +12,35 @@
 #include <proto/dos.h>
 #include <proto/intuition.h>
 #include <proto/asl.h>
+#include <inline/macros.h>
 #include <stdlib.h>
 #include <string.h>
 #include "awc.h"
 #include "ui.h"
+
+/* openurl.library (V1+): URL_OpenA(url, tags) bei -30, ohne eigene Header */
+static struct Library *OpenURLBase;
+#define URL_OpenA(url, tags) \
+    LP2(0x1e, ULONG, URL_OpenA, STRPTR, url, a0, struct TagItem *, tags, a1, , OpenURLBase)
+
+BOOL sys_open_url(const char *url)
+{
+    char u[400];
+    ULONG ok;
+    LONG n = 0;
+    while (*url && n < (LONG)sizeof(u) - 1)       /* UTF-8 bleibt ASCII-sicher; Leerzeichen als %20 */
+        if (*url == ' ' && n < (LONG)sizeof(u) - 4)
+            u[n++] = '%', u[n++] = '2', u[n++] = '0', url++;
+        else
+            u[n++] = *url++;
+    u[n] = 0;
+    if (!(OpenURLBase = OpenLibrary((STRPTR)"openurl.library", 1)))
+        return FALSE;
+    ok = URL_OpenA((STRPTR)u, NULL);
+    CloseLibrary(OpenURLBase);
+    OpenURLBase = NULL;
+    return ok != 0;
+}
 
 /* UTF-8 -> Latin-1 fuer Intuition/ASL */
 static void l1(char *o, const char *s, LONG max)

@@ -41,7 +41,7 @@ static int same_fmt(const Para *a, const Para *b)
     for (i = 0; i < a->len && i < b->len; i++) {
         const Fmt *x = fmt_get(a->a[i]), *y = fmt_get(b->a[i]);
         if (x->flags != y->flags || x->size != y->size || x->color != y->color || x->face != y->face ||
-            x->hilite != y->hilite)
+            x->hilite != y->hilite || x->link != y->link)
             return 0;
     }
     return 1;
@@ -105,6 +105,14 @@ int main(int argc, char **argv)
     doc_set_caret(d, P(10, 11), 0);
     for (i = 0; i < 5; i++) doc_type(d, umlaut[i]);
     d->pagenum = 1;
+    doc_set_caret(d, P(0, 0), 0);
+    doc_set_caret(d, P(0, 2), 1);
+    doc_set_link(d, "https://example.com/?a=1&b=<2>");
+    doc_set_caret(d, P(0, 3), 0);
+    doc_set_caret(d, P(0, 4), 1);
+    doc_set_link(d, "#Ziel");
+    doc_set_hf(d, 0, "Firma & Co <AG>\t\tEntwurf");
+    doc_set_hf(d, 1, "Seite {PAGE}\t\tvertraulich");
     d->pg_w = 16838; d->pg_h = 11906; d->m_l = 1134;
     /* Tabelle 2x3 am Ende, eine Zelle mit zwei Absaetzen, eine Spalte schmaler */
     doc_set_caret(d, P(d->n - 1, d->p[d->n - 1]->len), 0);
@@ -158,6 +166,10 @@ int main(int argc, char **argv)
         }
         CHECK(pg.pg_w == 16838 && pg.pg_h == 11906 && pg.m_l == 1134 && pg.m_t == 1440 && pg.pagenum);
         CHECK(!pg.lossy);           /* eigene Dateien verlieren nichts */
+        CHECK(pg.hf[0] && !strcmp(pg.hf[0], "Firma & Co <AG>\t\tEntwurf"));
+        CHECK(pg.hf[1] && !strcmp(pg.hf[1], "Seite {PAGE}\t\tvertraulich"));
+        free(pg.hf[0]);
+        free(pg.hf[1]);
         CHECK(fmt_get(f->p[1]->a[5])->face == doc_face_id("times & \"co\" <new>"));
         CHECK(fmt_get(f->p[1]->a[0])->face == 0);
         {
@@ -197,6 +209,24 @@ int main(int argc, char **argv)
             if ((o = fopen(path, "wb"))) { fwrite(r, 1, len, o); fclose(o); }
         }
         free(r);
+    }
+
+    /* Fusszeile ohne Platzhalter: Seitenzahl rechts, weil die Mitte belegt ist;
+       ohne Kopfzeile auch kein Kopfteil */
+    {
+        Doc *e = doc_new();
+        uint8_t *b;
+        Frag *g;
+        doc_set_hf(e, 1, "\tMitte\t");
+        doc_set_hf(e, 0, " \t ");          /* nur Leerraum: keine Kopfzeile */
+        CHECK(e->hf[0] == NULL);
+        b = docx_write(e, &len);
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && pg.pagenum && !pg.hf[0] && pg.hf[1] && !strcmp(pg.hf[1], "\tMitte\t{PAGE}"));
+        free(pg.hf[1]);
+        frag_free(g);
+        free(b);
+        doc_free(e);
     }
 
     /* kaputte Eingaben duerfen nicht abstuerzen */

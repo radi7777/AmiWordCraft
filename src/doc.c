@@ -7,6 +7,8 @@
 #include "doc.h"
 
 /* ================= Formattabelle ================= */
+enum { FO_SETFLAG, FO_CLRFLAG, FO_SIZE, FO_GROW, FO_COLOR, FO_FACE, FO_HILITE, FO_LINK };
+static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt);
 #define FMT_MAX 4096
 static Fmt fmt_tab[FMT_MAX];
 static int fmt_n = 1;               /* 0 = Standard */
@@ -21,7 +23,7 @@ uint16_t fmt_id(const Fmt *f)
     int i;
     for (i = 0; i < fmt_n; i++)
         if (fmt_tab[i].flags == f->flags && fmt_tab[i].size == f->size && fmt_tab[i].color == f->color &&
-            fmt_tab[i].face == f->face && fmt_tab[i].hilite == f->hilite)
+            fmt_tab[i].face == f->face && fmt_tab[i].hilite == f->hilite && fmt_tab[i].link == f->link)
             return i;
     if (fmt_n == FMT_MAX)
         return 0;
@@ -119,6 +121,29 @@ int doc_face_id(const char *name)
 const char *doc_face_name(int id)
 {
     return id > 0 && id < face_n ? face_tab[id] : NULL;
+}
+
+/* Hyperlink-Adressen: wie die Schriftnamen einmal vergeben */
+static char *link_tab[LINK_MAX];
+static int link_n = 1;
+
+int doc_link_id(const char *url)
+{
+    int i;
+    if (!url || !url[0])
+        return 0;
+    for (i = 1; i < link_n; i++)
+        if (!strcmp(link_tab[i], url))
+            return i;
+    if (link_n == LINK_MAX || !(link_tab[link_n] = malloc(strlen(url) + 1)))
+        return 0;
+    strcpy(link_tab[link_n], url);
+    return link_n++;
+}
+
+const char *doc_link_url(int id)
+{
+    return id > 0 && id < link_n ? link_tab[id] : NULL;
 }
 
 /* ================= Absatz ================= */
@@ -294,7 +319,39 @@ void doc_free(Doc *d)
     while (d->nundo > 0)
         undo_free(d->undo[--d->nundo]);
     clear_redo(d);
+    free(d->hf[0]);
+    free(d->hf[1]);
     free(d);
+}
+
+void doc_set_hf(Doc *d, int which, const char *s)
+{
+    char *n = NULL;
+    const char *q = s;
+    while (q && (*q == '\t' || *q == ' '))   /* nur Tabs/Leerzeichen: leer */
+        q++;
+    if (q && *q && (n = malloc(strlen(s) + 1)))
+        strcpy(n, s);
+    free(d->hf[which]);
+    d->hf[which] = n;
+}
+
+/* Spalte col (0 links, 1 Mitte, 2 rechts) einer Kopf-/Fusszeile; Laenge */
+int hf_col(const char *s, int col, char *out, int max)
+{
+    int n = 0;
+    out[0] = 0;
+    if (!s)
+        return 0;
+    while (col > 0 && *s)
+        if (*s++ == '\t')
+            col--;
+    if (col > 0)
+        return 0;
+    while (*s && *s != '\t' && n < max - 1)
+        out[n++] = *s++;
+    out[n] = 0;
+    return n;
 }
 
 int pos_cmp(Pos a, Pos b)
@@ -505,6 +562,9 @@ int doc_type(Doc *d, wch c)
         doc_delete_sel(d);
     a = doc_attr_at_caret(d);
     p = d->p[d->caret.p];
+    if (!d->pend_valid && fmt_get(a)->link &&
+        (d->caret.o >= p->len || fmt_get(p->a[d->caret.o])->link != fmt_get(a)->link))
+        a = fmt_apply(a, FO_LINK, 0, 0);     /* wie Word: hinter einem Link endet er */
     if (!undo_push(d, d->caret.p, 1, K_TYPE))
         return 0;
     if (!para_ins(p, d->caret.o, &c, &a, 1))
@@ -793,7 +853,6 @@ static void para_range_end(Doc *d, Pos a, Pos b)
 }
 
 /* Format aendern: Auswahl oder (ohne Auswahl) Tipp-Attribut */
-enum { FO_SETFLAG, FO_CLRFLAG, FO_SIZE, FO_GROW, FO_COLOR, FO_FACE, FO_HILITE };
 static const uint8_t sizes[] = { 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72 };
 
 static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt)
@@ -811,6 +870,17 @@ static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt)
     case FO_SIZE:    f.size = arg; break;
     case FO_COLOR:   f.color = arg; break;
     case FO_FACE:    f.face = arg; break;
+    case FO_LINK:                   /* Link setzen (blau, unterstrichen) bzw. entfernen */
+        if (arg) {
+            f.link = arg;
+            f.color = LINK_COLOR;
+            f.flags |= A_UNDER;
+        } else if (f.link) {
+            f.link = 0;
+            if (f.color == LINK_COLOR) f.color = 0;
+            f.flags &= ~A_UNDER;
+        }
+        break;
     case FO_GROW:
         cur = f.size ? f.size : style_pt;
         if ((int)arg > 0) {
@@ -889,6 +959,34 @@ int doc_grow(Doc *d, int dir)         { return fmt_change(d, FO_GROW, (uint32_t)
 int doc_set_color(Doc *d, uint32_t c) { return fmt_change(d, FO_COLOR, c); }
 int doc_set_face(Doc *d, int face)    { return fmt_change(d, FO_FACE, face); }
 int doc_set_hilite(Doc *d, int hl)    { return fmt_change(d, FO_HILITE, hl); }
+
+int doc_set_link(Doc *d, const char *url)
+{
+    int id = url && url[0] ? doc_link_id(url) : 0;
+    if (!doc_has_sel(d) || (url && url[0] && !id))
+        return 0;
+    return fmt_change(d, FO_LINK, id);
+}
+
+/* zusammenhaengender Text mit derselben Link-Adresse um at (innerhalb des Absatzes) */
+int doc_link_range(Doc *d, Pos at, Pos *a, Pos *b)
+{
+    Para *p = d->p[at.p];
+    int32_t s = at.o, e = at.o;
+    int id = 0;
+    if (at.o < p->len)
+        id = fmt_get(p->a[at.o])->link;
+    if (!id && at.o > 0)
+        id = fmt_get(p->a[--s])->link, e = s;
+    if (!id)
+        return 0;
+    while (s > 0 && fmt_get(p->a[s - 1])->link == id) s--;
+    while (e < p->len && fmt_get(p->a[e])->link == id) e++;
+    a->p = b->p = at.p;
+    a->o = s;
+    b->o = e;
+    return id;
+}
 
 /* Formatierung loeschen wie Word: Zeichenformat und Absatz zurueck auf "Standard".
    Ohne Auswahl: der aktuelle Absatz und das Tipp-Attribut */

@@ -340,6 +340,33 @@ int main(void)
         CHECK(!doc_paint_format(e, 0, NULL));   /* ohne Auswahl nichts */
         doc_free(e);
     }
+    /* Hyperlinks: setzen, Grenzen, Weitertippen verlaengert nicht, entfernen */
+    {
+        Doc *e = doc_new();
+        Pos a, b;
+        int id;
+        type(e, "Siehe Aminet hier");
+        doc_set_caret(e, P(0, 6), 0);
+        doc_set_caret(e, P(0, 12), 1);
+        CHECK(doc_set_link(e, "https://aminet.net/"));
+        id = fmt_get(e->p[0]->a[6])->link;
+        CHECK(id && !strcmp(doc_link_url(id), "https://aminet.net/") && doc_link_id("https://aminet.net/") == id);
+        CHECK(fmt_get(e->p[0]->a[6])->color == LINK_COLOR && (FL(e, 0, 11) & A_UNDER) && !fmt_get(e->p[0]->a[12])->link);
+        CHECK(doc_link_range(e, P(0, 9), &a, &b) == id && a.o == 6 && b.o == 12);
+        CHECK(doc_link_range(e, P(0, 12), &a, &b) == id);     /* direkt dahinter */
+        CHECK(!doc_link_range(e, P(0, 3), &a, &b));
+        doc_set_caret(e, P(0, 12), 0);
+        doc_type(e, 'X');                   /* hinter dem Link: normaler Text */
+        CHECK(!fmt_get(e->p[0]->a[12])->link && !(FL(e, 0, 12) & A_UNDER) && !fmt_get(e->p[0]->a[12])->color);
+        doc_set_caret(e, P(0, 8), 0);
+        doc_type(e, 'Y');                   /* mitten im Link: bleibt Link */
+        CHECK(fmt_get(e->p[0]->a[8])->link == id);
+        doc_set_caret(e, P(0, 6), 0);
+        doc_set_caret(e, P(0, 13), 1);
+        CHECK(doc_set_link(e, NULL));
+        CHECK(!fmt_get(e->p[0]->a[7])->link && !(FL(e, 0, 7) & A_UNDER) && !fmt_get(e->p[0]->a[7])->color);
+        doc_free(e);
+    }
     /* Tabellen: einfuegen, Zellgrenzen, Zeilen/Spalten, Tab, Undo */
     {
         Doc *e = doc_new();

@@ -159,7 +159,7 @@ static void add_btn(LONG x, LONG y, LONG w, LONG h, const char *cmd)
 /* Zustand, der im Ribbon angezeigt wird */
 typedef struct State {
     UWORD attr; UBYTE style, align, list, size, face; ULONG color;    /* face 255: gemischt */
-    WORD lind, rind, sb, sa; UBYTE lsp, pagenum;     /* Layout-/Einfuegen-Reiter */
+    WORD lind, rind, sb, sa; UBYTE lsp, pagenum, hf[2], inlink;   /* Layout-/Einfuegen-Reiter */
     UBYTE intbl;                                       /* Schreibmarke in einer Tabelle */
 } State;
 enum { TAB_FILE, TAB_HOME, TAB_INSERT, TAB_DRAW, TAB_DESIGN, TAB_LAYOUT, TAB_REFS,
@@ -191,6 +191,12 @@ static void cur_state(State *s)
     s->sa = p->sa >= 0 ? p->sa : doc_style_sa(p->style);
     s->lsp = p->lsp;
     s->pagenum = D->pagenum;
+    s->hf[0] = D->hf[0] != NULL;
+    s->hf[1] = D->hf[1] != NULL;
+    {
+        Pos la, lb;
+        s->inlink = doc_link_range(D, D->caret, &la, &lb) != 0;
+    }
     s->intbl = p->tbl;
     if (!doc_has_sel(D)) {
         UWORD at = doc_attr_at_caret(D);
@@ -418,16 +424,6 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         i = text_btn(fui, x, r2, T("Page Break"), "insert.pageBreak", FALSE, FALSE);
         x = w > i ? w : i;
         grp_end(&x, N_("Pages"));
-        x = text_btn(fui, x, r1, T("Page Number"), "insert.pageNumber", st->pagenum, FALSE);
-        grp_end(&x, N_("Header & Footer"));
-        x = text_btn(fui, x, r1, T("Date & Time"), "insert.dateTime", FALSE, FALSE);
-        grp_end(&x, N_("Text"));
-        sym_bx = x;
-        sym_by = r2 + fui->lineh + 2;
-        w = text_btn(fui, x, r1, "\xCE\xA9", "insert.symbol?r", FALSE, FALSE);    /* Omega als Symbol */
-        gw = text_btn(fui, x, r2, T("Symbol"), "insert.symbol?r", FALSE, FALSE);
-        x = w > gw ? w : gw;
-        grp_end(&x, N_("Symbols"));
         /* Tabelle: kleines Raster als Symbol, darunter der Name.
            ECS in einer Tabelle: statt des Symbols "Loeschen", damit alles auf den Schirm passt */
         {
@@ -463,6 +459,32 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             x = gw;
         }
         grp_end(&x, N_("Illustrations"));
+        {                                   /* Link: kleines Kettensymbol, darunter der Name */
+            LONG gxx = x + 4;
+            gw = text_btn(fui, x, r2, T("Link"), "insert.link", st->inlink, FALSE);
+            rfill(gxx, r1 + 5, 8, 1, C_ACCENT);
+            rfill(gxx, r1 + 9, 8, 1, C_ACCENT);
+            rfill(gxx, r1 + 5, 1, 5, C_ACCENT);
+            rfill(gxx + 6, r1 + 7, 8, 1, C_UITEXT);
+            rfill(gxx + 6, r1 + 11, 8, 1, C_UITEXT);
+            rfill(gxx + 13, r1 + 7, 1, 5, C_UITEXT);
+            radd(x, r1, gw - x, r2 - r1, "insert.link");
+            x = gw;
+        }
+        grp_end(&x, N_("Links"));
+        w = text_btn(fui, x, r1, T("Header"), "insert.header", st->hf[0], FALSE);
+        w = text_btn(fui, w + 4, r1, T("Footer"), "insert.footer", st->hf[1], FALSE);
+        gw = text_btn(fui, x, r2, T("Page Number"), "insert.pageNumber", st->pagenum, FALSE);
+        x = w > gw ? w : gw;
+        grp_end(&x, N_("Header & Footer"));
+        x = text_btn(fui, x, r1, T("Date & Time"), "insert.dateTime", FALSE, FALSE);
+        grp_end(&x, N_("Text"));
+        sym_bx = x;
+        sym_by = r2 + fui->lineh + 2;
+        w = text_btn(fui, x, r1, "\xCE\xA9", "insert.symbol?r", FALSE, FALSE);    /* Omega als Symbol */
+        gw = text_btn(fui, x, r2, T("Symbol"), "insert.symbol?r", FALSE, FALSE);
+        x = w > gw ? w : gw;
+        grp_end(&x, N_("Symbols"));
         if (st->intbl) {
             w = text_btn(fui, x, r1, T("Insert Above"), "table.insertAbove", FALSE, FALSE);
             gw = text_btn(fui, x, r2, T("Insert Below"), "table.insertBelow", FALSE, FALSE);
@@ -1301,8 +1323,154 @@ static void cmd_hilite(void) { set_hilite(last_hilite); }
 static void cmd_pagenum(void)
 {
     D->pagenum = !D->pagenum;
+    D->modified = 1;
     view_draw_all();
+    ui_title();
 }
+
+BOOL ui_form(const char *title, LONG n, const char *const *label, char (*val)[256]);
+
+/* Kopf-/Fusszeile: drei Spalten wie Words Vorlage "Leer (drei Spalten)" */
+static void hf_edit(int which)
+{
+    static const char *const lab[3] = { N_("Left"), N_("Center"), N_("Right") };
+    char v[3][256], *s;
+    LONG i;
+    for (i = 0; i < 3; i++)
+        hf_col(D->hf[which], i, v[i], sizeof(v[i]));
+    if (!ui_form(T(which ? "Edit Footer" : "Edit Header"), 3, lab, v))
+        return;
+    for (i = 0; i < 3; i++) {             /* Tabs gehoeren uns */
+        char *q;
+        for (q = v[i]; *q; q++)
+            if (*q == '\t') *q = ' ';
+    }
+    if ((s = malloc(strlen(v[0]) + strlen(v[1]) + strlen(v[2]) + 3))) {
+        sprintf(s, "%s\t%s\t%s", v[0], v[1], v[2]);
+        doc_set_hf(D, which, s);
+        free(s);
+    }
+    D->modified = 1;
+    view_draw_all();
+    ui_update();
+    ui_title();
+}
+/* ---------- Hyperlinks ---------- */
+static int unlink_sel(Doc *d) { return doc_set_link(d, NULL); }
+static char link_url[256];
+static int link_sel(Doc *d) { return doc_set_link(d, link_url); }
+
+/* Wort-Adresse wie Word ergaenzen: www. -> http://, a@b -> mailto: */
+static void fix_url(char *u)
+{
+    char t[256];
+    if (!u[0] || strstr(u, "://") || !strncmp(u, "mailto:", 7) || u[0] == '#')
+        return;
+    if (strchr(u, '@') && !strchr(u, '/'))
+        sprintf(t, "mailto:%.240s", u);
+    else
+        sprintf(t, "http://%.240s", u);
+    strcpy(u, t);
+}
+
+static void w2u(char *o, LONG omax, const wch *s, LONG n);
+
+static void cmd_link(void)
+{
+    static const char *const lab[2] = { N_("Text to display:"), N_("Address:") };
+    char v[2][256], orig[256];
+    Pos a, b, la, lb, oc = D->caret, oa = D->anchor;
+    BOOL one;
+    int id;
+    v[0][0] = v[1][0] = 0;
+    doc_sel(D, &a, &b);
+    /* Schreibmarke oder Auswahl in einem Link: diesen bearbeiten */
+    id = doc_link_range(D, a, &la, &lb);
+    if (id && pos_cmp(b, lb) <= 0) {
+        a = la;
+        b = lb;
+        strncpy(v[1], doc_link_url(id), 255);
+        v[1][255] = 0;
+    } else
+        id = 0;
+    one = a.p == b.p;
+    if (one)
+        w2u(v[0], sizeof(v[0]), D->p[a.p]->t + a.o, b.o - a.o);
+    strcpy(orig, v[0]);
+    if (!id && one && (!strncmp(v[0], "http", 4) || !strncmp(v[0], "www.", 4)))
+        strcpy(v[1], v[0]);                 /* markierte Adresse */
+    if (!ui_form(T("Insert Hyperlink"), one ? 2 : 1, one ? lab : lab + 1, one ? v : v + 1))
+        return;
+    fix_url(v[1]);
+    strcpy(link_url, v[1]);
+    if (!v[1][0] && !id)                    /* nichts zu tun */
+        return;
+    doc_set_caret(D, a, 0);
+    doc_set_caret(D, b, 1);
+    if (v[1][0] && one && (strcmp(v[0], orig) || pos_cmp(a, b) == 0)) {
+        /* neuer Text (oder keine Auswahl): einsetzen und markieren */
+        const char *txt = v[0][0] ? v[0] : v[1];
+        Frag *f = frag_from_bytes((const UBYTE *)txt, strlen(txt), ENC_UTF8, NULL);
+        UWORD at = pos_cmp(a, b) ? D->p[a.p]->a[a.o] : doc_attr_at_caret(D);
+        LONG i, n;
+        if (!f)
+            return;
+        n = f->p[0]->len;
+        for (i = 0; i < n; i++)
+            f->p[0]->a[i] = at;
+        doc_insert_frag(D, f);
+        frag_free(f);
+        b = D->caret;
+        a = b;
+        a.o -= n;
+        doc_set_caret(D, a, 0);
+        doc_set_caret(D, b, 1);
+    }
+    after_edit(oc, oa, v[1][0] ? link_sel(D) : unlink_sel(D));
+    doc_sel(D, &a, &b);
+    ui_set_sel(b, b);                       /* Schreibmarke hinter den Link */
+    ui_title();
+}
+
+static void cmd_unlink(void)
+{
+    Pos a, b, oc = D->caret, oa = D->anchor;
+    doc_sel(D, &a, &b);
+    if (!doc_has_sel(D)) {
+        if (!doc_link_range(D, a, &a, &b))
+            return;
+        doc_set_caret(D, a, 0);
+        doc_set_caret(D, b, 1);
+    }
+    after_edit(oc, oa, unlink_sel(D));
+    ui_title();
+}
+
+/* Strg+Klick auf einen Link (main.c); TRUE: war einer */
+BOOL ui_follow_link(Pos at)
+{
+    Pos a, b;
+    int id = doc_link_range(D, at, &a, &b);
+    const char *u;
+    if (!id || !(u = doc_link_url(id)))
+        return FALSE;
+    if (u[0] == '#' || !sys_open_url(u)) {
+        char m[300];
+        sprintf(m, "%.280s", u);
+        ui_status_msg(m);
+    }
+    return TRUE;
+}
+
+static void cmd_open_link(void)
+{
+    Pos a, b;
+    doc_sel(D, &a, &b);
+    ui_follow_link(a);
+}
+
+static void cmd_header(void) { hf_edit(0); }
+static void cmd_footer(void) { hf_edit(1); }
 
 /* ---------- Klappliste ----------
  * Eigene kleine Ereignisschleife; danach wird der verdeckte Bereich neu gezeichnet. */
@@ -1370,6 +1538,172 @@ static LONG popup(LONG x, LONG y, LONG w, LONG n, LONG cur, PopItem fn)
     }
     pop_restore(x, y, w, h);
     return res;
+}
+
+/* ---------- kleiner Eingabedialog im Stil der App ----------
+   n Felder (1..3) mit Beschriftung; val[i]: UTF-8, rein und raus.
+   Tab/Umschalt+Tab wechselt das Feld, Return = OK, Esc = Abbrechen */
+#define FMAX 160
+static wch fv[3][FMAX + 1];
+static LONG fl[3];
+
+static void w2u(char *o, LONG omax, const wch *s, LONG n)
+{
+    LONG k = 0, i;
+    for (i = 0; i < n && k < omax - 4; i++) {
+        wch c = s[i];
+        if (c < 0x80)
+            o[k++] = c;
+        else if (c < 0x800) {
+            o[k++] = 0xC0 | (c >> 6);
+            o[k++] = 0x80 | (c & 63);
+        } else {
+            o[k++] = 0xE0 | (c >> 12);
+            o[k++] = 0x80 | ((c >> 6) & 63);
+            o[k++] = 0x80 | (c & 63);
+        }
+    }
+    o[k] = 0;
+}
+
+static LONG fw_upto(LONG f, LONG s, LONG e)       /* Breite von fv[f][s..e) */
+{
+    char b[FMAX * 3 + 4];
+    w2u(b, sizeof(b), fv[f] + s, e - s);
+    return font_textw(fui, b);
+}
+
+BOOL ui_form(const char *title, LONG n, const char *const *label, char (*val)[256])
+{
+    LONG u = fui->lineh, i, lw = 0, fwid, w, h, x, y, fx, ffy[3], foc = 0, car, scroll[3] = { 0, 0, 0 };
+    LONG okx, okw, cax, caw, by;
+    BOOL done = FALSE, ok = FALSE, ecs = gfx_mode == GFX_ECS;
+    for (i = 0; i < n; i++) {
+        const char *s = val[i];
+        fl[i] = 0;
+        while (*s && fl[i] < FMAX)
+            fv[i][fl[i]++] = utf8_next(&s);
+        if (font_textw(fui, T(label[i])) > lw)
+            lw = font_textw(fui, T(label[i]));
+    }
+    car = fl[0];
+    fwid = ecs ? 300 : 420;
+    w = lw + fwid + 40;
+    h = u + 16 + n * (u + 12) + u + 18;
+    x = (SW - w) / 2;
+    y = vtop + 40;
+    if (y + h > SH) y = SH - h;
+    fx = x + lw + 30;
+    for (i = 0; i < n; i++)
+        ffy[i] = y + u + 14 + i * (u + 12);
+    by = y + h - u - 12;
+    okw = font_textw(fui, "OK") + 30;
+    caw = font_textw(fui, T("Cancel")) + 20;
+    cax = x + w - 12 - caw;
+    okx = cax - 8 - okw;
+    for (;;) {
+        /* zeichnen */
+        gfx_noclip();
+        gfx_fill(x, y, w, h, C_UIDIM);
+        gfx_fill(x + 1, y + 1, w - 2, h - 2, C_CHROME);
+        font_text(fuib, x + 12, y + 6, title, C_UITEXT, -1);
+        for (i = 0; i < n; i++) {
+            char b[FMAX * 3 + 4];
+            LONG cx;
+            font_text(fui, x + 12, ffy[i] + 1, T(label[i]), C_UITEXT, -1);
+            gfx_fill(fx - 1, ffy[i] - 2, fwid + 2, u + 6, i == foc ? C_ACCENT : C_UIDIM);
+            gfx_fill(fx, ffy[i] - 1, fwid, u + 4, C_FIELD);
+            if (i == foc) {                 /* Schreibmarke sichtbar halten */
+                if (car < scroll[i]) scroll[i] = car;
+                while (scroll[i] < car && fw_upto(i, scroll[i], car) > fwid - 12)
+                    scroll[i]++;
+            }
+            w2u(b, sizeof(b), fv[i] + scroll[i], fl[i] - scroll[i]);
+            gfx_clip(fx, ffy[i] - 1, fx + fwid - 2, ffy[i] + u + 3);
+            font_text(fui, fx + 4, ffy[i] + 1, b, C_UITEXT, -1);
+            if (i == foc) {
+                cx = fx + 4 + fw_upto(i, scroll[i], car);
+                gfx_fill(cx, ffy[i], ecs ? 2 : 1, u + 2, C_UITEXT);
+            }
+            gfx_noclip();
+        }
+        gfx_fill(okx, by, okw, u + 6, C_ACCENT);
+        font_text(fui, okx + (okw - font_textw(fui, "OK")) / 2, by + 3, "OK", C_SELTEXT, -1);
+        gfx_fill(cax, by, caw, u + 6, C_UIDIM);
+        gfx_fill(cax + 1, by + 1, caw - 2, u + 4, C_FIELD);
+        font_text(fui, cax + 10, by + 3, T("Cancel"), C_UITEXT, -1);
+        gfx_flush(x, y, w, h);
+        if (done)
+            break;
+        /* Ereignisse */
+        WaitPort(win->UserPort);
+        {
+            struct IntuiMessage *m;
+            while (!done && (m = (struct IntuiMessage *)GetMsg(win->UserPort))) {
+                ULONG cl = m->Class;
+                UWORD code = m->Code, q = m->Qualifier;
+                LONG mx = m->MouseX, my = m->MouseY;
+                ReplyMsg((struct Message *)m);
+                if (cl == IDCMP_VANILLAKEY) {
+                    if (code == 27)
+                        done = TRUE;
+                    else if (code == 13)
+                        done = ok = TRUE;
+                    else if (code == 9) {
+                        foc = (foc + ((q & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT)) ? n - 1 : 1)) % n;
+                        car = fl[foc];
+                    } else if (code == 8) {
+                        if (car > 0) {
+                            memmove(fv[foc] + car - 1, fv[foc] + car, (fl[foc] - car) * sizeof(wch));
+                            car--, fl[foc]--;
+                        }
+                    } else if (code == 127) {
+                        if (car < fl[foc]) {
+                            memmove(fv[foc] + car, fv[foc] + car + 1, (fl[foc] - car - 1) * sizeof(wch));
+                            fl[foc]--;
+                        }
+                    } else if (code >= 32 && (code < 127 || code >= 160) && fl[foc] < FMAX) {
+                        memmove(fv[foc] + car + 1, fv[foc] + car, (fl[foc] - car) * sizeof(wch));
+                        fv[foc][car++] = code;
+                        fl[foc]++;
+                    }
+                } else if (cl == IDCMP_RAWKEY && !(code & IECODE_UP_PREFIX)) {
+                    BOOL far = (q & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT | IEQUALIFIER_LALT | IEQUALIFIER_RALT)) != 0;
+                    if (code == 0x4F)
+                        car = far ? 0 : car > 0 ? car - 1 : 0;
+                    else if (code == 0x4E)
+                        car = far ? fl[foc] : car < fl[foc] ? car + 1 : car;
+                    else if (code == 0x4C && foc > 0)
+                        car = fl[--foc];
+                    else if (code == 0x4D && foc < n - 1)
+                        car = fl[++foc];
+                    else if (code == 0x42) {        /* Umschalt+Tab */
+                        foc = (foc + n - 1) % n;
+                        car = fl[foc];
+                    }
+                } else if (cl == IDCMP_MOUSEBUTTONS && code == SELECTDOWN) {
+                    if (my >= by && my < by + u + 6 && mx >= okx && mx < okx + okw)
+                        done = ok = TRUE;
+                    else if (my >= by && my < by + u + 6 && mx >= cax && mx < cax + caw)
+                        done = TRUE;
+                    else
+                        for (i = 0; i < n; i++)
+                            if (mx >= fx && mx < fx + fwid && my >= ffy[i] - 2 && my < ffy[i] + u + 4) {
+                                LONG k = scroll[i];
+                                foc = i;
+                                while (k < fl[i] && fx + 4 + fw_upto(i, scroll[i], k + 1) <= mx + 3)
+                                    k++;
+                                car = k;
+                            }
+                }
+            }
+        }
+    }
+    if (ok)
+        for (i = 0; i < n; i++)
+            w2u(val[i], 256, fv[i], fl[i]);
+    pop_restore(x, y, w, h);
+    return ok;
 }
 
 /* von einer Klappliste verdeckten Bereich wiederherstellen */
@@ -2435,6 +2769,10 @@ static void load_into(const char *path)
         D->pg_w = pg.pg_w; D->pg_h = pg.pg_h;
         D->m_t = pg.m_t; D->m_b = pg.m_b; D->m_l = pg.m_l; D->m_r = pg.m_r;
         D->pagenum = pg.pagenum;
+        doc_set_hf(D, 0, pg.hf[0]);
+        doc_set_hf(D, 1, pg.hf[1]);
+        free(pg.hf[0]);
+        free(pg.hf[1]);
         lossy = pg.lossy;
         goto loaded;
     }
@@ -2449,6 +2787,8 @@ static void load_into(const char *path)
         doc_replace_all(D, f);
         frag_free(f);
         D->enc = enc;
+        doc_set_hf(D, 0, NULL);
+        doc_set_hf(D, 1, NULL);
     } else {
         Doc *n = doc_new();
         if (!n) return;
@@ -2667,7 +3007,8 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.color", cmd_color }, { "format.colorPicker", cmd_colorpick },
     { "para.bullets", cmd_bullets }, { "para.numbering", cmd_numbering },
     { "para.indent", cmd_indent }, { "para.outdent", cmd_outdent },
-    { "insert.pageNumber", cmd_pagenum },
+    { "insert.link", cmd_link }, { "insert.removeLink", cmd_unlink }, { "insert.openLink", cmd_open_link },
+    { "insert.pageNumber", cmd_pagenum }, { "insert.header", cmd_header }, { "insert.footer", cmd_footer },
     { "file.backstage", bs_run }, { "ui.tab", cmd_tab }, { "insert.pageBreak", cmd_pagebreak }, { "insert.blankPage", cmd_blankpage },
     { "insert.dateTime", cmd_datetime }, { "review.spelling", cmd_spelling },
     { "proof.lang", cmd_proof_lang }, { "proof.show", cmd_proof_show },
@@ -2699,7 +3040,7 @@ BOOL ui_run(const char *id)
 /* ---------- Menues (rechte Maustaste) ---------- */
 static struct Menu *menu;
 static APTR vi;
-static struct NewMenu nm[100];
+static struct NewMenu nm[160];
 
 static void nmadd(UBYTE type, const char *label, const char *key, const char *cmd)
 {
@@ -2757,6 +3098,11 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Go To")), "G", "edit.goto");
     nmadd(NM_ITEM, L1(T("Word Count")), 0, "review.wordCount");
     nmadd(NM_TITLE, L1(T("Insert")), 0, 0);
+    nmadd(NM_ITEM, L1(T("Insert Hyperlink")), "K", "insert.link");
+    nmadd(NM_ITEM, L1(T("Open Hyperlink")), 0, "insert.openLink");
+    nmadd(NM_ITEM, L1(T("Remove Hyperlink")), 0, "insert.removeLink");
+    nmadd(NM_ITEM, L1(T("Edit Header")), 0, "insert.header");
+    nmadd(NM_ITEM, L1(T("Edit Footer")), 0, "insert.footer");
     nmadd(NM_ITEM, L1(T("Page numbering")), 0, "insert.pageNumber");
     nmadd(NM_ITEM, L1(T("Insert Picture")), 0, "insert.picture");
     nmadd(NM_ITEM, L1(T("Symbol")), 0, "insert.symbol");

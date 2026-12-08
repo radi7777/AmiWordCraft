@@ -50,6 +50,10 @@ static BOOL timed_key(struct IntuiMessage *m)
             ui_run(c == 3 ? "edit.copyFormat" : "edit.pasteFormat");
             return FALSE;
         }
+        if (ctrl && c == 11) {                              /* Strg+K: Link */
+            ui_run("insert.link");
+            return FALSE;
+        }
         if (ctrl && c == 7) {                               /* Strg+G: Gehe zu */
             ui_run("edit.goto");
             return FALSE;
@@ -172,6 +176,8 @@ static void mouse_down(struct IntuiMessage *m)
     nav_blur();
     if (y >= vtop && y < vbot && x >= pagex && x < pagex + pagew) {
         Pos p = view_hit(x, y);
+        if ((m->Qualifier & IEQUALIFIER_CONTROL) && ui_follow_link(p))
+            return;                 /* Strg+Klick: Link oeffnen */
         if (DoubleClick(last_s, last_m, m->Seconds, m->Micros) && !shift)
             clicks++;
         else

@@ -23,7 +23,8 @@ void ui_update(void);
 const char *ui_btn_at(LONG x, LONG y);
 BOOL ui_run(const char *id);
 void ui_type(UWORD c);
-void ui_mouse_up(void);         /* Maustaste im Text losgelassen (Format uebertragen) */
+void ui_mouse_up(void);
+BOOL ui_follow_link(Pos at);    /* Strg+Klick: Link oeffnen */         /* Maustaste im Text losgelassen (Format uebertragen) */
 void ui_tab(BOOL shift);
 BOOL ui_ruler_down(LONG x, LONG y);
 void ui_ruler_drag(LONG x);
@@ -67,6 +68,7 @@ LONG   sys_ask(const char *body, const char *b1, const char *b2, const char *b3)
 BOOL   sys_file_req(const char *title, const char *cur, char *out, BOOL save);
 UBYTE *sys_load(const char *path, LONG *len);           /* malloc */
 void   sys_busy(BOOL on);                               /* Wartezeiger */
+BOOL   sys_open_url(const char *url);                   /* openurl.library; FALSE: nicht da */
 BOOL   sys_esc(void);                                   /* Esc gedrueckt (liest das Fenster leer) */
 BOOL   sys_save(const char *path, const UBYTE *s, LONG len);
 void   clip_write(const UBYTE *s, LONG len);

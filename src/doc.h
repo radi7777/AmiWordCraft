@@ -26,7 +26,12 @@ typedef struct Fmt {
     uint32_t color;         /* 0 = automatisch, sonst 0x01RRGGBB */
     uint8_t  face;          /* Schriftart (doc_face_name), 0 = aus der Formatvorlage */
     uint8_t  hilite;        /* Textmarker 1..HL_NUM-1 (Word-Farben), 0 = keiner */
+    uint16_t link;          /* Hyperlink (doc_link_url), 0 = keiner */
 } Fmt;
+#define LINK_COLOR 0x010563C1   /* Word-Formatvorlage "Hyperlink" */
+#define LINK_MAX 1024
+int         doc_link_id(const char *url);   /* 0 bei leerer Adresse oder voller Tabelle */
+const char *doc_link_url(int id);           /* NULL fuer 0 */
 /* Textmarkerfarben wie Word (w:highlight) */
 enum { HL_NONE, HL_YELLOW, HL_GREEN, HL_CYAN, HL_MAGENTA, HL_BLUE, HL_RED, HL_DKBLUE, HL_DKCYAN,
        HL_DKGREEN, HL_DKMAGENTA, HL_DKRED, HL_DKYELLOW, HL_DKGRAY, HL_LTGRAY, HL_BLACK, HL_NUM };
@@ -141,6 +146,7 @@ typedef struct Doc {
     int      modified;
     int      enc;               /* Textkodierung beim Laden/Speichern */
     int      pagenum;           /* Seitenzahlen in der Fusszeile */
+    char    *hf[2];             /* Kopf-/Fusszeile (UTF-8): "links\tMitte\trechts", NULL = keine */
     int32_t  pg_w, pg_h;        /* Seite in Twips (A4 hoch: 11906 x 16838) */
     int32_t  m_t, m_b, m_l, m_r;/* Raender in Twips */
 } Doc;
@@ -182,6 +188,10 @@ int   doc_clear_format(Doc *d);                  /* Zeichen- und Absatzformat au
 enum { CASE_SENTENCE, CASE_LOWER, CASE_UPPER, CASE_WORDS, CASE_TOGGLE };
 int   doc_change_case(Doc *d, int mode);         /* nur mit Auswahl */
 uint16_t doc_attr_at_caret(Doc *d);
+void  doc_set_hf(Doc *d, int which, const char *s);               /* 0 Kopf, 1 Fuss; ""/NULL = weg */
+int   hf_col(const char *s, int col, char *out, int max);         /* Spalte 0..2 von s */
+int   doc_set_link(Doc *d, const char *url);     /* Auswahl verlinken; NULL/"" = Link entfernen */
+int   doc_link_range(Doc *d, Pos at, Pos *a, Pos *b);   /* Link um at: Grenzen, 0 = keiner */
 int   doc_paint_format(Doc *d, uint16_t attr, const Para *src);    /* Format uebertragen */
 int   doc_set_list(Doc *d, int type);            /* umschalten fuer die Auswahl */
 int   doc_list_level(Doc *d, int delta);
