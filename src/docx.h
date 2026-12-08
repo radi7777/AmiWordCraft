@@ -15,6 +15,7 @@ typedef struct DocxPage {
     int     pgfmt, pgstart;                     /* w:pgNumType */
     char   *wmark;                              /* VML-Wasserzeichen im Kopf (malloc) */
     int     wmdiag;
+    int     autohyph;                           /* settings.xml w:autoHyphenation */
     char   *prop[2];                            /* docProps/core.xml: Titel, Autor (malloc) */
 } DocxPage;
 

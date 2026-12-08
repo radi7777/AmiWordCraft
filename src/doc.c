@@ -300,6 +300,7 @@ void para_free(Para *p)
     free(p->ly);
     free(p->lh);
     free(p->la);
+    free(p->lhy);
     free(p->sp);
     free(p);
 }
@@ -2504,6 +2505,7 @@ Doc *doc_merge(const Doc *src, const MergeData *m)
     d->pgfmt = src->pgfmt;
     d->pgstart = src->pgstart;
     d->wmdiag = src->wmdiag;
+    d->autohyph = src->autohyph;
     d->pg_w = src->pg_w;
     d->pg_h = src->pg_h;
     d->m_t = src->m_t;

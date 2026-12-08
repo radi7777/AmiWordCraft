@@ -324,6 +324,27 @@ int main(int argc, char **argv)
         doc_free(e);
     }
 
+    /* automatische Silbentrennung in settings.xml */
+    {
+        Doc *e = doc_new();
+        uint8_t *b;
+        Frag *g;
+        type(e, "x");
+        e->autohyph = 1;
+        b = docx_write(e, &len);
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && pg.autohyph == 1);
+        frag_free(g);
+        free(b);
+        e->autohyph = 0;
+        b = docx_write(e, &len);
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && pg.autohyph == 0);
+        frag_free(g);
+        free(b);
+        doc_free(e);
+    }
+
     /* Textmarken: bookmarkStart/End, Name bleibt, Text unveraendert */
     {
         Doc *e = doc_new();

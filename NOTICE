@@ -22,6 +22,13 @@ Third-party components:
 - English spelling dictionary (assets/dict/en-us) from craft-i18n language-data, based on
   SCOWL / Hunspell en_US (Kevin Atkinson and others) - permissive, see
   assets/dict/en-us/LICENCE-SCOWL.txt
+- Hyphenation patterns from craft-i18n language-data, bundled unmodified:
+  assets/dict/de/hyphenation.pat - German TeX hyphenation patterns, reformed spelling
+  (Deutschsprachige Trennmustermannschaft: Stephan Hennig, Werner Lemberg, Günter Milde,
+  Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf, Keno Wehr; hyph-utf8),
+  MIT License, notice in the file header;
+  assets/dict/en-us/hyphenation.pat - DesignCraft US English patterns trained from the Moby
+  Hyphenator II word list (Grady Ward), Public Domain (CC0-1.0)
 - The German spelling dictionary is not part of AmiWordCraft: on request the program downloads
   de_DE_frami (igerman98 by Björn Jacke, LibreOffice dictionaries, GNU GPL v2/v3) together with
   its README into PROGDIR:dict/de/

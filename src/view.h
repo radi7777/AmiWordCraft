@@ -21,6 +21,8 @@ extern BOOL view_show_marks;         /* Formatierungszeichen anzeigen */
 LONG  view_pt_px(LONG pt);
 void  view_page(LONG *cur, LONG *tot);         /* Seite der Schreibmarke, Seitenzahl */
 void  view_draw_all(void);
+void  view_hyph_free(void);
+BOOL  view_hyph_ok(void);           /* Trennmuster der Pruefsprache geladen? */         /* Trennmuster freigeben (Ende, Sprachwechsel) */
 void  view_redraw(LONG y0, LONG y1);           /* Bildschirmzeilen neu (z.B. nach Klappliste) */
 void  view_draw_scrollbar(void);
 void  view_flush(void);

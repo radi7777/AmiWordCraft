@@ -481,6 +481,7 @@ static int app_main(int argc, char **argv)
     }
     ui_menus_free();
     view_fonts_free();
+    view_hyph_free();
     proof_free();
     fontdb_free();
     ui_free();

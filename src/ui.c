@@ -363,7 +363,7 @@ static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im R
 static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
 static LONG keep_x;
-static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x, wm_x, mf_x, bm_x;
+static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x, wm_x, mf_x, bm_x, hyph_x;
 static MergeData mm;                    /* Empfaengerliste des Serienbriefs */
 static ULONG last_shd = 0x01D9D9D9;
 static LONG pc_x, pc_y;                 /* Klappliste Seitenfarbe */     /* Schattierungsknopf: zuletzt gewaehlte Farbe */
@@ -533,6 +533,11 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         gw = text_btn(fui, w + 4, r2, T("Line Numbers"), "layout.lineNumbers", D->lnnum != LN_NONE, FALSE);
         lnum_x = w + 4;
         if (gw > x) x = gw;
+        hyph_x = lnum_x;
+        if (gfx_mode == GFX_RTG) {
+            hyph_x = x + 4;
+            x = text_btn(fui, x + 4, r1, T("Hyphenation"), "layout.hyphenation", D->autohyph != 0, FALSE);
+        }
         margins_x = grp_x;
         grp_end(&x, N_("Page Setup"));
         lw = font_textw(fui, T("Right:"));
@@ -3105,11 +3110,46 @@ static void redraw_text(void)
     ui_status();
 }
 
+static void relayout_all(void)
+{
+    LONG i;
+    for (i = 0; i < D->n; i++)
+        D->p[i]->nl = 0;
+    view_draw_all();
+}
+
 static void set_lang(LONG l)
 {
     proof_set_lang(l);
     proof_start();
-    redraw_text();
+    if (D->autohyph) {                  /* Trennmuster der neuen Sprache */
+        sys_busy(TRUE);
+        relayout_all();
+        sys_busy(FALSE);
+    } else
+        redraw_text();
+}
+
+/* Layout > Silbentrennung: keine / automatisch (Dokumenteinstellung wie in Word) */
+static void cmd_hyphenation(void)
+{
+    static char it[2][64];
+    LONG r;
+    sprintf(it[0], "%s  %s", !D->autohyph ? "\xE2\x9C\x93" : "  ", T("None"));
+    sprintf(it[1], "%s  %s", D->autohyph ? "\xE2\x9C\x93" : "  ", T("Automatic"));
+    ptxt[0] = it[0];
+    ptxt[1] = it[1];
+    r = popup_text(hyph_x, y_rib1 - 4, 2, -1);
+    if (r < 0 || r == D->autohyph)
+        return;
+    D->autohyph = (int)r;
+    D->modified = 1;
+    ui_title();
+    sys_busy(TRUE);
+    relayout_all();
+    sys_busy(FALSE);
+    if (D->autohyph && !view_hyph_ok())
+        sys_ask(T("The hyphenation patterns for this language are missing (dict folder)."), "OK", NULL, NULL);
 }
 
 static void cmd_proof_lang(void)
@@ -4102,6 +4142,7 @@ static void load_into(const char *path)
         D->pgstart = pg.pgstart;
         doc_set_wmark(D, pg.wmark);
         D->wmdiag = pg.wmdiag;
+        D->autohyph = pg.autohyph;
         doc_set_hf(D, 0, pg.hf[0]);
         doc_set_hf(D, 1, pg.hf[1]);
         doc_set_prop(D, PR_TITLE, pg.prop[PR_TITLE]);
@@ -4402,7 +4443,7 @@ static void cmd_quit(void)
 
 static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "file.new", cmd_new }, { "file.open", cmd_open }, { "file.save", cmd_save },
-    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "help.checkUpdates", cmd_updates }, { "help.help", cmd_help }, { "review.autoCorrect", cmd_autocorr }, { "help.about", cmd_about },
+    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "help.checkUpdates", cmd_updates }, { "help.help", cmd_help }, { "review.autoCorrect", cmd_autocorr }, { "layout.hyphenation", cmd_hyphenation }, { "help.about", cmd_about },
     { "edit.undo", cmd_undo }, { "edit.redo", cmd_redo },
     { "edit.cut", cmd_cut }, { "edit.copy", cmd_copy }, { "edit.paste", cmd_paste },
     { "select.all", cmd_selall },
@@ -4559,6 +4600,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Page Borders")), 0, "design.pageBorders");
     nmadd(NM_ITEM, L1(T("Watermark")), 0, "design.watermark");
     nmadd(NM_ITEM, L1(T("Line Numbers")), 0, "layout.lineNumbers");
+    nmadd(NM_ITEM, L1(T("Hyphenation")), 0, "layout.hyphenation");
     nmadd(NM_ITEM, L1(T("Paragraph Settings")), 0, "para.dialog");
     nmadd(NM_ITEM, L1(T("Line and Page Breaks")), 0, "para.keep");
     nmadd(NM_ITEM, L1(T("Insert Picture")), 0, "insert.picture");

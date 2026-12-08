@@ -39,9 +39,10 @@ def main():
             files.append(("dist/drawer.info", "Work:AmiWordCraft.info"))
         for f in sorted(os.listdir(os.path.join(ROOT, "build/fonts"))):
             files.append((f"build/fonts/{f}", f"Work:AmiWordCraft/fonts/{f}"))
-        a.exec_command("MakeDir >NIL: Work:AmiWordCraft/dict Work:AmiWordCraft/dict/en-us")
-        for f in sorted(os.listdir(os.path.join(ROOT, "assets/dict/en-us"))):
-            files.append((f"assets/dict/en-us/{f}", f"Work:AmiWordCraft/dict/en-us/{f}"))
+        a.exec_command("MakeDir >NIL: Work:AmiWordCraft/dict Work:AmiWordCraft/dict/en-us Work:AmiWordCraft/dict/de")
+        for lang in ("en-us", "de"):
+            for f in sorted(os.listdir(os.path.join(ROOT, "assets/dict", lang))):
+                files.append((f"assets/dict/{lang}/{f}", f"Work:AmiWordCraft/dict/{lang}/{f}"))
         for src, dst in files:
             data = open(os.path.join(ROOT, src), "rb").read()
             a.write_file(dst, data)

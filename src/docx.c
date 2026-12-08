@@ -572,6 +572,24 @@ static void hf_add(char *col, const char *s, int n, int sep)
     }
 }
 
+/* word/settings.xml: nur w:autoHyphenation */
+static void read_settings(R *r)
+{
+    int32_t len;
+    char *s = (char *)part(r, "word/settings.xml", &len);
+    Xml x;
+    XTok t;
+    if (!s)
+        return;
+    xml_init(&x, s, len);
+    while (xml_next(&x, &t) != X_EOF)
+        if (t.type == X_START && !strcmp(lname(t.name), "autoHyphenation")) {
+            const char *v = xml_attr(&t, "w:val");
+            r->pg->autohyph = !v || (strcmp(v, "0") && strcmp(v, "false") && strcmp(v, "off"));
+        }
+    free(s);
+}
+
 /* docProps/core.xml: dc:title, dc:creator (Praefix egal) */
 static void read_core(R *r)
 {
@@ -1240,6 +1258,7 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     pg->pgfmt = pg->pgstart = 0;
     pg->wmark = NULL;
     pg->wmdiag = 0;
+    pg->autohyph = 0;
     pg->lossy = 0;
     pg->hf[0] = pg->hf[1] = NULL;
     pg->prop[0] = pg->prop[1] = NULL;
@@ -1250,6 +1269,7 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
         goto out;
     read_rels(r, "_rels/.rels");
     read_core(r);
+    read_settings(r);
     if ((rl = rel_by_type(r, "officeDocument")))
         cpy(main, rl->target[0] == '/' ? rl->target + 1 : rl->target, sizeof(main));
     {
@@ -2069,6 +2089,8 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     if (d->pagecolor)
         sb_s(&s, "<w:displayBackgroundShape/>");
     sb_s(&s, "<w:defaultTabStop w:val=\"709\"/>");
+    if (d->autohyph)
+        sb_s(&s, "<w:autoHyphenation/>");
     if (fn_any)
         sb_s(&s, "<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>");
     if (en_any)

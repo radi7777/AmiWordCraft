@@ -134,6 +134,7 @@ typedef struct Para {
     int32_t  *ls;           /* Zeilenanfaenge, ls[nl] = len */
     int32_t  *ly;           /* Oberkante je Zeile (Dokument-y, mit Seiten) */
     int16_t  *lh, *la;      /* Hoehe und Grundlinie je Zeile */
+    uint8_t  *lhy;          /* Zeile endet mit Trennstrich (automatische Trennung) */
     int32_t  nl, lcap;
     int32_t  lnum;          /* Zeilennummer (fortlaufend, ab 0) der ersten Zeile */
     int32_t  lnl;           /* Zeilen in ls beim letzten Setzen */
@@ -195,6 +196,7 @@ typedef struct Doc {
     int      pgfmt, pgstart;    /* Seitenzahlen: PF_*, erste Nummer (0 = 1) */
     char    *wmark;             /* Wasserzeichen (UTF-8), NULL = keins */
     int      wmdiag;            /* in der DOCX diagonal (wird hier waagerecht gezeigt) */
+    int      autohyph;          /* automatische Silbentrennung (w:autoHyphenation) */
     char    *prop[2];           /* Eigenschaften (UTF-8): PR_TITLE, PR_AUTHOR; NULL = keine */
     int32_t  pg_w, pg_h;        /* Seite in Twips (A4 hoch: 11906 x 16838) */
     int32_t  m_t, m_b, m_l, m_r;/* Raender in Twips */

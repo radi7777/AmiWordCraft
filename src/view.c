@@ -19,6 +19,7 @@
 #include "stb_image.h"
 #include "pdf.h"
 #include "proof.h"
+#include "hyph.h"
 
 Doc *D;
 LONG pagex, pagew, textx, textw, vtop, vbot, sbx, sbw, caretw, hl;
@@ -535,9 +536,12 @@ static BOOL lines_room(Para *p, LONG n)
 {
     int32_t *ls, *ly;
     int16_t *lh, *la;
+    uint8_t *hy;
     if (n <= p->lcap)
         return TRUE;
     n += 8;
+    hy = realloc(p->lhy, n);
+    if (hy) p->lhy = hy;
     ls = realloc(p->ls, n * sizeof(*ls));
     if (ls) p->ls = ls;
     ly = realloc(p->ly, n * sizeof(*ly));
@@ -546,7 +550,7 @@ static BOOL lines_room(Para *p, LONG n)
     if (lh) p->lh = lh;
     la = realloc(p->la, n * sizeof(*la));
     if (la) p->la = la;
-    if (!ls || !ly || !lh || !la)
+    if (!ls || !ly || !lh || !la || !hy)
         return FALSE;
     p->lcap = n;
     return TRUE;
@@ -584,28 +588,108 @@ static void line_metrics(Para *p, LONG l)
         maxlh = desc;
 }
 
+/* ---------- Silbentrennung ---------- */
+UBYTE *sys_load(const char *path, LONG *len);
+static Hyph *hy_tab[PL_NUM];
+static BOOL hy_tried[PL_NUM];
+static Hyph *hy_get(void)
+{
+    LONG l = proof_lang;
+    if (l < 0 || l >= PL_NUM)
+        return NULL;
+    if (!hy_tried[l]) {                 /* beim ersten Bedarf laden (030: etwa 1 s) */
+        LONG n;
+        UBYTE *b = sys_load(l == PL_DE ? "PROGDIR:dict/de/hyphenation.pat" : "PROGDIR:dict/en-us/hyphenation.pat", &n);
+        hy_tried[l] = TRUE;
+        if (b) {
+            hy_tab[l] = hyph_load(b, n);
+            free(b);
+        }
+    }
+    return hy_tab[l];
+}
+BOOL view_hyph_ok(void) { return hy_get() != NULL; }
+void view_hyph_free(void)
+{
+    LONG i;
+    for (i = 0; i < PL_NUM; i++) {
+        hyph_free(hy_tab[i]);
+        hy_tab[i] = NULL;
+        hy_tried[i] = FALSE;
+    }
+}
+static BOOL hy_letter(wch c)
+{
+    return ((c | 0x20) >= 'a' && (c | 0x20) <= 'z') || (c >= 0xC0 && c <= 0xFF && c != 0xD7 && c != 0xF7);
+}
+static LONG hy_w(Para *p, LONG i)       /* Breite des Trennstrichs nach Zeichen i */
+{
+    Glyph *g = font_glyph(cfont(p, i), '-');
+    return g ? g->adv : 0;
+}
+/* Wort ab ws (Zeilenanfang oder nach Leerzeichen, an x0) passt nicht ganz:
+   letzte Trennstelle, bis zu der es samt Strich passt; 0 = keine */
+static LONG hy_fit(Hyph *h, Para *p, LONG ws, LONG x0, LONG w64)
+{
+    uint32_t w[64];
+    uint8_t pts[65];
+    LONG s = ws, e, n, k, i, x;
+    while (s < p->len && !hy_letter(p->t[s]) && p->t[s] != ' ' && s - ws < 3)
+        s++;                            /* Anfuehrungszeichen, Klammer davor */
+    for (e = s; e < p->len && hy_letter(p->t[e]); e++)
+        ;
+    n = e - s;
+    if (n < 5 || n > 64)
+        return 0;
+    for (i = 0; i < n; i++)
+        w[i] = p->t[s + i];
+    if (!hyph_word(h, w, n, 2, proof_lang == PL_DE ? 2 : 3, pts))
+        return 0;
+    for (k = n - 1; k > 0; k--) {
+        if (!pts[k])
+            continue;
+        x = x0;
+        for (i = ws; i < s + k; i++)
+            x += adv(p, i, x);
+        if (x + hy_w(p, s + k - 1) <= w64)
+            return s + k;
+    }
+    return 0;
+}
+
 static void layout(Para *p)
 {
     LONG w64 = pright(p), start = 0, nl = 0;
+    Hyph *h = D->autohyph && !ST_IS_HEAD(p->style) && p->style != ST_TITLE ? hy_get() : NULL;
     do {
-        LONG x = pind(p, nl), j = start, brk = -1;
+        LONG x = pind(p, nl), j = start, brk = -1, xb = x, hyb = 0;
         while (j < p->len) {
             LONG a = adv(p, j, x);
             if (p->t[j] == ' ' || p->t[j] == '\t') {
                 x += a;
                 brk = ++j;
+                xb = x;
                 continue;
             }
             if (x + a > w64 && j > start) {
-                if (brk > start)
+                LONG k = h ? hy_fit(h, p, brk > start ? brk : start, brk > start ? xb : pind(p, nl), w64) : 0;
+                if (k > start) {
+                    j = k;
+                    hyb = 1;
+                } else if (brk > start)
                     j = brk;
                 break;
             }
             x += a;
             j++;
+            if (p->t[j - 1] == '-' && j - 1 > start && j < p->len && hy_letter(p->t[j]) && hy_letter(p->t[j - 2])) {
+                brk = j;                /* nach einem Bindestrich darf umbrochen werden */
+                xb = x;
+            }
         }
         if (!lines_room(p, nl + 2))
             break;
+        p->lhy[nl] = (UBYTE)hyb;
         p->ls[nl++] = start;
         start = j;
     } while (start < p->len);
@@ -858,6 +942,8 @@ static void line_geom(Para *p, LONG l, LG *g)
         if (p->t[i] == ' ')
             ns++;
     }
+    if (p->lhy && p->lhy[l] && e > s)   /* Platz fuer den Trennstrich */
+        x += hy_w(p, e - 1);
     fr = pright(p) - x;
     g->x0 = ind;
     g->sh = g->extra = g->rem = 0;
@@ -1300,6 +1386,13 @@ static void draw_line(LONG pi, LONG l)
             }
         }
         x += w;
+    }
+    if (p->lhy && p->lhy[l] && p->ls[l + 1] > p->ls[l]) {  /* Trennstrich am Zeilenende */
+        LONG li = p->ls[l + 1] - 1;
+        UWORD at = p->a[li];
+        BOOL sel = li >= s0 && li < s1;
+        font_char(cfont(p, li), (textx << 6) + x, base + vshift(p->style, at), '-',
+                  sel ? C_SELTEXT : scol(p->style, at), sel || fmt_get(at)->hilite ? -1 : smid(p->style, at));
     }
     /* Rechtschreibfehler: Wellenlinie (nicht unter dem Wort, das gerade getippt wird) */
     if (proof_show && !printing) {
