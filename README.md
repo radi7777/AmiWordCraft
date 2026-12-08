@@ -5,7 +5,9 @@ A word processor for AmigaOS 3.2, written in C, in the spirit of
 real pages. It follows WordCraft feature by feature and reuses its ribbon layout,
 command ids and translations.
 
-**Status:** beta in progress. No release yet.
+**Status:** beta. Download the latest archive from
+[Releases](https://github.com/radi7777/AmiWordCraft/releases) (also on Aminet: text/edit).
+Unpack it and drag the AmiWordCraft drawer where you like.
 
 ## Targets
 
@@ -23,7 +25,7 @@ command ids and translations.
 - Bullets and numbering up to nine levels, tabs, page breaks, pages with margins and page numbers (A4 by default; other sizes and landscape come from opened documents)
 - Spelling: errors are underlined while you type, F7 (Review > Spelling & Grammar) steps through them with suggestions, ignore and add to dictionary; choose the language in the Review tab or by clicking it in the status bar. English (SCOWL) is included; the German dictionary (LibreOffice/igerman98, GPL) is downloaded on request and checked against its SHA-256
 - PDF export (File > Export): real text with embedded font subsets, pictures, tables; searchable and copyable
-- Pictures (PNG, JPEG, GIF, BMP) in line with text: Insert > Pictures, read and written in DOCX, exported to RTF; dithered on ECS
+- Pictures (PNG, JPEG, GIF, BMP, IFF ILBM) in line with text: Insert > Pictures, read and written in DOCX, exported to RTF; dithered on ECS
 - Tables: insert from a grid, Tab to the next cell, insert/delete rows and columns; read and written in DOCX, exported to Markdown, RTF and text
 - Zoom (30–400 %, page width, one page) from the View tab, the status bar or Ctrl+mouse wheel
 - Navigation pane with outline, find and replace (Ctrl+F, Ctrl+H)

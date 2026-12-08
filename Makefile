@@ -65,10 +65,15 @@ upd: all $(B)/updsign
 	tools/mkupd.py $(B)/AmiWordCraft.upd
 	$(B)/updsign verify src/upd_pk.h $(B)/AmiWordCraft.upd
 
+# Aminet-Readme: die Uploader-Zeile (echte Adresse, Aminet verschleiert sie selbst)
+# kommt nur in die hochgeladene Datei, nicht ins Repo und nicht ins Archiv
+aminet: dist
+	awk -v u="$$(git config user.email)" '{print} /^Author:/{printf "Uploader:     %s\n", u}' AmiWordCraft.readme > $(B)/AmiWordCraft.readme
+
 # Release-Archiv build/AmiWordCraft.lha (Schublade mit Programmen, Icons, Schriften)
 dist: all
 	rm -rf $(B)/dist && mkdir -p $(B)/dist/AmiWordCraft/fonts
-	cp $(B)/AmiWordCraft $(B)/AmiWordCraft030 README.md LICENSE NOTICE $(B)/dist/AmiWordCraft/
+	cp $(B)/AmiWordCraft $(B)/AmiWordCraft030 README.md AmiWordCraft.readme LICENSE NOTICE $(B)/dist/AmiWordCraft/
 	cp dist/AmiWordCraft.info dist/AmiWordCraft030.info $(B)/dist/AmiWordCraft/
 	cp dist/drawer.info $(B)/dist/AmiWordCraft.info
 	cp $(FONTS) assets/fonts/OFL-*.txt $(B)/dist/AmiWordCraft/fonts/
@@ -123,4 +128,4 @@ serve:
 clean:
 	rm -rf $(B)/o040 $(B)/o030 $(B)/AmiWordCraft $(B)/AmiWordCraft030
 
-.PHONY: all check serve clean test i18n upd dist
+.PHONY: all check serve clean test i18n upd dist aminet

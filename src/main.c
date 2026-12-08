@@ -17,6 +17,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "awc.h"
+#include "version.h"
 #include "doc.h"
 #include "view.h"
 #include "ui.h"
@@ -26,8 +27,7 @@
 #include "tpl.h"
 #include "docx.h"
 
-#define VERSTR "0.1.0"
-const char vers[] = "$VER: AmiWordCraft " VERSTR " (07.12.2026)";
+const char vers[] = "$VER: AmiWordCraft " AWC_VER_STR " (08.12.2026)";
 
 extern LONG font_deflicker;
 extern struct Screen *gfx_screen(void);
