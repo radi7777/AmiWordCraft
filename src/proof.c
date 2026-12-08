@@ -372,6 +372,8 @@ void proof_para(Para *p)
     p->sph = h;
     p->nsp = 0;
     for (i = 0; proof_token(p, i, &s, &e); i = e) {
+        if (s > 0 && p->t[s - 1] == 0xAB)  /* Seriendruckfeld «Name» */
+            continue;
         if (proof_range_ok(p, s, e))
             continue;
         if (n + 2 > p->spcap) {
