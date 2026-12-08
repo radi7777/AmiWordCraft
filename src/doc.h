@@ -262,7 +262,9 @@ int   doc_set_border(Doc *d, int bits, int mode);   /* BD_*; mode 1: umschalten 
 int   doc_set_shading(Doc *d, uint32_t rgb);
 int   doc_sort_paras(Doc *d, int desc);     /* markierte (sonst alle) Absaetze; ein Undo-Schritt */
 int   doc_para_cmp(const Para *x, const Para *y);
-int   doc_table_sort(Doc *d, int desc);     /* Tabelle an der Schreibmarke nach Spalte 1 */
+int   doc_table_sort(Doc *d, int desc);
+extern int doc_autocorr;                    /* AutoKorrektur an (Standard) */
+int   doc_autocorrect(Doc *d, wch typed, int de);   /* nach doc_type: Anfuehrungszeichen, (c), ... */     /* Tabelle an der Schreibmarke nach Spalte 1 */
 int   doc_toc_block(Doc *d, int32_t near, int32_t *t0, int32_t *t1);    /* Verzeichnis finden */
 int   doc_set_link(Doc *d, const char *url);     /* Auswahl verlinken; NULL/"" = Link entfernen */
 int   doc_link_range(Doc *d, Pos at, Pos *a, Pos *b);   /* Link um at: Grenzen, 0 = keiner */

@@ -619,7 +619,9 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             rfill(x + 10 + font_textw(fuib, "ABC") + i * 2, r1 + fui->lineh - 4 - i * 2, 2, 2, C_ACCENT);
         radd(x, r1, w - x, r2 - r1, "review.spelling");
         x = w;
+        w = text_btn(fui, x + 2, r1, T("AutoCorrect"), "review.autoCorrect", doc_autocorr != 0, FALSE);
         x = text_btn(fui, x + 2, r2, T("Word Count"), "review.wordCount", FALSE, FALSE);
+        if (w > x) x = w;
         grp_end(&x, N_("Proofing"));
         lang_x = x;
         lang_y = r1 + fui->lineh + 2;
@@ -1314,6 +1316,12 @@ void ui_type(UWORD c)
     Pos oc = D->caret, oa = D->anchor;
     BOOL was = D->modified;
     after_edit(oc, oa, doc_type(D, c));
+    if (c == '"' || c == '\'' || c == ')' || c == '.' || c == '>' || c == ' ') {
+        oc = D->caret;                  /* AutoKorrektur: eigener Undo-Schritt */
+        oa = D->anchor;
+        if (doc_autocorrect(D, c, proof_lang == PL_DE))
+            after_edit(oc, oa, TRUE);
+    }
     if (c == ' ') {                 /* Autoformat: "* " / "1. " am Absatzanfang */
         oc = D->caret;
         oa = D->anchor;
@@ -4345,6 +4353,18 @@ static void cmd_new(void)
 }
 
 static void cmd_updates(void) { upd_check(TRUE); }
+/* AutoKorrektur ein/aus, bleibt in ENVARC:AmiWordCraft/autocorrect ("0" = aus) */
+static void cmd_autocorr(void)
+{
+    doc_autocorr = !doc_autocorr;
+    if (doc_autocorr) {
+        DeleteVar((STRPTR)"AmiWordCraft/autocorrect", GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+        DeleteVar((STRPTR)"AmiWordCraft/autocorrect", GVF_GLOBAL_ONLY);
+    } else
+        SetVar((STRPTR)"AmiWordCraft/autocorrect", (STRPTR)"0", -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+    ui_status_msg(doc_autocorr ? T("AutoCorrect is on") : T("AutoCorrect is off"));
+    ui_draw_all();
+}
 static void cmd_help(void)
 {
     static const char *const ln[] = {
@@ -4382,7 +4402,7 @@ static void cmd_quit(void)
 
 static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "file.new", cmd_new }, { "file.open", cmd_open }, { "file.save", cmd_save },
-    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "help.checkUpdates", cmd_updates }, { "help.help", cmd_help }, { "help.about", cmd_about },
+    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "help.checkUpdates", cmd_updates }, { "help.help", cmd_help }, { "review.autoCorrect", cmd_autocorr }, { "help.about", cmd_about },
     { "edit.undo", cmd_undo }, { "edit.redo", cmd_redo },
     { "edit.cut", cmd_cut }, { "edit.copy", cmd_copy }, { "edit.paste", cmd_paste },
     { "select.all", cmd_selall },
@@ -4508,6 +4528,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Replace")), "H", "nav.replace");
     nmadd(NM_ITEM, L1(T("Go To")), "G", "edit.goto");
     nmadd(NM_ITEM, L1(T("Word Count")), 0, "review.wordCount");
+    nmadd(NM_ITEM, L1(T("AutoCorrect")), 0, "review.autoCorrect");
     nmadd(NM_ITEM, L1(T("Select Recipients")), 0, "mailings.recipients");
     nmadd(NM_ITEM, L1(T("Insert Merge Field")), 0, "mailings.insertField");
     nmadd(NM_ITEM, L1(T("Finish & Merge")), 0, "mailings.finish");

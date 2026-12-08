@@ -2591,3 +2591,93 @@ int doc_table_sort(Doc *d, int desc)
     frag_free(f);
     return ok;
 }
+
+/* ---------- AutoKorrektur ---------- */
+int doc_autocorr = 1;
+
+static int ac_open(const Para *p, int32_t o)   /* steht an o ein oeffnendes Zeichen an? */
+{
+    wch c;
+    if (o <= 0)
+        return 1;
+    c = p->t[o - 1];
+    return c == ' ' || c == '\t' || c == 0xA0 || c == '(' || c == '[' || c == '{' || c == '-' ||
+           c == 0x2013 || c == 0x2014 || c == '/' || c == 0x201E || c == 0x201C || c == 0x201A || c == 0x2018 ||
+           IS_MARK(c);
+}
+
+/* Nach dem Tippen von typed: die letzten n Zeichen vor der Schreibmarke durch rep ersetzen,
+   als eigener Undo-Schritt (Strg+Z stellt das Getippte wieder her). de: deutsche Anfuehrungszeichen */
+int doc_autocorrect(Doc *d, wch typed, int de)
+{
+    Para *p = d->p[d->caret.p];
+    int32_t o = d->caret.o, n = 0;
+    wch rep = 0;
+    uint16_t a;
+    if (!doc_autocorr || doc_has_sel(d) || o < 1 || p->t[o - 1] != typed)
+        return 0;
+    switch (typed) {
+    case '"':
+        rep = ac_open(p, o - 1) ? (de ? 0x201E : 0x201C) : (de ? 0x201C : 0x201D);
+        n = 1;
+        break;
+    case '\'':
+        if (ac_open(p, o - 1))
+            rep = de ? 0x201A : 0x2018;
+        else {                              /* Apostroph, ausser ein deutsches ‚ ist offen */
+            int32_t k;
+            rep = 0x2019;
+            for (k = o - 2; de && k >= 0; k--)
+                if (p->t[k] == 0x2018)
+                    break;
+                else if (p->t[k] == 0x201A) {
+                    rep = 0x2018;
+                    break;
+                }
+        }
+        n = 1;
+        break;
+    case ')':
+        if (o >= 3 && p->t[o - 3] == '(' && (p->t[o - 2] | 0x20) == 'c')
+            rep = 0xA9, n = 3;
+        else if (o >= 3 && p->t[o - 3] == '(' && (p->t[o - 2] | 0x20) == 'r')
+            rep = 0xAE, n = 3;
+        else if (o >= 4 && p->t[o - 4] == '(' && (p->t[o - 3] | 0x20) == 't' && (p->t[o - 2] | 0x20) == 'm')
+            rep = 0x2122, n = 4;
+        break;
+    case '.':
+        if (o >= 3 && p->t[o - 2] == '.' && p->t[o - 3] == '.')
+            rep = 0x2026, n = 3;
+        break;
+    case '>':
+        if (o >= 2 && p->t[o - 2] == '-' && (o < 3 || p->t[o - 3] != '-'))
+            rep = 0x2192, n = 2;
+        break;
+    case ' ':                               /* "Wort - " -> "Wort – " */
+        if (o >= 4 && p->t[o - 2] == '-' && p->t[o - 3] == ' ' && p->t[o - 4] > ' ') {
+            int32_t k = o - 2;
+            a = p->a[k];
+            if (!undo_push(d, d->caret.p, 1, K_EDIT))
+                return 0;
+            p->t[k] = 0x2013;
+            p->a[k] = a;
+            set_chg(d, d->caret.p, 1, 1);
+            undo_commit(d, 1, K_EDIT);
+            return 1;
+        }
+        return 0;
+    }
+    if (!rep)
+        return 0;
+    a = p->a[o - 1];
+    d->undo_break = 1;
+    if (!undo_push(d, d->caret.p, 1, K_EDIT))
+        return 0;
+    para_del(p, o - n, n);
+    if (!para_ins(p, o - n, &rep, &a, 1))
+        return 0;
+    d->caret.o = d->anchor.o = o - n + 1;
+    set_chg(d, d->caret.p, 1, 1);
+    undo_commit(d, 1, K_EDIT);
+    return 1;
+}

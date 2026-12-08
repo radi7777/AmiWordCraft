@@ -535,6 +535,44 @@ int main(void)
         CHECK(!doc_table_sort(e, 0));       /* schon sortiert */
         doc_free(e);
     }
+    /* AutoKorrektur */
+    {
+        Doc *e = doc_new();
+        const char *s = "Er sagt \"Hallo\" (c) geht's 'x' a -> b... (TM) c - d";
+        static const wch want[] = { 'E','r',' ','s','a','g','t',' ',0x201E,'H','a','l','l','o',0x201C,' ',0xA9,' ',
+            'g','e','h','t',0x2019,'s',' ',0x201A,'x',0x2018,' ','a',' ',0x2192,' ','b',0x2026,' ',0x2122,' ',
+            'c',' ',0x2013,' ','d' };
+        int32_t k, ok = 1;
+        for (; *s; s++) {
+            doc_type(e, (wch)*s);
+            doc_autocorrect(e, (wch)*s, 1);
+        }
+        ok = e->p[0]->len == (int32_t)(sizeof(want) / sizeof(want[0]));
+        for (k = 0; ok && k < e->p[0]->len; k++)
+            if (e->p[0]->t[k] != want[k]) {
+                printf("autocorr %ld: %lx\n", (long)k, (long)e->p[0]->t[k]);
+                ok = 0;
+            }
+        CHECK(ok);
+        doc_undo(e);                        /* "d" */
+        CHECK(e->p[0]->t[e->p[0]->len - 2] == 0x2013);
+        doc_undo(e);                        /* nur die Ersetzung zurueck */
+        CHECK(e->p[0]->t[e->p[0]->len - 1] == ' ' && e->p[0]->t[e->p[0]->len - 2] == '-' &&
+              e->p[0]->t[e->p[0]->len - 4] == 'c');
+        doc_free(e);
+        e = doc_new();
+        s = "\"Hi\" it's";
+        for (; *s; s++) {
+            doc_type(e, (wch)*s);
+            doc_autocorrect(e, (wch)*s, 0);
+        }
+        CHECK(e->p[0]->t[0] == 0x201C && e->p[0]->t[3] == 0x201D && e->p[0]->t[7] == 0x2019);
+        doc_autocorr = 0;
+        doc_type(e, '"');
+        CHECK(!doc_autocorrect(e, '"', 0) && e->p[0]->t[e->p[0]->len - 1] == '"');
+        doc_autocorr = 1;
+        doc_free(e);
+    }
     /* Serienbrief: Liste mit Anfuehrungszeichen, Semikolon, Latin-1, Leerzeile */
     {
         static const char csv[] = "Name;Ort;Notiz\r\n\"M\xFCller, Anna\";K\xF6ln;\"sagt \"\"hallo\"\"\"\r\n\r\nBob;Bonn\n";

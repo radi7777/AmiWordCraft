@@ -368,6 +368,8 @@ static int app_main(int argc, char **argv)
         char b[4];
         if (GetVar((STRPTR)"AmiWordCraft/contrast", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY) > 0 && b[0] == '1')
             gfx_contrast(TRUE);
+        if (GetVar((STRPTR)"AmiWordCraft/autocorrect", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY) > 0 && b[0] == '0')
+            doc_autocorr = 0;
         if (gfx_mode == GFX_RTG && GetVar((STRPTR)"AmiWordCraft/dark", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY) > 0 &&
             b[0] == '1')
             gfx_darkmode(TRUE);

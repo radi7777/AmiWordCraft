@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 379
+#define TR_N 382
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -19,6 +19,9 @@ static const char *const tr_en[TR_N] = {
     "An update check is already running",
     "Ascending",
     "Author:",
+    "AutoCorrect",
+    "AutoCorrect is off",
+    "AutoCorrect is on",
     "Automatic",
     "Before:",
     "Black",
@@ -400,6 +403,9 @@ static const char *const tr_de[TR_N] = {
     "Die Update-Suche l\303\244uft bereits",
     "Aufsteigend",
     "Autor:",
+    "AutoKorrektur",
+    "AutoKorrektur ist aus",
+    "AutoKorrektur ist an",
     "Automatisch",
     "Vor:",
     "Schwarz",
