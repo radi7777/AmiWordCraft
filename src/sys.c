@@ -55,7 +55,7 @@ static void l1(char *o, const char *s, LONG max)
 
 LONG sys_ask(const char *body, const char *b1, const char *b2, const char *b3)
 {
-    char tb[256], gb[160], t1[60], t2[60], t3[60];
+    char tb[1024], gb[160], t1[60], t2[60], t3[60];
     struct EasyStruct es;
     l1(tb, body, sizeof(tb));
     l1(t1, b1, sizeof(t1));

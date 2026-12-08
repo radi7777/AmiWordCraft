@@ -50,6 +50,7 @@ void ui_new_from(LONG kind);    /* 0 leer, 1 Beispiel, 2 Brief (ohne Neuzeichnen
 
 /* bs.c - Backstage (Reiter "Datei") */
 void bs_run(void);
+extern LONG bs_start;           /* 1: mit der Seite "Info/About" beginnen (einmal) */
 void bs_recent_add(const char *path);
 void bs_free(void);
 

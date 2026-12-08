@@ -339,14 +339,16 @@ static void do_print(void)
               r == PR_NOMEM ? T("not enough memory") : r == PR_NODEVICE ? T("printer.device could not be opened") : T("printer error"));
 }
 
+LONG bs_start;
 void bs_run(void)
 {
-    LONG page = PG_HOME, sel = IT_HOME, i, what;
+    LONG page = bs_start == 1 ? PG_ABOUT : PG_HOME, sel = bs_start == 1 ? IT_ABOUT : IT_HOME, i, what;
     BOOL done = FALSE;
     if (!fbig)
         fbig = font_load("PROGDIR:fonts/SourceSans3-Semibold.ttf", gfx_mode == GFX_ECS ? 24 : SH >= 1000 ? 34 : 30);
     if (!fbig)
         fbig = fuib;
+    bs_start = 0;
     draw_bs(page, sel);
     while (!done) {
         struct IntuiMessage *m;

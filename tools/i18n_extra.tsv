@@ -97,3 +97,17 @@
 	Paragraph Settings	Absatzformat
 	Subtitle	Untertitel
 	Sort the table rows by the first column (a bold first row stays on top).	Tabellenzeilen nach der ersten Spalte sortieren (eine fette erste Zeile bleibt oben).
+	Ctrl+N / O / S: new, open, save	Strg+N / O / S: Neu, Öffnen, Speichern
+	Ctrl+Z / Y: undo, redo	Strg+Z / Y: Rückgängig, Wiederholen
+	Ctrl+X / C / V: cut, copy, paste	Strg+X / C / V: Ausschneiden, Kopieren, Einfügen
+	Ctrl+A: select all	Strg+A: Alles markieren
+	Ctrl+B / I / U: bold, italic, underline	Strg+B / I / U: Fett, Kursiv, Unterstrichen
+	Ctrl+L / E / R / J: left, centered, right, justified	Strg+L / E / R / J: Links, Zentriert, Rechts, Blocksatz
+	Ctrl+1 / 2 / 3: heading 1 to 3, Ctrl+Shift+N: normal	Strg+1 / 2 / 3: Überschrift 1 bis 3, Strg+Umschalt+N: Standard
+	Ctrl+< / >: smaller, larger font	Strg+< / >: Schrift kleiner, größer
+	Ctrl+F / H: find, replace	Strg+F / H: Suchen, Ersetzen
+	Ctrl+*: formatting marks	Strg+*: Formatierungszeichen
+	Tab / Shift+Tab: list level	Tab / Umschalt+Tab: Listenebene
+	Double click on a note or comment: edit it	Doppelklick auf Fußnote oder Kommentar: bearbeiten
+	Right mouse button: menus	Rechte Maustaste: Menüs
+	Ctrl+Q: quit	Strg+Q: Beenden

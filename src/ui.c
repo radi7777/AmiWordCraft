@@ -693,6 +693,13 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         x = w > gw ? w : gw;
         grp_end(&x, N_("Zoom"));
         break;
+    case TAB_HELP:
+        w = text_btn(fui, x, r1, T("Help"), "help.help", FALSE, FALSE);
+        gw = text_btn(fui, x, r2, T("About"), "help.about", FALSE, FALSE);
+        x = w > gw ? w : gw;
+        x = text_btn(fui, x + 4, r1, T("Check for Updates"), "help.checkUpdates", FALSE, FALSE);
+        grp_end(&x, N_("Help"));
+        break;
     default:
         font_text(fui, x, r1 + 2, T("Not available in this version yet."), C_UIDIM, -1);
     }
@@ -4338,6 +4345,32 @@ static void cmd_new(void)
 }
 
 static void cmd_updates(void) { upd_check(TRUE); }
+static void cmd_help(void)
+{
+    static const char *const ln[] = {
+        N_("Ctrl+N / O / S: new, open, save"), N_("Ctrl+Z / Y: undo, redo"),
+        N_("Ctrl+X / C / V: cut, copy, paste"), N_("Ctrl+A: select all"),
+        N_("Ctrl+B / I / U: bold, italic, underline"),
+        N_("Ctrl+L / E / R / J: left, centered, right, justified"),
+        N_("Ctrl+1 / 2 / 3: heading 1 to 3, Ctrl+Shift+N: normal"),
+        N_("Ctrl+< / >: smaller, larger font"), N_("Ctrl+F / H: find, replace"),
+        N_("Ctrl+*: formatting marks"), N_("Tab / Shift+Tab: list level"),
+        N_("Double click on a note or comment: edit it"),
+        N_("Right mouse button: menus"), N_("Ctrl+Q: quit"),
+    };
+    char b[1024];
+    LONG i;
+    strcpy(b, T("Keyboard Shortcuts"));
+    strcat(b, "\n\n");
+    for (i = 0; i < (LONG)(sizeof(ln) / sizeof(ln[0])); i++) {
+        if (strlen(b) + strlen(T(ln[i])) + 2 >= sizeof(b))
+            break;
+        strcat(b, T(ln[i]));
+        strcat(b, "\n");
+    }
+    sys_ask(b, "OK", NULL, NULL);
+}
+static void cmd_about(void) { bs_start = 1; bs_run(); }
 
 static void cmd_quit(void)
 {
@@ -4349,7 +4382,7 @@ static void cmd_quit(void)
 
 static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "file.new", cmd_new }, { "file.open", cmd_open }, { "file.save", cmd_save },
-    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "help.checkUpdates", cmd_updates },
+    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "help.checkUpdates", cmd_updates }, { "help.help", cmd_help }, { "help.about", cmd_about },
     { "edit.undo", cmd_undo }, { "edit.redo", cmd_redo },
     { "edit.cut", cmd_cut }, { "edit.copy", cmd_copy }, { "edit.paste", cmd_paste },
     { "select.all", cmd_selall },
@@ -4580,6 +4613,8 @@ BOOL ui_menus(struct Screen *scr)
     }
     nmadd(NM_ITEM, L1(T("Screen Mode...")), 0, "view.screenMode");
     nmadd(NM_TITLE, L1(T("Help")), 0, 0);
+    nmadd(NM_ITEM, L1(T("Help")), 0, "help.help");
+    nmadd(NM_ITEM, L1(T("About")), 0, "help.about");
     nmadd(NM_ITEM, L1(T("Check for Updates...")), 0, "help.checkUpdates");
     if (!(vi = GetVisualInfoA(scr, NULL)   /* Varargs-Form: 27 s beim ersten Aufruf auf dem 030 */))
         return FALSE;
