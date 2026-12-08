@@ -766,6 +766,13 @@ static void read_sect(R *r, Xml *x, const char *wp)
                     r->pg->pgborder = 1;
             } else if (xml_is(t.name, wp, "titlePg")) {
                 r->pg->titlepg = onoff(&t, wp);
+            } else if (xml_is(t.name, wp, "lnNumType")) {
+                const char *v = wval(&t, wp, "restart");
+                int by = ival(&t, wp, "countBy", 0);
+                if (by > 0)
+                    r->pg->lnnum = v && !strcmp(v, "newPage") ? LN_PAGE : LN_CONT;
+                if (by > 1 || (v && !strcmp(v, "newSection")))
+                    r->pg->lossy = 1;
             } else if (xml_is(t.name, wp, "pgMar")) {
                 int v;
                 if ((v = abs(ival(&t, wp, "top", -1))) >= 0 && v < 8000) r->pg->m_t = v;
@@ -1132,6 +1139,7 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     pg->titlepg = 0;
     pg->pagecolor = 0;
     pg->pgborder = 0;
+    pg->lnnum = 0;
     pg->lossy = 0;
     pg->hf[0] = pg->hf[1] = NULL;
     pg->prop[0] = pg->prop[1] = NULL;
@@ -1654,6 +1662,9 @@ static void w_document(SB *s, Doc *d, int *nnum)
                 "<w:left w:val=\"single\" w:sz=\"4\" w:space=\"24\" w:color=\"auto\"/>"
                 "<w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"24\" w:color=\"auto\"/>"
                 "<w:right w:val=\"single\" w:sz=\"4\" w:space=\"24\" w:color=\"auto\"/></w:pgBorders>");
+    if (d->lnnum)
+        sb_s(s, d->lnnum == LN_PAGE ? "<w:lnNumType w:countBy=\"1\" w:restart=\"newPage\"/>"
+                                    : "<w:lnNumType w:countBy=\"1\" w:restart=\"continuous\"/>");
     if (d->titlepg && (d->hf[0] || d->hf[1] || d->pagenum))
         sb_s(s, "<w:titlePg/>");
     sb_s(s, "</w:sectPr></w:body></w:document>");

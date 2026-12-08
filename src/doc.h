@@ -110,6 +110,7 @@ typedef struct Para {
     int32_t  *ly;           /* Oberkante je Zeile (Dokument-y, mit Seiten) */
     int16_t  *lh, *la;      /* Hoehe und Grundlinie je Zeile */
     int32_t  nl, lcap;
+    int32_t  lnum;          /* Zeilennummer (fortlaufend, ab 0) der ersten Zeile */
     int32_t  lnl;           /* Zeilen in ls beim letzten Setzen */
     int32_t  top;           /* = ly[0] */
     int32_t  num;           /* Listennummer (von der Ansicht berechnet) */
@@ -165,6 +166,7 @@ typedef struct Doc {
     int      titlepg;           /* erste Seite anders: ohne Kopf-/Fusszeile und Seitenzahl */
     uint32_t pagecolor;         /* Seitenfarbe 0x01RRGGBB (nur Bildschirm, wie Word), 0 = weiss */
     int      pgborder;          /* Seitenrahmen: Kasten 24 pt vom Blattrand */
+    int      lnnum;             /* Zeilennummern: LN_NONE, LN_CONT, LN_PAGE */
     char    *prop[2];           /* Eigenschaften (UTF-8): PR_TITLE, PR_AUTHOR; NULL = keine */
     int32_t  pg_w, pg_h;        /* Seite in Twips (A4 hoch: 11906 x 16838) */
     int32_t  m_t, m_b, m_l, m_r;/* Raender in Twips */
@@ -210,6 +212,7 @@ int   doc_change_case(Doc *d, int mode);         /* nur mit Auswahl */
 uint16_t doc_attr_at_caret(Doc *d);
 void  doc_set_hf(Doc *d, int which, const char *s);
 enum { PR_TITLE, PR_AUTHOR };
+enum { LN_NONE, LN_CONT, LN_PAGE };
 void  doc_set_prop(Doc *d, int which, const char *s);            /* ""/NULL = weg */               /* 0 Kopf, 1 Fuss; ""/NULL = weg */
 int   hf_col(const char *s, int col, char *out, int max);         /* Spalte 0..2 von s */
 #define TOC_HEAD 9

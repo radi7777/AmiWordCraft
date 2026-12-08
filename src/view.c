@@ -612,13 +612,23 @@ static void fn_old_cmp(void)
 }
 
 static LONG bottom(LONG pi);
+static LONG lnfirst[FNP];              /* Zeilennummern: fortlaufende Nummer der ersten Zeile je Seite */
 static void tops(LONG from)
 {
-    LONG i, l, y, pg = 0, s, cnt[LI_LEVELS];
+    LONG i, l, y, pg = 0, s, cnt[LI_LEVELS], ln = 0, lastpg = -1;
     memset(cnt, 0, sizeof(cnt));
     if (from > 0 && keepnext(D->p[from - 1]))
         from--;
     from = row_start(from);
+    if (D->lnnum) {                     /* Zaehler aus dem letzten Absatz davor */
+        for (s = from - 1; s >= 0 && (D->p[s]->tbl || !D->p[s]->lnl); s--)
+            ;
+        if (s >= 0) {
+            ln = D->p[s]->lnum + D->p[s]->lnl;
+            lastpg = D->p[s]->ly[D->p[s]->lnl - 1] / pstride;
+        }
+        fn_changed = TRUE;              /* Nummern darunter verschieben sich: alles neu zeichnen */
+    }
     for (s = from; s > 0 && D->p[s - 1]->list; s--)
         ;
     for (; s < from; s++)
@@ -684,6 +694,7 @@ static void tops(LONG from)
             for (k = i; k <= e; k++) {
                 Para *q = D->p[k];
                 LONG qn = q->num;
+                q->lnum = ln;                   /* Tabellen zaehlen nicht mit */
                 count(q, cnt);
                 if (qn != q->num && nnumdirty < 16)
                     numdirty[nnumdirty++] = k;
@@ -723,7 +734,14 @@ static void tops(LONG from)
             y = yy + h;
             if (lf && yy / pstride < FNP)
                 fnh[yy / pstride] += lf;
+            if (yy / pstride != lastpg) {           /* erste Zeile der Seite */
+                lastpg = yy / pstride;
+                if (lastpg < FNP)
+                    lnfirst[lastpg] = ln + l;
+            }
         }
+        p->lnum = ln;
+        ln += p->lnl;
         p->top = p->ly[0];
         y += after(p);
     }
@@ -943,6 +961,25 @@ static void draw_line(LONG pi, LONG l)
         gfx_fill(x0, y, x1 - x0, lh, shd_col(p));
     } else
         gfx_fill(textx - 4 - BPAD, y, textw + 8 + caretw + 2 * BPAD, lh, paper());
+    if (D->lnnum && !p->tbl) {          /* Zeilennummer 1/4 Zoll links vom Text (Word: "Auto") */
+        LONG pg = p->ly[l] / pstride, n = p->lnum + l + 1, x0 = textx - view_tw(720), dx;
+        Font *nf = view_font(ST_NORMAL, 0);
+        char nb[12], *q;
+        if (D->lnnum == LN_PAGE && pg < FNP)
+            n -= lnfirst[pg];
+        if (x0 < pagex + 1)
+            x0 = pagex + 1;
+        if (textx - 4 - BPAD > x0)
+            gfx_fill(x0, y, textx - 4 - BPAD - x0, lh, paper());
+        sprintf(nb, "%ld", (long)n);
+        dx = (textx - view_tw(360)) << 6;
+        for (q = nb; *q; q++) {
+            Glyph *g = font_glyph(nf, (UBYTE)*q);
+            dx -= g ? g->adv : 0;
+        }
+        for (q = nb; *q; q++)
+            dx += font_char(nf, dx, y + p->la[l], (UBYTE)*q, C_TEXT, -1);
+    }
     if (!p->tbl && (p->bdr || p->shd))
         draw_box(pi, l, y, lh);
     dirty(y, y + lh);
@@ -1262,6 +1299,7 @@ void view_draw_all(void)
     if (scrolly > total_h() - (vbot - vtop))
         scrolly = total_h() - (vbot - vtop) > 0 ? total_h() - (vbot - vtop) : 0;
     draw_area(vtop, vbot);
+    fn_changed = FALSE;
     view_flush();
     view_draw_scrollbar();
 }

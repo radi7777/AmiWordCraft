@@ -359,7 +359,7 @@ static LONG sym_bx, sym_by;                         /* Symbol-Klappliste unter d
 static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im Ribbon */
 static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
-static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x;
+static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x;
 static ULONG last_shd = 0x01D9D9D9;
 static LONG pc_x, pc_y;                 /* Klappliste Seitenfarbe */     /* Schattierungsknopf: zuletzt gewaehlte Farbe */
 
@@ -513,6 +513,9 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         gw = text_btn(fui, x, r2, T("Orientation"), "layout.orientation", FALSE, FALSE);
         w = w > gw ? w : gw;
         x = text_btn(fui, w + 4, r1, T("Size"), "layout.size", FALSE, FALSE);
+        gw = text_btn(fui, w + 4, r2, T("Line Numbers"), "layout.lineNumbers", D->lnnum != LN_NONE, FALSE);
+        lnum_x = w + 4;
+        if (gw > x) x = gw;
         margins_x = grp_x;
         grp_end(&x, N_("Page Setup"));
         lw = font_textw(fui, T("Right:"));
@@ -3185,6 +3188,22 @@ static void cmd_pagecolor(void)
     ar_touch();
     ui_draw_all();
 }
+static void cmd_linenumbers(void)
+{
+    LONG r;
+    ptxt[0] = T("None");
+    ptxt[1] = T("Continuous");
+    ptxt[2] = T("Restart Each Page");
+    r = popup_text(lnum_x, y_rib1 - 4, 3, D->lnnum);
+    if (r < 0 || r == D->lnnum)
+        return;
+    D->lnnum = r;
+    D->modified = 1;
+    ar_touch();
+    ui_draw_all();
+    ui_title();
+}
+
 static void cmd_pageborders(void)
 {
     D->pgborder = !D->pgborder;
@@ -3380,6 +3399,7 @@ static void load_into(const char *path)
         D->titlepg = pg.titlepg;
         D->pagecolor = pg.pagecolor;
         D->pgborder = pg.pgborder;
+        D->lnnum = pg.lnnum;
         doc_set_hf(D, 0, pg.hf[0]);
         doc_set_hf(D, 1, pg.hf[1]);
         doc_set_prop(D, PR_TITLE, pg.prop[PR_TITLE]);
@@ -3402,6 +3422,7 @@ static void load_into(const char *path)
         D->titlepg = 0;
         D->pagecolor = 0;
         D->pgborder = 0;
+        D->lnnum = 0;
         doc_set_hf(D, 0, NULL);
         doc_set_hf(D, 1, NULL);
         doc_set_prop(D, PR_TITLE, NULL);
@@ -3644,7 +3665,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.bold", cmd_bold }, { "format.italic", cmd_italic },
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
     { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
-    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "para.borders", cmd_borders }, { "insert.horizontalLine", cmd_hline }, { "para.bottomBorder", cmd_border_bottom },
+    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "layout.lineNumbers", cmd_linenumbers }, { "para.borders", cmd_borders }, { "insert.horizontalLine", cmd_hline }, { "para.bottomBorder", cmd_border_bottom },
     { "para.shading", cmd_shading }, { "para.shadingPicker", cmd_shadepick }, { "layout.differentFirstPage", cmd_titlepg }, { "insert.textFromFile", cmd_insert_file },
     { "format.allCaps", cmd_caps }, { "format.smallCaps", cmd_scaps },
     { "format.doubleUnderline", cmd_dunder }, { "format.doubleStrikethrough", cmd_dstrike },
@@ -3774,6 +3795,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Different First Page")), 0, "layout.differentFirstPage");
     nmadd(NM_ITEM, L1(T("Page Color")), 0, "design.pageColor");
     nmadd(NM_ITEM, L1(T("Page Borders")), 0, "design.pageBorders");
+    nmadd(NM_ITEM, L1(T("Line Numbers")), 0, "layout.lineNumbers");
     nmadd(NM_ITEM, L1(T("Insert Picture")), 0, "insert.picture");
     nmadd(NM_ITEM, L1(T("Symbol")), 0, "insert.symbol");
     nmadd(NM_ITEM, L1(T("Horizontal Line")), 0, "insert.horizontalLine");
