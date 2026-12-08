@@ -117,6 +117,8 @@ int main(int argc, char **argv)
     doc_set_prop(d, PR_TITLE, "Bericht & <Test> \xC3\xA4");
     doc_set_prop(d, PR_AUTHOR, "Anna Muster");
     d->lnnum = LN_PAGE;
+    d->pgfmt = PF_UROMAN;
+    d->pgstart = 4;
     d->pg_w = 16838; d->pg_h = 11906; d->m_l = 1134;
     /* Tabelle 2x3 am Ende, eine Zelle mit zwei Absaetzen, eine Spalte schmaler */
     doc_set_caret(d, P(d->n - 1, d->p[d->n - 1]->len), 0);
@@ -186,6 +188,7 @@ int main(int argc, char **argv)
         CHECK(pg.prop[PR_TITLE] && !strcmp(pg.prop[PR_TITLE], "Bericht & <Test> \xC3\xA4"));
         CHECK(pg.prop[PR_AUTHOR] && !strcmp(pg.prop[PR_AUTHOR], "Anna Muster"));
         CHECK(pg.lnnum == LN_PAGE);
+        CHECK(pg.pgfmt == PF_UROMAN && pg.pgstart == 4);
         docx_page_free(&pg);
         CHECK(fmt_get(f->p[1]->a[5])->face == doc_face_id("times & \"co\" <new>"));
         CHECK(fmt_get(f->p[1]->a[0])->face == 0);

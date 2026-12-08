@@ -362,7 +362,7 @@ static LONG sym_bx, sym_by;                         /* Symbol-Klappliste unter d
 static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im Ribbon */
 static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
-static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x;
+static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x;
 static ULONG last_shd = 0x01D9D9D9;
 static LONG pc_x, pc_y;                 /* Klappliste Seitenfarbe */     /* Schattierungsknopf: zuletzt gewaehlte Farbe */
 
@@ -485,6 +485,11 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         w = text_btn(fui, x, r1, T("Header"), "insert.header", st->hf[0], FALSE);
         w = text_btn(fui, w + 4, r1, T("Footer"), "insert.footer", st->hf[1], FALSE);
         gw = text_btn(fui, x, r2, T("Page Number"), "insert.pageNumber", st->pagenum, FALSE);
+        if (gfx_mode == GFX_RTG) {
+            pgf_x = gw + 4;
+            gw = text_btn(fui, gw + 4, r2, T("Format Page Numbers"), "insert.pageNumberFormat", FALSE, FALSE);
+        } else
+            pgf_x = x;
         x = w > gw ? w : gw;
         grp_end(&x, N_("Header & Footer"));
         x = text_btn(fui, x, r1, T("Date & Time"), "insert.dateTime", FALSE, FALSE);
@@ -1751,13 +1756,14 @@ static Frag *toc_build(void)
     }
     for (i = 0; i < D->n; i++) {
         Para *h = D->p[i], *e;
-        char u[300], pg[12];
+        char u[300], pg[20];
         LONG lv;
         if (!ST_IS_HEAD(h->style) || h->toc || !h->len)
             continue;
         lv = h->style - ST_HEAD1 + 1;
         w2u(u, 280, h->t, h->len);
-        sprintf(pg, "\t%ld", (long)view_para_page(i));
+        pg[0] = '\t';
+        doc_page_str(D, view_para_page(i), pg + 1);
         strcat(u, pg);
         if (!(e = para_utf8(u, 0, 0)))
             continue;
@@ -3209,6 +3215,37 @@ static void cmd_pagecolor(void)
     ar_touch();
     ui_draw_all();
 }
+/* Seitenzahlen formatieren: Zahlenformat, dann "Beginnen bei" */
+static void cmd_pagefmt(void)
+{
+    static const char *lab[1];
+    char val[1][256];
+    LONG r, st;
+    ptxt[0] = "1, 2, 3, ...";
+    ptxt[1] = "i, ii, iii, ...";
+    ptxt[2] = "I, II, III, ...";
+    ptxt[3] = "a, b, c, ...";
+    ptxt[4] = "A, B, C, ...";
+    r = popup_text(pgf_x, y_rib1 - 4, 5, D->pgfmt);
+    if (r < 0)
+        return;
+    lab[0] = T("Start at:");
+    sprintf(val[0], "%ld", (long)(D->pgstart > 0 ? D->pgstart : 1));
+    if (!ui_form(T("Format Page Numbers"), 1, lab, val))
+        return;
+    st = atol(val[0]);
+    if (st < 1 || st > 9999)
+        st = 1;
+    if (r != D->pgfmt || st != (D->pgstart > 0 ? D->pgstart : 1)) {
+        D->pgfmt = r;
+        D->pgstart = st;
+        D->modified = 1;
+        ar_touch();
+    }
+    ui_draw_all();
+    ui_title();
+}
+
 static void cmd_linenumbers(void)
 {
     LONG r;
@@ -3431,6 +3468,8 @@ static void load_into(const char *path)
         D->pagecolor = pg.pagecolor;
         D->pgborder = pg.pgborder;
         D->lnnum = pg.lnnum;
+        D->pgfmt = pg.pgfmt;
+        D->pgstart = pg.pgstart;
         doc_set_hf(D, 0, pg.hf[0]);
         doc_set_hf(D, 1, pg.hf[1]);
         doc_set_prop(D, PR_TITLE, pg.prop[PR_TITLE]);
@@ -3454,6 +3493,7 @@ static void load_into(const char *path)
         D->pagecolor = 0;
         D->pgborder = 0;
         D->lnnum = 0;
+        D->pgfmt = D->pgstart = 0;
         doc_set_hf(D, 0, NULL);
         doc_set_hf(D, 1, NULL);
         doc_set_prop(D, PR_TITLE, NULL);
@@ -3696,7 +3736,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.bold", cmd_bold }, { "format.italic", cmd_italic },
     { "format.underline", cmd_under }, { "format.strikethrough", cmd_strike },
     { "format.subscript", cmd_sub }, { "format.superscript", cmd_sup }, { "format.clear", cmd_clear },
-    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "layout.lineNumbers", cmd_linenumbers }, { "view.focus", cmd_focus }, { "para.borders", cmd_borders }, { "insert.horizontalLine", cmd_hline }, { "para.bottomBorder", cmd_border_bottom },
+    { "para.sort", cmd_sort }, { "design.pageColor", cmd_pagecolor }, { "design.pageBorders", cmd_pageborders }, { "layout.lineNumbers", cmd_linenumbers }, { "insert.pageNumberFormat", cmd_pagefmt }, { "view.focus", cmd_focus }, { "para.borders", cmd_borders }, { "insert.horizontalLine", cmd_hline }, { "para.bottomBorder", cmd_border_bottom },
     { "para.shading", cmd_shading }, { "para.shadingPicker", cmd_shadepick }, { "layout.differentFirstPage", cmd_titlepg }, { "insert.textFromFile", cmd_insert_file },
     { "format.allCaps", cmd_caps }, { "format.smallCaps", cmd_scaps },
     { "format.doubleUnderline", cmd_dunder }, { "format.doubleStrikethrough", cmd_dstrike },
@@ -3823,6 +3863,7 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Edit Header")), 0, "insert.header");
     nmadd(NM_ITEM, L1(T("Edit Footer")), 0, "insert.footer");
     nmadd(NM_ITEM, L1(T("Page numbering")), 0, "insert.pageNumber");
+    nmadd(NM_ITEM, L1(T("Format Page Numbers")), 0, "insert.pageNumberFormat");
     nmadd(NM_ITEM, L1(T("Different First Page")), 0, "layout.differentFirstPage");
     nmadd(NM_ITEM, L1(T("Page Color")), 0, "design.pageColor");
     nmadd(NM_ITEM, L1(T("Page Borders")), 0, "design.pageBorders");

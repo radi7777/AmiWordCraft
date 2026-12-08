@@ -2,6 +2,7 @@
  * doc.c - Dokumentmodell, Bearbeiten, Rueckgaengig, Text-Import/-Export
  * Portabel (nur libc), damit es auf dem Mac getestet werden kann.
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "doc.h"
@@ -2169,4 +2170,33 @@ int doc_table_distribute(Doc *d)
     set_chg(d, t0, t1 - t0 + 1, t1 - t0 + 1);
     undo_commit(d, t1 - t0 + 1, K_EDIT);
     return 1;
+}
+
+/* ---------- Seitenzahlen ---------- */
+void doc_page_str(const Doc *d, long n, char *out)
+{
+    static const char *const rs[13] = { "m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i" };
+    static const int rv[13] = { 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 };
+    long v = n - 1 + (d->pgstart > 0 ? d->pgstart : 1);
+    int k, up = d->pgfmt == PF_UROMAN || d->pgfmt == PF_UALPHA;
+    char *o = out;
+    if (v < 1 || v > 3999 || d->pgfmt == PF_DEC) {
+        sprintf(out, "%ld", v);
+        return;
+    }
+    if (d->pgfmt == PF_LROMAN || d->pgfmt == PF_UROMAN) {
+        for (k = 0; k < 13; k++)
+            while (v >= rv[k] && o - out < 14) {
+                const char *q = rs[k];
+                while (*q)
+                    *o++ = up ? *q++ - 32 : *q++;
+                v -= rv[k];
+            }
+    } else {                            /* a..z, dann aa, bb ... wie Word */
+        int rep = (int)((v - 1) / 26) + 1;
+        if (rep > 14) rep = 14;
+        for (k = 0; k < rep; k++)
+            *o++ = (char)((up ? 'A' : 'a') + (v - 1) % 26);
+    }
+    *o = 0;
 }

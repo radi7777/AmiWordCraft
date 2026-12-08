@@ -495,6 +495,21 @@ int main(void)
         CHECK(e->n == 3 && !e->p[0]->tbl && e->p[0]->len == 5);
         doc_free(e);
     }
+    /* Seitenzahlen formatieren */
+    {
+        Doc *e = doc_new();
+        char b[20];
+        doc_page_str(e, 3, b); CHECK(!strcmp(b, "3"));
+        e->pgfmt = PF_LROMAN; e->pgstart = 1;
+        doc_page_str(e, 14, b); CHECK(!strcmp(b, "xiv"));
+        e->pgfmt = PF_UROMAN; e->pgstart = 1990;
+        doc_page_str(e, 1, b); CHECK(!strcmp(b, "MCMXC"));
+        e->pgfmt = PF_LALPHA; e->pgstart = 0;
+        doc_page_str(e, 28, b); CHECK(!strcmp(b, "bb"));
+        e->pgfmt = PF_UALPHA;
+        doc_page_str(e, 1, b); CHECK(!strcmp(b, "A"));
+        doc_free(e);
+    }
     printf("doc: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

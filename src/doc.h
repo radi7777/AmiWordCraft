@@ -167,6 +167,7 @@ typedef struct Doc {
     uint32_t pagecolor;         /* Seitenfarbe 0x01RRGGBB (nur Bildschirm, wie Word), 0 = weiss */
     int      pgborder;          /* Seitenrahmen: Kasten 24 pt vom Blattrand */
     int      lnnum;             /* Zeilennummern: LN_NONE, LN_CONT, LN_PAGE */
+    int      pgfmt, pgstart;    /* Seitenzahlen: PF_*, erste Nummer (0 = 1) */
     char    *prop[2];           /* Eigenschaften (UTF-8): PR_TITLE, PR_AUTHOR; NULL = keine */
     int32_t  pg_w, pg_h;        /* Seite in Twips (A4 hoch: 11906 x 16838) */
     int32_t  m_t, m_b, m_l, m_r;/* Raender in Twips */
@@ -213,6 +214,8 @@ uint16_t doc_attr_at_caret(Doc *d);
 void  doc_set_hf(Doc *d, int which, const char *s);
 enum { PR_TITLE, PR_AUTHOR };
 enum { LN_NONE, LN_CONT, LN_PAGE };
+enum { PF_DEC, PF_LROMAN, PF_UROMAN, PF_LALPHA, PF_UALPHA };
+void  doc_page_str(const Doc *d, long n, char *out);   /* Seite n (ab 1, physisch) als Text, max. 16 Zeichen */
 void  doc_set_prop(Doc *d, int which, const char *s);            /* ""/NULL = weg */               /* 0 Kopf, 1 Fuss; ""/NULL = weg */
 int   hf_col(const char *s, int col, char *out, int max);         /* Spalte 0..2 von s */
 #define TOC_HEAD 9

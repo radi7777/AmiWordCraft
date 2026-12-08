@@ -766,6 +766,18 @@ static void read_sect(R *r, Xml *x, const char *wp)
                     r->pg->pgborder = 1;
             } else if (xml_is(t.name, wp, "titlePg")) {
                 r->pg->titlepg = onoff(&t, wp);
+            } else if (xml_is(t.name, wp, "pgNumType")) {
+                static const char *const fm[5] = { "decimal", "lowerRoman", "upperRoman", "lowerLetter", "upperLetter" };
+                const char *v = wval(&t, wp, "fmt");
+                int k, st = ival(&t, wp, "start", 0);
+                for (k = 0; v && k < 5 && strcmp(v, fm[k]); k++)
+                    ;
+                if (v && k < 5)
+                    r->pg->pgfmt = k;
+                else if (v)
+                    r->pg->lossy = 1;
+                if (st > 0 && st < 10000)
+                    r->pg->pgstart = st;
             } else if (xml_is(t.name, wp, "lnNumType")) {
                 const char *v = wval(&t, wp, "restart");
                 int by = ival(&t, wp, "countBy", 0);
@@ -1140,6 +1152,7 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     pg->pagecolor = 0;
     pg->pgborder = 0;
     pg->lnnum = 0;
+    pg->pgfmt = pg->pgstart = 0;
     pg->lossy = 0;
     pg->hf[0] = pg->hf[1] = NULL;
     pg->prop[0] = pg->prop[1] = NULL;
@@ -1665,6 +1678,15 @@ static void w_document(SB *s, Doc *d, int *nnum)
     if (d->lnnum)
         sb_s(s, d->lnnum == LN_PAGE ? "<w:lnNumType w:countBy=\"1\" w:restart=\"newPage\"/>"
                                     : "<w:lnNumType w:countBy=\"1\" w:restart=\"continuous\"/>");
+    if (d->pgfmt || d->pgstart > 1) {
+        static const char *const fm[5] = { "decimal", "lowerRoman", "upperRoman", "lowerLetter", "upperLetter" };
+        sb_s(s, "<w:pgNumType w:fmt=\"");
+        sb_s(s, fm[d->pgfmt]);
+        sb_s(s, "\"");
+        if (d->pgstart > 1)
+            sb_i(s, " w:start=\"%ld\"", (long)d->pgstart);
+        sb_s(s, "/>");
+    }
     if (d->titlepg && (d->hf[0] || d->hf[1] || d->pagenum))
         sb_s(s, "<w:titlePg/>");
     sb_s(s, "</w:sectPr></w:body></w:document>");

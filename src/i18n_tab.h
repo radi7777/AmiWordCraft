@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 314
+#define TR_N 316
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -94,6 +94,7 @@ static const char *const tr_en[TR_N] = {
     "Footnote text:",
     "Footnotes",
     "Format",
+    "Format Page Numbers",
     "Format Painter",
     "Formatting Marks",
     "German spelling needs the dictionary\012from LibreOffice (igerman98, GNU GPL,\012about 4.4 MB from github.com).\012Download it now?",
@@ -257,6 +258,7 @@ static const char *const tr_en[TR_N] = {
     "Sort",
     "Sort the selected paragraphs (without a selection: the whole document).",
     "Spelling & Grammar",
+    "Start at:",
     "Strikethrough",
     "Styles",
     "Subscript",
@@ -410,6 +412,7 @@ static const char *const tr_de[TR_N] = {
     "Fu\303\237notentext:",
     "Fu\303\237noten",
     "Format",
+    "Seitenzahlen formatieren",
     "Format \303\274bertragen",
     "Formatierungszeichen",
     "Die deutsche Rechtschreibpr\303\274fung braucht\012das W\303\266rterbuch von LibreOffice\012(igerman98, GNU GPL, etwa 4,4 MB\012von github.com). Jetzt herunterladen?",
@@ -573,6 +576,7 @@ static const char *const tr_de[TR_N] = {
     "Sortieren",
     "Markierte Abs\303\244tze sortieren (ohne Markierung: das ganze Dokument).",
     "Rechtschreibung und Grammatik",
+    "Beginnen bei:",
     "Durchgestrichen",
     "Formatvorlagen",
     "Tiefgestellt",

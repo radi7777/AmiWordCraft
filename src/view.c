@@ -1197,7 +1197,7 @@ static void draw_pages(LONG y0, LONG y1)
 static void draw_hf(int which, LONG pg, LONG fy, LONG y0, LONG y1)
 {
     Font *f = view_font(ST_NORMAL, 0);
-    char col[3][140], raw[120];
+    char col[3][400], raw[120];
     LONG i, c = printing ? C_TEXT : C_UIDIM;
     BOOL tok = D->hf[which] && strstr(D->hf[which], "{PAGE}");
     if (fy >= y1 || fy + f->lineh <= y0 || (pg == 0 && D->titlepg))
@@ -1210,7 +1210,7 @@ static void draw_hf(int which, LONG pg, LONG fy, LONG y0, LONG y1)
             memcpy(o, s, q - s);
             o += q - s;
             if (D->pagenum)
-                sprintf(o, "%ld", (long)pg + 1), o += strlen(o);
+                doc_page_str(D, pg + 1, o), o += strlen(o);
             s = q + 6;
         }
         strcpy(o, s);
@@ -1219,7 +1219,7 @@ static void draw_hf(int which, LONG pg, LONG fy, LONG y0, LONG y1)
         i = !col[1][0] ? 1 : 2;
         if (col[i][0])
             strcat(col[i], "  ");
-        sprintf(col[i] + strlen(col[i]), "%ld", (long)pg + 1);
+        doc_page_str(D, pg + 1, col[i] + strlen(col[i]));
     }
     if (col[0][0])
         font_text(f, textx, fy, col[0], c, C_CHROME);

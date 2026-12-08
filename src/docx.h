@@ -12,6 +12,7 @@ typedef struct DocxPage {
     uint32_t pagecolor;                         /* w:background */
     int     pgborder;                           /* w:pgBorders */
     int     lnnum;                              /* w:lnNumType: LN_* */
+    int     pgfmt, pgstart;                     /* w:pgNumType */
     char   *prop[2];                            /* docProps/core.xml: Titel, Autor (malloc) */
 } DocxPage;
 
