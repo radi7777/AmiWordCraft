@@ -456,3 +456,210 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
     sb_s(&s, "}\r\n");
     return done(&s, len);
 }
+
+/* ---------- HTML ---------- */
+static void html_esc(SB *s, wch c)
+{
+    if (c == '<') sb_s(s, "&lt;");
+    else if (c == '>') sb_s(s, "&gt;");
+    else if (c == '&') sb_s(s, "&amp;");
+    else if (c == '"') sb_s(s, "&quot;");
+    else if (c == 0xA0) sb_s(s, "&nbsp;");
+    else if (c == '\t') sb_s(s, "&emsp;");
+    else sb_utf8(s, c);
+}
+static void html_str(SB *s, const char *t)
+{
+    while (t && *t)
+        html_esc(s, u8next(&t));
+}
+static void b64(SB *s, const uint8_t *d, int32_t n)
+{
+    static const char a[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    int32_t i;
+    char o[4];
+    for (i = 0; i < n; i += 3) {
+        uint32_t v = d[i] << 16 | (i + 1 < n ? d[i + 1] << 8 : 0) | (i + 2 < n ? d[i + 2] : 0);
+        o[0] = a[v >> 18 & 63];
+        o[1] = a[v >> 12 & 63];
+        o[2] = i + 1 < n ? a[v >> 6 & 63] : '=';
+        o[3] = i + 2 < n ? a[v & 63] : '=';
+        sb_n(s, o, 4);
+    }
+}
+static int same_run(uint16_t x, uint16_t y)
+{
+    const Fmt *a = fmt_get(x), *b = fmt_get(y);
+    return a->flags == b->flags && a->color == b->color && a->hilite == b->hilite && a->fx == b->fx &&
+           a->size == b->size && a->link == b->link && a->face == b->face;
+}
+static void html_open(SB *s, const Fmt *f)
+{
+    if (f->link) {
+        sb_s(s, "<a href=\"");
+        html_str(s, doc_link_url(f->link));
+        sb_s(s, "\">");
+    }
+    if (f->flags & A_BOLD) sb_s(s, "<b>");
+    if (f->flags & A_ITALIC) sb_s(s, "<i>");
+    if (f->flags & A_UNDER || f->fx & FX_DUNDER) sb_s(s, "<u>");
+    if (f->flags & A_STRIKE || f->fx & FX_DSTRIKE) sb_s(s, "<s>");
+    if (f->flags & A_SUB) sb_s(s, "<sub>");
+    if (f->flags & A_SUP) sb_s(s, "<sup>");
+    if ((f->color && !f->link) || f->hilite || f->size || f->face || f->fx & (FX_CAPS | FX_SMALL)) {
+        sb_s(s, "<span style=\"");
+        if (f->color && !f->link) { sb_i(s, "color:#%06lx;", (long)(f->color & 0xFFFFFF)); }
+        if (f->hilite) sb_i(s, "background:#%06lx;", (long)hl_rgb[f->hilite]);
+        if (f->size) sb_i(s, "font-size:%ldpt;", (long)f->size);
+        if (f->face) { sb_s(s, "font-family:'"); html_str(s, doc_face_name(f->face)); sb_s(s, "';"); }
+        if (f->fx & FX_CAPS) sb_s(s, "text-transform:uppercase;");
+        if (f->fx & FX_SMALL) sb_s(s, "font-variant:small-caps;");
+        sb_s(s, "\">");
+    }
+}
+static void html_close(SB *s, const Fmt *f)
+{
+    if ((f->color && !f->link) || f->hilite || f->size || f->face || f->fx & (FX_CAPS | FX_SMALL)) sb_s(s, "</span>");
+    if (f->flags & A_SUP) sb_s(s, "</sup>");
+    if (f->flags & A_SUB) sb_s(s, "</sub>");
+    if (f->flags & A_STRIKE || f->fx & FX_DSTRIKE) sb_s(s, "</s>");
+    if (f->flags & A_UNDER || f->fx & FX_DUNDER) sb_s(s, "</u>");
+    if (f->flags & A_ITALIC) sb_s(s, "</i>");
+    if (f->flags & A_BOLD) sb_s(s, "</b>");
+    if (f->link) sb_s(s, "</a>");
+}
+
+/* HTML5 mit eingebetteten Bildern (data:), Fuss-/Endnoten am Ende, Kommentare entfallen */
+uint8_t *export_html(Doc *d, int32_t *len)
+{
+    SB s;
+    int32_t i, j;
+    int lt[LI_LEVELS + 1], lio[LI_LEVELS + 1], depth = 0, nfn = 0, fnl[FN_MAX];
+    static const char *const al[4] = { "", "center", "right", "justify" };
+    memset(&s, 0, sizeof(s));
+    memset(lio, 0, sizeof(lio));
+    sb_s(&s, "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n<title>");
+    html_str(&s, d->prop[PR_TITLE] ? d->prop[PR_TITLE] : "AmiWordCraft");
+    sb_s(&s, "</title>\n");
+    if (d->prop[PR_AUTHOR]) {
+        sb_s(&s, "<meta name=\"author\" content=\"");
+        html_str(&s, d->prop[PR_AUTHOR]);
+        sb_s(&s, "\">\n");
+    }
+    sb_s(&s, "<style>body{font-family:'Source Sans 3',Calibri,sans-serif;font-size:11pt;max-width:42em;"
+             "margin:2em auto;line-height:1.3}p{margin:0 0 8pt}h1.title{font-size:28pt;font-weight:normal}"
+             "table{border-collapse:collapse}td{border:1px solid #888;padding:2pt 6pt;vertical-align:top}"
+             "td p{margin:0}</style>\n</head><body>\n");
+    for (i = 0; i < d->n; i++) {
+        const Para *p = d->p[i];
+        const char *tag = "p", *cls = "";
+        int want = p->list && !p->tbl ? p->level + 1 : 0;
+        int cstart = p->tbl && (i == 0 || !same_cell(d->p[i - 1], p));
+        int rstart = p->tbl && (i == 0 || !d->p[i - 1]->tbl || d->p[i - 1]->row != p->row);
+        int tstart = rstart && (i == 0 || !d->p[i - 1]->tbl || d->p[i - 1]->row > p->row);
+        int cend = p->tbl && (i == d->n - 1 || !same_cell(p, d->p[i + 1]));
+        int rend = p->tbl && (i == d->n - 1 || !d->p[i + 1]->tbl || d->p[i + 1]->row != p->row);
+        int tend = rend && (i == d->n - 1 || !d->p[i + 1]->tbl || d->p[i + 1]->row < p->row);
+        if (want > LI_LEVELS) want = LI_LEVELS;
+        /* Listen: Ebenen oeffnen/schliessen, Art wechselt -> neue Liste */
+        while (depth > want || (depth && depth == want && lt[depth] != p->list)) {
+            sb_s(&s, lt[depth] == LI_NUMBER ? "</ol>\n" : "</ul>\n");
+            depth--;
+            if (lio[depth]) {               /* Unterliste steht im <li> darueber */
+                sb_s(&s, "</li>\n");
+                lio[depth] = 0;
+            }
+        }
+        while (depth < want) {
+            depth++;
+            lt[depth] = depth == want ? p->list : LI_BULLET;
+            sb_s(&s, lt[depth] == LI_NUMBER ? "<ol>\n" : "<ul>\n");
+        }
+        if (tstart) sb_s(&s, "<table>\n");
+        if (rstart) sb_s(&s, "<tr>");
+        if (cstart) sb_s(&s, "<td>");
+        if (want) tag = "li";
+        else if (p->style == ST_TITLE) tag = "h1", cls = " class=\"title\"";
+        else if (p->style == ST_HEAD1) tag = "h1";
+        else if (p->style == ST_HEAD2) tag = "h2";
+        else if (p->style == ST_HEAD3) tag = "h3";
+        sb_s(&s, "<");
+        sb_s(&s, tag);
+        sb_s(&s, cls);
+        if (p->align || p->lind > 0 || p->find || p->shd || p->pbb) {
+            sb_s(&s, " style=\"");
+            if (p->align) { sb_s(&s, "text-align:"); sb_s(&s, al[p->align & 3]); sb_s(&s, ";"); }
+            if (p->lind > 0 && !want) sb_i(&s, "margin-left:%ldpt;", (long)p->lind / 20);
+            if (p->find && !want) sb_i(&s, "text-indent:%ldpt;", (long)p->find / 20);
+            if (p->shd) sb_i(&s, "background:#%06lx;", (long)(p->shd & 0xFFFFFF));
+            if (p->pbb) sb_s(&s, "break-before:page;");
+            sb_s(&s, "\"");
+        }
+        sb_s(&s, ">");
+        for (j = 0; j < p->len;) {
+            int32_t k;
+            wch c = p->t[j];
+            if (IS_CM(c)) { j++; continue; }
+            if (IS_IMG(c)) {
+                Img *im = doc_img(IMG_ID(c));
+                if (im && im->data) {
+                    sb_i(&s, "<img style=\"width:%ldpt\" src=\"data:image/", (long)im->w / 20);
+                    sb_s(&s, im->ext);
+                    sb_s(&s, ";base64,");
+                    b64(&s, im->data, im->len);
+                    sb_s(&s, "\" alt=\"\">");
+                }
+                j++;
+                continue;
+            }
+            if (IS_NOTE(c)) {
+                if (nfn < FN_MAX) {
+                    fnl[nfn++] = NOTE_ID(c);
+                }
+                sb_i(&s, "<sup><a id=\"fnr%ld\"", (long)nfn);
+                sb_i(&s, " href=\"#fn%ld\">", (long)nfn);
+                sb_i(&s, "%ld</a></sup>", (long)nfn);
+                j++;
+                continue;
+            }
+            for (k = j + 1; k < p->len && same_run(p->a[j], p->a[k]) && !IS_CM(p->t[k]) && !IS_IMG(p->t[k]) && !IS_NOTE(p->t[k]); k++)
+                ;
+            html_open(&s, fmt_get(p->a[j]));
+            for (; j < k; j++)
+                html_esc(&s, p->t[j]);
+            html_close(&s, fmt_get(p->a[k - 1]));
+        }
+        if (!p->len && !want && !p->tbl) sb_s(&s, "<br>");
+        if (want && i + 1 < d->n && d->p[i + 1]->list && !d->p[i + 1]->tbl && d->p[i + 1]->level + 1 > want &&
+            want < LI_LEVELS) {
+            sb_s(&s, "\n");                /* <li> bleibt fuer die Unterliste offen */
+            lio[depth] = 1;
+        } else {
+            sb_s(&s, "</");
+            sb_s(&s, tag);
+            sb_s(&s, ">\n");
+        }
+        if (cend) sb_s(&s, "</td>");
+        if (rend) sb_s(&s, "</tr>\n");
+        if (tend) sb_s(&s, "</table>\n");
+    }
+    while (depth) {
+        sb_s(&s, lt[depth] == LI_NUMBER ? "</ol>\n" : "</ul>\n");
+        depth--;
+        if (lio[depth]) {
+            sb_s(&s, "</li>\n");
+            lio[depth] = 0;
+        }
+    }
+    if (nfn) {
+        sb_s(&s, "<hr>\n<ol class=\"notes\">\n");
+        for (i = 0; i < nfn; i++) {
+            sb_i(&s, "<li id=\"fn%ld\">", (long)i + 1);
+            html_str(&s, doc_fn_text(fnl[i]));
+            sb_i(&s, " <a href=\"#fnr%ld\">&#8617;</a></li>\n", (long)i + 1);
+        }
+        sb_s(&s, "</ol>\n");
+    }
+    sb_s(&s, "</body></html>\n");
+    return done(&s, len);
+}

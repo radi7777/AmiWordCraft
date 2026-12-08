@@ -4146,13 +4146,13 @@ static UBYTE *make_pdf(LONG *len)
 /* Exportieren: Kopie in einem anderen Format, der Dokumentname bleibt */
 void ui_export(LONG kind)
 {
-    static const char *const ext[5] = { ".docx", ".txt", ".md", ".rtf", ".pdf" };
+    static const char *const ext[6] = { ".docx", ".txt", ".md", ".rtf", ".pdf", ".html" };
     char cur[256], path[256];
     UBYTE *s = NULL;
     LONG len = 0;
     BOOL ok = FALSE;
     char *dot;
-    if (kind < 0 || kind > 4)
+    if (kind < 0 || kind > 5)
         return;
     strcpy(cur, ui_file[0] ? ui_file : T("Document1"));
     dot = strrchr(cur, '.');
@@ -4169,6 +4169,8 @@ void ui_export(LONG kind)
         s = export_md(D, (int32_t *)&len);
     else if (kind == 3)
         s = export_rtf(D, (int32_t *)&len);
+    else if (kind == 5)
+        s = export_html(D, (int32_t *)&len);
     else {
         Frag *f = doc_all(D);
         if (f)

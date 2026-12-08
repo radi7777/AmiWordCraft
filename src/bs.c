@@ -229,14 +229,14 @@ static LONG draw_bs(LONG page, LONG sel)
             font_text(fui, x0, y, pstat, C_UITEXT, C_CHROME);
     } else if (page == PG_EXPORT) {
         /* Reihenfolge wie WordCraft: Word, PDF, dann die einfachen Formate */
-        static const char *const fm[5] = { N_("Word document (*.docx)"), N_("PDF document (*.pdf)"),
+        static const char *const fm[6] = { N_("Word document (*.docx)"), N_("PDF document (*.pdf)"),
                                            N_("Plain text (*.txt)"), N_("Markdown (*.md)"),
-                                           N_("Rich Text Format (*.rtf)") };
-        static const UBYTE kind[5] = { 0, 4, 1, 2, 3 };
+                                           N_("Rich Text Format (*.rtf)"), N_("Web page (*.html)") };
+        static const UBYTE kind[6] = { 0, 4, 1, 2, 3, 5 };
         LONG rw = ecs ? 300 : 480, rh2 = u * 2 + (ecs ? 4 : 12);
         font_text(fbig, x0, y, T("Export"), C_UITEXT, -1);
         y += fbig->lineh + u;
-        for (i = 0; i < 5; i++) {
+        for (i = 0; i < 6; i++) {
             gfx_fill(x0, y, rw, rh2, C_UIDIM);
             gfx_fill(x0 + 1, y + 1, rw - 2, rh2 - 2, C_FIELD);
             font_text(fuib, x0 + (ecs ? 10 : 16), y + (rh2 - u) / 2, T(fm[i]), C_UITEXT, C_FIELD);
@@ -411,7 +411,7 @@ void bs_run(void)
                 ui_draw_all();
                 ui_save(what == IT_SAVEAS);
                 return;
-            case 300: case 301: case 302: case 303: case 304:
+            case 300: case 301: case 302: case 303: case 304: case 305:
                 ui_draw_all();
                 ui_export(what - 300);
                 return;

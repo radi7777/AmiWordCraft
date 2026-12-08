@@ -231,6 +231,30 @@ int main(int argc, char **argv)
             if ((o = fopen(path, "wb"))) { fwrite(r, 1, len, o); fclose(o); }
         }
         free(r);
+        r = export_html(d, &len);
+        CHECK(r && strstr((char *)r, ">Neue Seite</h1>") && strstr((char *)r, "<b>fett</b>") &&
+              strstr((char *)r, "<i><u>kursiv</u></i>") && strstr((char *)r, "<li>Punkt zwei\n<ul>") &&
+              strstr((char *)r, "<ol>") && strstr((char *)r, "</body></html>"));
+        {                                   /* Listen und Tabellen geschlossen */
+            const char *q;
+            int ul = 0, ol = 0, tb = 0;
+            for (q = (char *)r; r && (q = strchr(q, '<')); q++) {
+                if (!strncmp(q, "<ul>", 4)) ul++;
+                if (!strncmp(q, "</ul>", 5)) ul--;
+                if (!strncmp(q, "<ol>", 4)) ol++;
+                if (!strncmp(q, "</ol>", 5)) ol--;
+                if (!strncmp(q, "<table>", 7)) tb++;
+                if (!strncmp(q, "</table>", 8)) tb--;
+            }
+            CHECK(r && !ul && !ol && !tb);
+        }
+        if (argc > 1 && r) {
+            char path[300];
+            FILE *o;
+            sprintf(path, "%.280s.html", argv[1]);
+            if ((o = fopen(path, "wb"))) { fwrite(r, 1, len, o); fclose(o); }
+        }
+        free(r);
     }
 
     /* Fusszeile ohne Platzhalter: Seitenzahl rechts, weil die Mitte belegt ist;

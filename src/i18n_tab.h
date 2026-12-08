@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 358
+#define TR_N 359
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -340,6 +340,7 @@ static const char *const tr_en[TR_N] = {
     "Views",
     "Violet",
     "Watermark",
+    "Web page (*.html)",
     "Whole words",
     "Wide",
     "Word Count",
@@ -700,6 +701,7 @@ static const char *const tr_de[TR_N] = {
     "Ansichten",
     "Violett",
     "Wasserzeichen",
+    "Webseite (*.html)",
     "Nur ganze W\303\266rter",
     "Breit",
     "W\303\266rter z\303\244hlen",
