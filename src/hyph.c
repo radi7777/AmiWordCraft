@@ -70,10 +70,10 @@ static int put(Hyph *h, const uint8_t *k, int n, const uint8_t *v)
     return 1;
 }
 
-static const uint8_t *get(const Hyph *h, const uint8_t *k, int n)
+static const uint8_t *get(const Hyph *h, const uint8_t *k, int n, uint32_t hk)
 {
     uint32_t i;
-    for (i = hkey(k, n) & h->mask; h->slot[i]; i = (i + 1) & h->mask) {
+    for (i = hk & h->mask; h->slot[i]; i = (i + 1) & h->mask) {
         const uint8_t *e = h->pool + h->slot[i] - 1;
         if (e[0] == n && !memcmp(e + 1, k, n))
             return e + 1 + n;
@@ -172,14 +172,18 @@ int hyph_word(const Hyph *h, const uint32_t *w, int n, int lmin, int rmin, uint8
             return 0;
     k[n + 1] = '.';
     memset(val, 0, n + 3);
-    for (i = 0; i < n + 2; i++)         /* alle Teilfolgen ab i */
+    for (i = 0; i < n + 2; i++) {       /* alle Teilfolgen ab i, Hash fortlaufend */
+        uint32_t hk = 2166136261u;
         for (l = 1; l <= h->maxlen && i + l <= n + 2; l++) {
-            const uint8_t *v = get(h, k + i, l);
+            const uint8_t *v;
+            hk = (hk ^ k[i + l - 1]) * 16777619u;
+            v = get(h, k + i, l, hk);
             if (v)
                 for (j = 0; j <= l; j++)
                     if (v[j] > val[i + j])
                         val[i + j] = v[j];
         }
+    }
     /* val[i+1] gehoert vor Buchstabe i des Worts */
     for (i = lmin; i <= n - rmin; i++)
         if (val[i + 1] & 1) {

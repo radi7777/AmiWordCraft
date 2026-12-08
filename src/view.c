@@ -591,6 +591,8 @@ static void line_metrics(Para *p, LONG l)
 /* ---------- Silbentrennung ---------- */
 UBYTE *sys_load(const char *path, LONG *len);
 static Hyph *hy_tab[PL_NUM];
+static struct { Hyph *h; UBYTE n; uint32_t w[64]; uint8_t pts[65]; } hc[32];   /* Wort-Zwischenspeicher */
+static LONG hc_next;
 static BOOL hy_tried[PL_NUM];
 static Hyph *hy_get(void)
 {
@@ -612,6 +614,7 @@ BOOL view_hyph_ok(void) { return hy_get() != NULL; }
 void view_hyph_free(void)
 {
     LONG i;
+    memset(hc, 0, sizeof(hc));
     for (i = 0; i < PL_NUM; i++) {
         hyph_free(hy_tab[i]);
         hy_tab[i] = NULL;
@@ -643,8 +646,22 @@ static LONG hy_fit(Hyph *h, Para *p, LONG ws, LONG x0, LONG w64)
         return 0;
     for (i = 0; i < n; i++)
         w[i] = p->t[s + i];
-    if (!hyph_word(h, w, n, 2, proof_lang == PL_DE ? 2 : 3, pts))
-        return 0;
+    {                                   /* Zwischenspeicher: beim Tippen kommen dieselben Woerter wieder */
+        LONG c;
+        for (c = 0; c < 32; c++)
+            if (hc[c].h == h && hc[c].n == n && !memcmp(hc[c].w, w, n * sizeof(uint32_t)))
+                break;
+        if (c < 32)
+            memcpy(pts, hc[c].pts, n + 1);
+        else {
+            hyph_word(h, w, n, 2, proof_lang == PL_DE ? 2 : 3, pts);
+            c = hc_next++ & 31;
+            hc[c].h = h;
+            hc[c].n = (UBYTE)n;
+            memcpy(hc[c].w, w, n * sizeof(uint32_t));
+            memcpy(hc[c].pts, pts, n + 1);
+        }
+    }
     for (k = n - 1; k > 0; k--) {
         if (!pts[k])
             continue;
