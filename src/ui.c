@@ -760,7 +760,7 @@ static void draw_ribbon_(LONG mask)
         { N_("Title"), ST_TITLE, "para.title" },
     };
     static const char *const acmd[4] = { "para.alignLeft", "para.alignCenter", "para.alignRight", "para.justify" };
-    LONG u = fui->lineh, x, i, gx, r1, r2, rl, w, gw, gi, rl_end;
+    LONG u = fui->lineh, x, i, gx, r1, r2, rl, w, gw, gi, rl_end, tgap;
     BOOL ecs = gfx_mode == GFX_ECS;
     State st;
     char nb[8];
@@ -780,6 +780,15 @@ static void draw_ribbon_(LONG mask)
             draw_search();
     }
     x = ecs ? 4 : gapx;
+    tgap = gapx * 2;
+    if (ecs && rfull) {                 /* ECS: freien Platz neben dem Suchfeld gleichmaessig verteilen */
+        LONG sum = 0, room = SW - 2 * gapx - SEARCH_W - x - 4;
+        for (i = 0; i < 11; i++)
+            sum += font_textw(i == cur_tab ? fuib : fui, T(tabs[i]));
+        tgap = (room - sum) / 10;
+        if (tgap > 16) tgap = 16;
+        if (tgap < 6) tgap = 6;
+    }
     for (i = 0; i < 11 && rfull; i++) {
         static const char *const tcmd[11] = { "file.backstage", "ui.tab?1", "ui.tab?2", "ui.tab?3", "ui.tab?4",
             "ui.tab?5", "ui.tab?6", "ui.tab?7", "ui.tab?8", "ui.tab?9", "ui.tab?10" };
@@ -792,7 +801,7 @@ static void draw_ribbon_(LONG mask)
         if (on)
             gfx_fill(x, y_tab0 + 3 + u, tw, ecs ? 2 : 3, C_ACCENT);
         add_btn(x - 3, y_tab0, tw + 6, y_rib - y_tab0, tcmd[i]);
-        x += tw + (ecs ? 6 : gapx * 2);     /* ECS: eng, damit alle Reiter neben das Suchfeld passen */
+        x += tw + tgap;
     }
 
     if (rfull)
