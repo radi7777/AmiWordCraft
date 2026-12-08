@@ -163,6 +163,7 @@ void para_copy_fmt(Para *dst, const Para *src)
     dst->col = src->col;
     dst->cx = src->cx;
     dst->cw = src->cw;
+    dst->toc = src->toc;
 }
 
 static int para_room(Para *p, int32_t need)
@@ -489,6 +490,64 @@ static void set_chg(Doc *d, int32_t p0, int32_t n_old, int32_t n_new)
     d->chg.n_old = n_old;
     d->chg.n_new = n_new;
     d->chg.inplace = 0;
+}
+
+/* Absaetze at..at+ndel-1 durch Kopien von f ersetzen (ein Undo-Schritt);
+   Schreibmarke an den Anfang des ersten neuen Absatzes */
+int doc_replace_paras(Doc *d, int32_t at, int32_t ndel, const Frag *f)
+{
+    Para **neu;
+    int32_t i;
+    if (!f || f->n <= 0 || at < 0 || at + ndel > d->n)
+        return 0;
+    if (!(neu = calloc(f->n, sizeof(Para *))))
+        return 0;
+    for (i = 0; i < f->n; i++)
+        if (!(neu[i] = para_dup(f->p[i]))) {
+            while (i--) para_free(neu[i]);
+            free(neu);
+            return 0;
+        }
+    if (!undo_push(d, at, ndel, K_EDIT) || !splice(d, at, ndel, neu, f->n, NULL)) {
+        for (i = 0; i < f->n; i++) para_free(neu[i]);
+        free(neu);
+        return 0;
+    }
+    free(neu);
+    set_chg(d, at, ndel, f->n);
+    d->caret.p = at;
+    d->caret.o = 0;
+    d->anchor = d->caret;
+    d->pend_valid = 0;
+    undo_commit(d, f->n, K_EDIT);
+    return 1;
+}
+
+void doc_undo_squash(Doc *d)
+{
+    if (d->nundo >= 2) {
+        Undo *a = d->undo[d->nundo - 2], *b = d->undo[d->nundo - 1];
+        if (a->p0 == b->p0 && a->n_new == b->n_old && b->n_new == b->n_old) {
+            a->c_after = b->c_after;
+            undo_free(b);
+            d->nundo--;
+        }
+    }
+}
+
+/* zusammenhaengende Verzeichnisabsaetze: um near, sonst das erste im Dokument */
+int doc_toc_block(Doc *d, int32_t near, int32_t *t0, int32_t *t1)
+{
+    int32_t i = near >= 0 && near < d->n && d->p[near]->toc ? near : -1;
+    if (i < 0)
+        for (i = 0; i < d->n && !d->p[i]->toc; i++)
+            ;
+    if (i >= d->n)
+        return 0;
+    *t0 = *t1 = i;
+    while (*t0 > 0 && d->p[*t0 - 1]->toc) (*t0)--;
+    while (*t1 + 1 < d->n && d->p[*t1 + 1]->toc) (*t1)++;
+    return 1;
 }
 
 /* Tausch: Bereich im Dokument <-> Bereich im Schritt */

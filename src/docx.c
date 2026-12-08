@@ -373,6 +373,7 @@ typedef struct PP {             /* Absatzeigenschaften waehrend des Lesens */
     int style, align, numid, ilvl, has_num;
     int lind, rind, find, sb, sa, lsp, pbb, has_ind;
     int base_sz;                /* Vorlagengroesse in halben Punkt */
+    int toc;                    /* Inhaltsverzeichnis (Para.toc) */
     int tbl, row, col, cx, cw;  /* Tabellenzelle */
 } PP;
 
@@ -480,6 +481,7 @@ static void finish_para(R *r, PP *pp)
     p->sa = pp->sa >= 0 ? clamp16(pp->sa) : -1;
     p->lsp = pp->lsp > 0 && pp->lsp != 100 ? (pp->lsp > 255 ? 255 : pp->lsp) : 0;
     p->pbb = pp->pbb && r->np > 0 && !pp->tbl;
+    p->toc = pp->tbl ? 0 : pp->toc;
     if (pp->tbl) {
         p->tbl = 1;
         p->row = pp->row;
@@ -507,7 +509,7 @@ static uint16_t attr_of(const RP *rp, const PP *pp)
     f.color = rp->color;
     f.face = rp->face;
     f.hilite = rp->hilite;
-    if ((f.link = rp->link) && !f.color) {     /* Vorlage "Hyperlink": blau, unterstrichen */
+    if ((f.link = rp->link) && !f.color && doc_link_url(f.link)[0] != '#') {   /* Vorlage "Hyperlink" */
         f.color = LINK_COLOR;
         f.flags |= A_UNDER;
     }
@@ -802,12 +804,24 @@ static void read_body(R *r, char *s, int32_t len)
             } else if (in_ppr && xml_is(n, wp, "sectPr")) {
                 xml_skip(&x, &t);
             } else if (in_ppr && xml_is(n, wp, "pStyle")) {
-                StyleDef *sd = style_by_id(r, wval(&t, wp, "val"));
+                const char *sv = wval(&t, wp, "val");
+                StyleDef *sd = style_by_id(r, sv);
+                if (sv && (!strncmp(sv, "TOC", 3) || !strncmp(sv, "Verzeichnis", 11) || !strncmp(sv, "toc", 3))) {
+                    const char *dg = sv + strcspn(sv, "0123456789");
+                    if (*dg >= '1' && *dg <= '9')
+                        pp.toc = *dg > '3' ? 3 : *dg - '0';
+                    else if (strstr(sv, "Heading") || strstr(sv, "berschrift"))
+                        pp.toc = TOC_HEAD;
+                }
                 if (sd) {
                     pp.style = style_ours(r, sd);
                     pp.base_sz = style_sz(r, sd);
                     if (sd->num && !pp.has_num) { pp.numid = sd->num; pp.ilvl = sd->ilvl; pp.has_num = 1; }
                 }
+            } else if (in_ppr && xml_is(n, wp, "tab")) {      /* Tabstopp rechts mit Punkten: Verzeichnis */
+                const char *v = wval(&t, wp, "val"), *ld = wval(&t, wp, "leader");
+                if (v && (!strcmp(v, "right") || !strcmp(v, "end")) && ld && !strcmp(ld, "dot") && !pp.toc)
+                    pp.toc = 1;
             } else if (in_ppr && xml_is(n, wp, "jc")) {
                 const char *v = wval(&t, wp, "val");
                 if (v)
@@ -882,7 +896,7 @@ static void read_body(R *r, char *s, int32_t len)
                 } else if (xml_is(n, wp, "tab") || xml_is(n, wp, "ptab")) {
                     put_ch(r, '\t', attr_of(&rp, &pp));
                 } else if (xml_is(n, wp, "noBreakHyphen")) {
-                    put_ch(r, '-', attr_of(&rp, &pp));
+                    put_ch(r, 0x2011, attr_of(&rp, &pp));
                 } else if (xml_is(n, wp, "br") || xml_is(n, wp, "cr")) {
                     const char *ty = wval(&t, wp, "type");
                     if (ty && !strcmp(ty, "page") && !tbl) {
@@ -1321,7 +1335,8 @@ static void w_document(SB *s, Doc *d, int *nnum)
                 w_tc_open(s, p, xs, nx);
             }
         }
-        int ppr = p->style != ST_NORMAL || p->pbb || p->list || p->sb >= 0 || p->sa >= 0 || p->lsp ||
+        int entry = p->toc && p->toc != TOC_HEAD;
+        int ppr = p->style != ST_NORMAL || p->pbb || p->list || p->sb >= 0 || p->sa >= 0 || p->lsp || p->toc ||
                   p->lind > 0 || p->rind > 0 || (p->find != 0 && p->find != -1) || p->align != AL_LEFT;
         if (!p->list)
             in_list = 0;
@@ -1337,11 +1352,18 @@ static void w_document(SB *s, Doc *d, int *nnum)
                 sb_s(s, style_id[p->style]);
                 sb_s(s, "\"/>");
             }
+            if (p->toc && p->style == ST_NORMAL) {
+                if (entry) sb_i(s, "<w:pStyle w:val=\"TOC%ld\"/>", (long)p->toc);
+                else sb_s(s, "<w:pStyle w:val=\"TOCHeading\"/>");
+            }
             if (p->pbb && i > 0) sb_s(s, "<w:pageBreakBefore/>");
             if (p->list) {
                 sb_i(s, "<w:numPr><w:ilvl w:val=\"%ld\"/>", (long)p->level);
                 sb_i(s, "<w:numId w:val=\"%ld\"/></w:numPr>", p->list == LI_BULLET ? 1L : (long)num);
             }
+            if (entry)
+                sb_i(s, "<w:tabs><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"%ld\"/></w:tabs>",
+                     (long)(d->pg_w - d->m_l - d->m_r - (p->rind > 0 ? p->rind : 0)));
             if (p->sb >= 0 || p->sa >= 0 || p->lsp) {
                 sb_s(s, "<w:spacing");
                 if (p->sb >= 0) sb_i(s, " w:before=\"%ld\"", (long)p->sb);
@@ -1362,7 +1384,12 @@ static void w_document(SB *s, Doc *d, int *nnum)
                         p->align == AL_RIGHT ? "<w:jc w:val=\"right\"/>" : "<w:jc w:val=\"both\"/>");
             sb_s(s, "</w:pPr>");
         }
+        if (entry && (i == 0 || !d->p[i - 1]->toc || d->p[i - 1]->toc == TOC_HEAD))
+            sb_s(s, "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\">"
+                    " TOC \\o &quot;1-3&quot; \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>");
         w_runs(s, p);
+        if (entry && (i == d->n - 1 || !d->p[i + 1]->toc || d->p[i + 1]->toc == TOC_HEAD))
+            sb_s(s, "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>");
         sb_s(s, "</w:p>");
         if (p->tbl && i == t1) {
             sb_s(s, "</w:tc></w:tr></w:tbl>");

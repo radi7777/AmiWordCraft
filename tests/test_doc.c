@@ -367,6 +367,36 @@ int main(void)
         CHECK(!fmt_get(e->p[0]->a[7])->link && !(FL(e, 0, 7) & A_UNDER) && !fmt_get(e->p[0]->a[7])->color);
         doc_free(e);
     }
+    /* Absaetze ersetzen (Inhaltsverzeichnis): ein Undo-Schritt, auch nach squash */
+    {
+        Doc *e = doc_new();
+        Frag f;
+        Para *ps[2];
+        int32_t t0, t1;
+        type(e, "eins|zwei|drei");
+        ps[0] = para_new(NULL, NULL, 0, ST_NORMAL);
+        ps[1] = para_new(NULL, NULL, 0, ST_NORMAL);
+        ps[0]->toc = TOC_HEAD;
+        ps[1]->toc = 1;
+        f.p = ps;
+        f.n = 2;
+        CHECK(!doc_toc_block(e, -1, &t0, &t1));
+        CHECK(doc_replace_paras(e, 1, 0, &f));          /* vor "zwei" einfuegen */
+        CHECK(e->n == 5 && e->p[1]->toc == TOC_HEAD && e->p[2]->toc == 1 && !strcmp(str(e), "eins|||zwei|drei"));
+        CHECK(doc_toc_block(e, 0, &t0, &t1) && t0 == 1 && t1 == 2);
+        CHECK(doc_toc_block(e, 2, &t0, &t1) && t0 == 1 && t1 == 2);
+        ps[1]->toc = 2;
+        CHECK(doc_replace_paras(e, 1, 2, &f));          /* zweiter Durchgang */
+        doc_undo_squash(e);
+        CHECK(e->n == 5 && e->p[2]->toc == 2);
+        doc_undo(e);                                    /* ein Schritt zurueck: wie vorher */
+        CHECK(e->n == 3 && !strcmp(str(e), "eins|zwei|drei") && !e->p[1]->toc);
+        doc_redo(e);
+        CHECK(e->n == 5 && e->p[2]->toc == 2);
+        para_free(ps[0]);
+        para_free(ps[1]);
+        doc_free(e);
+    }
     /* Tabellen: einfuegen, Zellgrenzen, Zeilen/Spalten, Tab, Undo */
     {
         Doc *e = doc_new();

@@ -229,6 +229,26 @@ int main(int argc, char **argv)
         doc_free(e);
     }
 
+    /* Inhaltsverzeichnis: Ueberschrift + Eintraege mit Ebene; Feld drumherum */
+    {
+        Doc *e = doc_new();
+        uint8_t *b;
+        Frag *g;
+        type(e, "Inhalt|Kapitel\t1|Abschnitt\t2|Text");
+        e->p[0]->toc = TOC_HEAD;
+        e->p[1]->toc = 1;
+        e->p[2]->toc = 2;
+        e->p[2]->lind = 220;
+        b = docx_write(e, &len);
+        CHECK(b != NULL);
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && g->n == 4 && g->p[0]->toc == TOC_HEAD && g->p[1]->toc == 1 && g->p[2]->toc == 2 &&
+              !g->p[3]->toc && g->p[2]->lind == 220 && g->p[1]->len == 9 && g->p[1]->t[7] == '\t');
+        frag_free(g);
+        free(b);
+        doc_free(e);
+    }
+
     /* kaputte Eingaben duerfen nicht abstuerzen */
     {
         static const uint8_t junk[] = "PK\3\4 nichts weiter";

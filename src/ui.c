@@ -159,7 +159,7 @@ static void add_btn(LONG x, LONG y, LONG w, LONG h, const char *cmd)
 /* Zustand, der im Ribbon angezeigt wird */
 typedef struct State {
     UWORD attr; UBYTE style, align, list, size, face; ULONG color;    /* face 255: gemischt */
-    WORD lind, rind, sb, sa; UBYTE lsp, pagenum, hf[2], inlink;   /* Layout-/Einfuegen-Reiter */
+    WORD lind, rind, sb, sa; UBYTE lsp, pagenum, hf[2], inlink, intoc, hastoc;   /* Layout-/Einfuegen-Reiter */
     UBYTE intbl;                                       /* Schreibmarke in einer Tabelle */
 } State;
 enum { TAB_FILE, TAB_HOME, TAB_INSERT, TAB_DRAW, TAB_DESIGN, TAB_LAYOUT, TAB_REFS,
@@ -195,7 +195,10 @@ static void cur_state(State *s)
     s->hf[1] = D->hf[1] != NULL;
     {
         Pos la, lb;
+        int32_t t0, t1;
         s->inlink = doc_link_range(D, D->caret, &la, &lb) != 0;
+        s->intoc = p->toc != 0;
+        s->hastoc = cur_tab == TAB_REFS && doc_toc_block(D, -1, &t0, &t1);
     }
     s->intbl = p->tbl;
     if (!doc_has_sel(D)) {
@@ -520,6 +523,20 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         spin(x, r2, lw, T("After:"), nb, "para.spacing?a-", "para.spacing?a+");
         x = w;
         grp_end(&x, N_("Paragraph"));
+        break;
+    case TAB_REFS:
+        {                                   /* Verzeichnis-Symbol: Zeilen mit Punkten */
+            LONG gxx = x + 4, k;
+            gw = text_btn(fui, x, r2, T("Table of Contents"), "references.toc", st->intoc, FALSE);
+            for (k = 0; k < 4; k++) {
+                rfill(gxx + (k ? 3 : 0), r1 + 1 + k * 4, k ? 8 : 12, 1, k ? C_UITEXT : C_ACCENT);
+                rfill(gxx + 14, r1 + 1 + k * 4, 2, 1, C_UITEXT);
+            }
+            radd(x, r1, gw - x, r2 - r1, "references.toc");
+            x = gw;
+        }
+        x = text_btn(fui, x + 4, r1, T("Update Table"), "references.updateToc", FALSE, !st->hastoc);
+        grp_end(&x, N_("Table of Contents"));
         break;
     case TAB_REVIEW:
         /* Rechtschreibung: ABC mit Haken als Symbol */
@@ -1446,12 +1463,15 @@ static void cmd_unlink(void)
     ui_title();
 }
 
+static BOOL toc_jump(LONG pi);
 /* Strg+Klick auf einen Link (main.c); TRUE: war einer */
 BOOL ui_follow_link(Pos at)
 {
     Pos a, b;
     int id = doc_link_range(D, at, &a, &b);
     const char *u;
+    if (toc_jump(at.p))
+        return TRUE;
     if (!id || !(u = doc_link_url(id)))
         return FALSE;
     if (u[0] == '#' || !sys_open_url(u)) {
@@ -1467,6 +1487,161 @@ static void cmd_open_link(void)
     Pos a, b;
     doc_sel(D, &a, &b);
     ui_follow_link(a);
+}
+
+/* ---------- Inhaltsverzeichnis ---------- */
+static Para *para_utf8(const char *s, UWORD at, LONG extra)
+{
+    wch b[300];
+    uint16_t a[300];
+    LONG n = 0;
+    while (*s && n < 300 - extra - 1) {
+        b[n] = utf8_next(&s);
+        if (b[n] == '\t') b[n] = ' ';
+        a[n] = at;
+        n++;
+    }
+    return para_new(b, a, n, ST_NORMAL);
+}
+
+/* Ueberschrift 1-3 -> Eintraege "Text<Tab>Seite" (Seiten aus dem aktuellen Umbruch) */
+static Frag *toc_build(void)
+{
+    Frag *f = calloc(1, sizeof(Frag));
+    LONG i, n = 0, nh = 0;
+    Fmt tf;
+    if (!f)
+        return NULL;
+    for (i = 0; i < D->n; i++)
+        if (ST_IS_HEAD(D->p[i]->style) && !D->p[i]->toc && D->p[i]->len)
+            nh++;
+    if (!(f->p = calloc(nh + 2, sizeof(Para *)))) {
+        free(f);
+        return NULL;
+    }
+    memset(&tf, 0, sizeof(tf));
+    tf.size = 16;
+    tf.color = 0x012F5496;              /* wie Words "Inhaltsverzeichnisueberschrift" */
+    if ((f->p[n] = para_utf8(T("Contents"), fmt_id(&tf), 0))) {
+        f->p[n]->toc = TOC_HEAD;
+        f->p[n]->sb = 240;
+        f->p[n]->sa = 120;
+        n++;
+    }
+    for (i = 0; i < D->n; i++) {
+        Para *h = D->p[i], *e;
+        char u[300], pg[12];
+        LONG lv;
+        if (!ST_IS_HEAD(h->style) || h->toc || !h->len)
+            continue;
+        lv = h->style - ST_HEAD1 + 1;
+        w2u(u, 280, h->t, h->len);
+        sprintf(pg, "\t%ld", (long)view_para_page(i));
+        strcat(u, pg);
+        if (!(e = para_utf8(u, 0, 0)))
+            continue;
+        {                               /* der Tab: para_utf8 macht Tabs zu Leerzeichen */
+            LONG k = e->len;
+            while (k > 0 && e->t[k - 1] != ' ') k--;
+            if (k > 0) e->t[k - 1] = '\t';
+        }
+        e->toc = lv;
+        e->lind = (lv - 1) * 220;
+        e->sb = 0;
+        e->sa = 100;
+        f->p[n++] = e;
+    }
+    if (n == 1 && (f->p[n] = para_utf8(T("No table of contents entries found."), 0, 0))) {
+        f->p[n]->toc = 1;
+        n++;
+    }
+    f->n = n;
+    return f;
+}
+
+/* Verzeichnis einfuegen (bzw. das vorhandene ersetzen) und Seitenzahlen nachziehen */
+static void toc_make(BOOL insert)
+{
+    LONG t0, t1, pass;
+    Pos oc = D->caret, oa = D->anchor;
+    BOOL have = doc_toc_block(D, D->caret.p, (int32_t *)&t0, (int32_t *)&t1);
+    if (!have && !insert)
+        return;
+    if (!have) {                        /* vor dem Absatz der Schreibmarke */
+        t0 = D->caret.p;
+        t1 = t0 - 1;
+    }
+    for (pass = 0; pass < 2; pass++) {
+        Frag *f = toc_build();
+        BOOL ok;
+        if (!f)
+            return;
+        ok = doc_replace_paras(D, t0, t1 - t0 + 1, f);
+        t1 = t0 + f->n - 1;
+        frag_free(f);
+        if (pass)
+            doc_undo_squash(D);
+        after_edit(oc, oa, ok);
+        oc = D->caret;
+        oa = D->anchor;
+    }
+    view_draw_all();                    /* Seitenzahlen/Schreibmarke ueberall frisch */
+    view_flush();
+    ui_title();
+}
+
+static void cmd_toc(void)        { toc_make(TRUE); }
+static void cmd_toc_update(void) { toc_make(FALSE); }
+
+static void cmd_toc_remove(void)
+{
+    LONG t0, t1;
+    Pos oc = D->caret, oa = D->anchor;
+    Frag f;
+    Para *e;
+    if (!doc_toc_block(D, D->caret.p, (int32_t *)&t0, (int32_t *)&t1))
+        return;
+    if (t0 > 0 || t1 < D->n - 1) {      /* Absaetze loeschen: Bereich durch den naechsten ersetzen */
+        LONG nx = t1 + 1 < D->n ? t1 + 1 : t0 - 1;
+        Para *keep = D->p[nx];
+        f.p = &keep;
+        f.n = 1;
+        if (nx > t1)
+            after_edit(oc, oa, doc_replace_paras(D, t0, t1 - t0 + 2, &f));
+        else
+            after_edit(oc, oa, doc_replace_paras(D, nx, t1 - nx + 1, &f));
+    } else if ((e = para_new(NULL, NULL, 0, ST_NORMAL))) {
+        f.p = &e;
+        f.n = 1;
+        after_edit(oc, oa, doc_replace_paras(D, 0, D->n, &f));
+        para_free(e);
+    }
+    ui_title();
+}
+
+/* Strg+Klick auf einen Verzeichniseintrag: zur Ueberschrift */
+static BOOL toc_jump(LONG pi)
+{
+    Para *p = D->p[pi];
+    LONG i, n;
+    if (!p->toc || p->toc == TOC_HEAD)
+        return FALSE;
+    for (n = 0; n < p->len && p->t[n] != '\t'; n++)
+        ;
+    for (i = 0; i < D->n; i++) {
+        Para *h = D->p[i];
+        LONG k;
+        if (!ST_IS_HEAD(h->style) || h->toc || h->len != n)
+            continue;
+        for (k = 0; k < n && (h->t[k] == p->t[k] || (h->t[k] == '\t' && p->t[k] == ' ')); k++)
+            ;
+        if (k == n) {
+            Pos a = { i, 0 };
+            ui_set_sel(a, a);
+            return TRUE;
+        }
+    }
+    return FALSE;
 }
 
 static void cmd_header(void) { hf_edit(0); }
@@ -3007,6 +3182,8 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "format.color", cmd_color }, { "format.colorPicker", cmd_colorpick },
     { "para.bullets", cmd_bullets }, { "para.numbering", cmd_numbering },
     { "para.indent", cmd_indent }, { "para.outdent", cmd_outdent },
+    { "references.toc", cmd_toc }, { "references.updateToc", cmd_toc_update },
+    { "references.removeToc", cmd_toc_remove },
     { "insert.link", cmd_link }, { "insert.removeLink", cmd_unlink }, { "insert.openLink", cmd_open_link },
     { "insert.pageNumber", cmd_pagenum }, { "insert.header", cmd_header }, { "insert.footer", cmd_footer },
     { "file.backstage", bs_run }, { "ui.tab", cmd_tab }, { "insert.pageBreak", cmd_pagebreak }, { "insert.blankPage", cmd_blankpage },
@@ -3098,6 +3275,9 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Go To")), "G", "edit.goto");
     nmadd(NM_ITEM, L1(T("Word Count")), 0, "review.wordCount");
     nmadd(NM_TITLE, L1(T("Insert")), 0, 0);
+    nmadd(NM_ITEM, L1(T("Table of Contents")), 0, "references.toc");
+    nmadd(NM_ITEM, L1(T("Update Table")), 0, "references.updateToc");
+    nmadd(NM_ITEM, L1(T("Remove Table of Contents")), 0, "references.removeToc");
     nmadd(NM_ITEM, L1(T("Insert Hyperlink")), "K", "insert.link");
     nmadd(NM_ITEM, L1(T("Open Hyperlink")), 0, "insert.openLink");
     nmadd(NM_ITEM, L1(T("Remove Hyperlink")), 0, "insert.removeLink");

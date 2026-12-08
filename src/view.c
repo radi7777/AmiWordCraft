@@ -325,6 +325,15 @@ static inline LONG adv(Para *p, LONG i, LONG x)
     }
     if (p->t[i] == '\t') {
         LONG tw = tabw64();
+        if (p->toc && p->toc != TOC_HEAD) {     /* Verzeichnis: letzter Tab rechtsbuendig bis zum Rand */
+            LONG k, rest = 0;
+            for (k = i + 1; k < p->len && p->t[k] != '\t'; k++) {
+                g = font_glyph(view_font(p->style, p->a[k]), p->t[k]);
+                rest += g ? g->adv : 0;
+            }
+            if (k == p->len && pright(p) - x - rest > 0)
+                return pright(p) - x - rest;
+        }
         return (x / tw + 1) * tw - x;
     }
     g = font_glyph(view_font(p->style, p->a[i]), p->t[i]);
@@ -771,6 +780,12 @@ static void draw_line(LONG pi, LONG l)
             }
             x += w;
             continue;
+        }
+        if (p->t[i] == '\t' && p->toc && p->toc != TOC_HEAD) {  /* Fuellpunkte bis zur Seitenzahl */
+            Glyph *dg = font_glyph(f, '.');
+            LONG st = dg && dg->adv > 0 ? dg->adv * 2 : 256, dx;
+            for (dx = (x / st + 1) * st; dx + st <= x + w; dx += st)
+                font_char(f, (textx << 6) + dx, bs, '.', col, mid);
         }
         if (p->t[i] == 0xA0 && view_show_marks && !printing) {     /* geschuetztes Leerzeichen: ° */
             Glyph *mg = font_glyph(f, 0xB0);
@@ -1275,6 +1290,12 @@ void view_pos_xy(Pos c, LONG *x, LONG *y, LONG *h)
     *x = textx + (char_x(p, l, c.o) >> 6);
     *y = sy(p->ly[l]);
     *h = p->lh[l];
+}
+
+LONG view_para_page(LONG i)
+{
+    Para *p = D->p[i];
+    return (p->nl > 0 ? p->ly[0] : p->top) / pstride + 1;
 }
 
 void view_goto_page(LONG pg)

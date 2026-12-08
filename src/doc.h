@@ -84,6 +84,7 @@ typedef struct Para {
     int16_t  sb, sa;        /* Abstand vor/nach, -1 = Vorlage */
     uint8_t  lsp;           /* Zeilenabstand in %, 0 = einfach */
     uint8_t  pbb;           /* Seitenumbruch davor */
+    uint8_t  toc;           /* Inhaltsverzeichnis: 1..3 Eintrag dieser Ebene, TOC_HEAD Ueberschrift */
     /* Tabelle: der Absatz liegt in Zelle (row, col); tbl == 0: keine Tabelle.
        Zellen stehen zeilenweise hintereinander, eine Zelle = aufeinander folgende
        Absaetze mit gleichem (row, col). cx/cw: Lage der Zelle in Twips ab dem linken Rand */
@@ -190,6 +191,10 @@ int   doc_change_case(Doc *d, int mode);         /* nur mit Auswahl */
 uint16_t doc_attr_at_caret(Doc *d);
 void  doc_set_hf(Doc *d, int which, const char *s);               /* 0 Kopf, 1 Fuss; ""/NULL = weg */
 int   hf_col(const char *s, int col, char *out, int max);         /* Spalte 0..2 von s */
+#define TOC_HEAD 9
+int   doc_replace_paras(Doc *d, int32_t at, int32_t ndel, const Frag *f);   /* mit Undo */
+void  doc_undo_squash(Doc *d);  /* letzten Schritt verwerfen (gleiche Absatzzahl wie der davor) */
+int   doc_toc_block(Doc *d, int32_t near, int32_t *t0, int32_t *t1);    /* Verzeichnis finden */
 int   doc_set_link(Doc *d, const char *url);     /* Auswahl verlinken; NULL/"" = Link entfernen */
 int   doc_link_range(Doc *d, Pos at, Pos *a, Pos *b);   /* Link um at: Grenzen, 0 = keiner */
 int   doc_paint_format(Doc *d, uint16_t attr, const Para *src);    /* Format uebertragen */
