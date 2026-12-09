@@ -237,6 +237,11 @@ BOOL net_https(const char *host, const char *method, const char *path,
     SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION);
     SSL_CTX_set_default_verify_paths(ctx);
     SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
+#ifndef __HAVE_68881__
+    /* 68030 ohne FPU: nur RSA-Signaturen anbieten. Mit ECDSA dauert der Handschlag ueber
+       9 s (Pruefung von P-256-Signaturen), und GitHub trennt vorher; mit RSA rund 6 s. */
+    SSL_CTX_set1_sigalgs_list(ctx, "rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:RSA+SHA256:RSA+SHA384");
+#endif
     if (!(ssl = SSL_new(ctx))) {
         seterr(r, "SSL_new failed", NULL);
         goto out;
