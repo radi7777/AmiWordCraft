@@ -309,10 +309,32 @@ static void ecs_glyph(LONG x, LONG y, Glyph *g, LONG c, LONG mid)
     }
 }
 
+/* Bildschirm ist keine echte 2-Bitplane-BitMap (z. B. von Picasso96 auf die
+   Grafikkarte umgeleitet): Bitplanes dann nicht direkt beschreiben, sondern
+   je Zeile in Stiftnummern wandeln und mit WriteChunkyPixels uebertragen */
+static UBYTE *chk;
+
+static void ecs_flush_chunky(LONG x, LONG y, LONG w, LONG h)
+{
+    LONG i, j;
+    for (j = y; j < y + h; j++) {
+        const UBYTE *p0 = pl[0] + j * bpr, *p1 = pl[1] + j * bpr;
+        for (i = 0; i < w; i++) {
+            LONG xx = x + i, b = 7 - (xx & 7), o = xx >> 3;
+            chk[i] = ((p0[o] >> b) & 1) | (((p1[o] >> b) & 1) << 1);
+        }
+        WriteChunkyPixels(win->RPort, x, j, x + w - 1, j, chk, w);
+    }
+}
+
 static void ecs_flush(LONG x, LONG y, LONG w, LONG h)
 {
     struct BitMap *bm = scr->RastPort.BitMap;
     LONG k, j, b0 = (x >> 4) << 1, b1 = ((x + w + 15) >> 4) << 1;
+    if (chk) {
+        ecs_flush_chunky(x, y, w, h);
+        return;
+    }
     WaitBlit();
     for (k = 0; k < 2; k++)
         for (j = y; j < y + h; j++) {
@@ -603,7 +625,7 @@ static BOOL have32(void)
     return known;
 }
 
-/* Nur sinnvolle Modi: Grafikkarte mit 24/32 Bit ab 800x600,
+/* Nur sinnvolle Modi: Grafikkarte mit 15/16/24/32 Bit ab 800x600,
    ohne Grafikkarte Chipsatz-Modi ab 640x400 mit 4 Farben */
 BOOL gfx_mode_ok(ULONG id)
 {
@@ -613,7 +635,8 @@ BOOL gfx_mode_ok(ULONG id)
         return FALSE;
     open_libs();
     if (mode_rtg(id, &d))
-        return (have32() ? d == 32 : d >= 24) && w >= 800 && h >= 600 && w <= 2560 && h <= 1600;
+        return (d == 32 || d == 16 || d == 15 || (d == 24 && !have32())) &&
+               w >= 800 && h >= 600 && w <= 2560 && h <= 1600;
     if (P96Base || CyberGfxBase)
         if (wb_is_rtg_any())
             return FALSE;                   /* mit Grafikkarte: nur RTG anbieten */
@@ -712,6 +735,16 @@ static BOOL open_ecs(ULONG want_id)
     SW = scr->Width & ~15;
     SH = scr->Height;
     bpr = SW >> 3;
+    {   /* nur eine echte planare Chipsatz-BitMap darf direkt beschrieben werden */
+        struct BitMap *bm = scr->RastPort.BitMap;
+        BOOL planar = GetBitMapAttr(bm, BMA_DEPTH) == 2;
+        if (P96Base && p96GetBitMapAttr(bm, P96BMA_ISP96))
+            planar = FALSE;
+        if (CyberGfxBase && GetCyberMapAttr(bm, CYBRMATTR_ISCYBERGFX))
+            planar = FALSE;
+        if (!planar && !(chk = AllocVec(SW, MEMF_ANY)))
+            return FALSE;
+    }
     for (i = 0; i < 2; i++)
         if (!(pl[i] = AllocVec(bpr * SH, MEMF_ANY | MEMF_CLEAR)))
             return FALSE;
@@ -734,32 +767,60 @@ static BOOL open_rtg(ULONG want_id)
     SW = wb->Width > 1920 ? 1920 : wb->Width;
     SH = wb->Height > 1080 ? 1080 : wb->Height;
     UnlockPubScreen(NULL, wb);
-    if (P96Base) {
-        t[0].ti_Tag = P96BIDTAG_NominalWidth;  t[0].ti_Data = SW;
-        t[1].ti_Tag = P96BIDTAG_NominalHeight; t[1].ti_Data = SH;
-        t[2].ti_Tag = P96BIDTAG_Depth;         t[2].ti_Data = 32;
-        t[3].ti_Tag = P96BIDTAG_FormatsAllowed;
-        t[3].ti_Data = RGBFF_A8R8G8B8 | RGBFF_B8G8R8A8 | RGBFF_R8G8B8A8;
-        t[4].ti_Tag = TAG_DONE;
-        id = p96BestModeIDTagList(t);
-    } else {
-        t[0].ti_Tag = CYBRBIDTG_NominalWidth;  t[0].ti_Data = SW;
-        t[1].ti_Tag = CYBRBIDTG_NominalHeight; t[1].ti_Data = SH;
-        t[2].ti_Tag = CYBRBIDTG_Depth;         t[2].ti_Data = 32;
-        t[3].ti_Tag = TAG_DONE;
-        id = BestCModeIDTagList(t);
+    /* 32 Bit, sonst 24 oder 16 Bit (Karten mit wenig Speicher, z. B. CyberVision PPC
+       bei 1920x1080); notfalls kleinere Aufloesungen. p96WritePixelArray wandelt. */
+    {
+        static const UWORD sz[][2] = { { 0, 0 }, { 1280, 1024 }, { 1024, 768 }, { 800, 600 } };
+        static const UBYTE dep[] = { 32, 24, 16, 15 };
+        LONG s, d, w0 = SW, h0 = SH;
+        id = INVALID_ID;
+        for (s = 0; s < 4 && id == (ULONG)INVALID_ID; s++) {
+            if (s) {
+                if (sz[s][0] > w0 || sz[s][1] > h0)
+                    continue;
+                SW = sz[s][0];
+                SH = sz[s][1];
+            }
+            for (d = 0; d < 4 && id == (ULONG)INVALID_ID; d++) {
+                if (P96Base) {
+                    t[0].ti_Tag = P96BIDTAG_NominalWidth;  t[0].ti_Data = SW;
+                    t[1].ti_Tag = P96BIDTAG_NominalHeight; t[1].ti_Data = SH;
+                    t[2].ti_Tag = P96BIDTAG_Depth;         t[2].ti_Data = dep[d];
+                    t[3].ti_Tag = P96BIDTAG_FormatsAllowed;
+                    t[3].ti_Data = RGBFF_TRUEALPHA | RGBFF_TRUECOLOR | RGBFF_HICOLOR;
+                    t[4].ti_Tag = TAG_DONE;
+                    id = p96BestModeIDTagList(t);
+                } else {
+                    t[0].ti_Tag = CYBRBIDTG_NominalWidth;  t[0].ti_Data = SW;
+                    t[1].ti_Tag = CYBRBIDTG_NominalHeight; t[1].ti_Data = SH;
+                    t[2].ti_Tag = CYBRBIDTG_Depth;         t[2].ti_Data = dep[d];
+                    t[3].ti_Tag = TAG_DONE;
+                    id = BestCModeIDTagList(t);
+                }
+                if (id != (ULONG)INVALID_ID) {     /* BestModeID liefert auch tiefere Modi */
+                    LONG md;
+                    if (!mode_rtg(id, &md) || md < 15)
+                        id = INVALID_ID;
+                }
+            }
+        }
     }
     if (id == (ULONG)INVALID_ID)
         return FALSE;
 have:
-    scr = OpenScreenTags(NULL,
+    {
+        LONG md = 24;
+        if (!mode_rtg(id, &md) || md < 15)
+            md = 24;
+        scr = OpenScreenTags(NULL,
         SA_DisplayID, id,
-        SA_Width, SW, SA_Height, SH, SA_Depth, 24,
+        SA_Width, SW, SA_Height, SH, SA_Depth, md,
         SA_Quiet, TRUE, SA_ShowTitle, FALSE,
         SA_Type, CUSTOMSCREEN,
         SA_Title, (ULONG)"AmiWordCraft",
         SA_LikeWorkbench, TRUE,
         TAG_DONE);
+    }
     if (!scr)
         return FALSE;
     SW = scr->Width;
@@ -885,6 +946,7 @@ void gfx_close(void)
     ox = oy = 0;
     if (scr) { CloseScreen(scr); scr = NULL; }
     if (bb) { FreeVec(bb); bb = NULL; }
+    if (chk) { FreeVec(chk); chk = NULL; }
     for (i = 0; i < 2; i++)
         if (pl[i]) { FreeVec(pl[i]); pl[i] = NULL; }
     if (P96Base) { CloseLibrary(P96Base); P96Base = NULL; }
