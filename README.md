@@ -46,6 +46,8 @@ and the `dict` drawer from `assets/dict` (English spelling dictionary).
 Start with `DE` or `EN` to choose the language; without it the system locale is used.
 On the first start AmiWordCraft asks for the screen mode (only modes it can use are listed);
 change it later under View > Screen Mode, or start with `SCREENMODE` to be asked again.
+With a graphics card AmiWordCraft can also run in a window on the Workbench (View > Workbench Window,
+or start with `WINDOW`).
 `ECS` or `RTG` forces the automatic choice of that kind of screen.
 
 ## Licence

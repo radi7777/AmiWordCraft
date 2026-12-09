@@ -1,14 +1,14 @@
 Short:        Word processor with ribbon, DOCX and PDF
 Author:       radi777
 Type:         text/edit
-Version:      0.6
+Version:      0.6.1
 Architecture: m68k-amigaos >= 3.2.0
 Distribution: Aminet
 Requires:     68030 (no FPU) with ECS, or 68040+/PiStorm with RTG
 Kurz:         Textverarbeitung mit Ribbon, DOCX, PDF
 
-AmiWordCraft 0.6 - Beta
-=======================
+AmiWordCraft 0.6.1 - Beta
+=========================
 
 A word processor for AmigaOS 3.2, written natively in C, in the spirit
 of WordCraft (github.com/storytold/wordcraft): ribbon, styles, rulers,
@@ -20,7 +20,8 @@ Two programs in one drawer:
 - AmiWordCraft030: 68020/68030 without FPU, own ECS screen with
   4 colours (PAL/NTSC interlace, follows the Overscan prefs)
 - AmiWordCraft:    68040/68060 or PiStorm (Emu68), RTG 24/32 bit
-  (Picasso96 or CyberGraphX), 800x600 up to 2560x1600
+  (Picasso96 or CyberGraphX), 800x600 up to 2560x1600, on its own
+  screen or in a window on the Workbench
 
 Source code, bug reports and the latest version:
 

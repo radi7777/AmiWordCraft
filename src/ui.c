@@ -119,8 +119,9 @@ BOOL ui_setup(void)
     gapx = ecs ? 8 : 14;
     y_tabs = fui->lineh + (ecs ? 6 : 14);
     /* ECS: Reiter stehen in der Titelzeile (spart eine Zeile), der Dateiname in der Statusleiste */
-    y_tab0 = ecs ? 0 : y_tabs;
-    y_rib = ecs ? y_tabs : y_tabs + fui->lineh + 10;
+    /* Workbench-Fenster: Dateiname steht in der Fenster-Titelleiste, Reiter oben */
+    y_tab0 = ecs || gfx_inwin ? 0 : y_tabs;
+    y_rib = ecs || gfx_inwin ? y_tabs : y_tabs + fui->lineh + 10;
     y_rib1 = y_rib + 3 * fui->lineh + (ecs ? 14 : 24);
     y_ruler = y_rib1 + (ecs ? 4 : 8);
     y_stat = SH - fui->lineh - (ecs ? 6 : 12);
@@ -351,16 +352,17 @@ static void draw_search(void)
 static void draw_title(void)
 {
     char buf[300];
-    if (ui_focus || gfx_mode == GFX_ECS)    /* ECS: Zeile gehoert den Reitern (draw_ribbon) */
-        return;
     const char *name = ui_file[0] ? (const char *)FilePart((STRPTR)ui_file) : T("Document1");
     LONG u = fui->lineh;
     sprintf(buf, "%s%s - AmiWordCraft", name, D->modified ? " *" : "");
-    {   /* Workbench-Fenster: auch in die Titelleiste */
+    if (gfx_inwin) {                    /* Workbench-Fenster: Name in die Titelleiste */
         static char wt[300];
         strcpy(wt, buf);
         gfx_title(wt);
+        return;
     }
+    if (ui_focus || gfx_mode == GFX_ECS)    /* ECS: Zeile gehoert den Reitern (draw_ribbon) */
+        return;
     gfx_noclip();
     gfx_fill(0, 0, SW, y_tabs, C_CHROME);
     font_text(fuib, (SW - font_textw(fuib, buf)) / 2, (y_tabs - u) / 2, buf, C_UITEXT, -1);
@@ -376,7 +378,8 @@ void ui_title(void)
         return;
     }
     draw_title();
-    gfx_flush(0, 0, SW, y_tabs);
+    if (!gfx_inwin)
+        gfx_flush(0, 0, SW, y_tabs);
 }
 
 static LONG size_x, size_y, color_x, color_y, font_x, font_y;     /* Klapplisten-Anker */
@@ -791,7 +794,7 @@ static void draw_ribbon_(LONG mask)
     /* Tabs */
     if (rfull) {
         gfx_fill(0, y_tab0, SW, y_rib - y_tab0, C_CHROME);
-        if (ecs)
+        if (ecs || gfx_inwin)
             draw_search();
     }
     x = ecs ? 4 : gapx;
@@ -810,11 +813,12 @@ static void draw_ribbon_(LONG mask)
         const char *t = T(tabs[i]);
         BOOL on = i == cur_tab;
         LONG tw = font_textw(on ? fuib : fui, t);
-        if (x + tw > SW - gapx - (ecs ? SEARCH_W + gapx : 0))
+        LONG ty = y_tab0 + (gfx_inwin ? 5 : 2);     /* Fenster: Zeile ist so hoch wie das Suchfeld */
+        if (x + tw > SW - gapx - (ecs || gfx_inwin ? SEARCH_W + gapx : 0))
             break;
-        font_text(on ? fuib : fui, x, y_tab0 + 2, t, on ? C_ACCENT : C_UITEXT, -1);
+        font_text(on ? fuib : fui, x, ty, t, on ? C_ACCENT : C_UITEXT, -1);
         if (on)
-            gfx_fill(x, y_tab0 + 3 + u, tw, ecs ? 2 : 3, C_ACCENT);
+            gfx_fill(x, ty + 1 + u, tw, ecs ? 2 : 3, C_ACCENT);
         add_btn(x - 3, y_tab0, tw + 6, y_rib - y_tab0, tcmd[i]);
         x += tw + tgap;
     }

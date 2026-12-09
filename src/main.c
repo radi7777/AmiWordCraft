@@ -27,7 +27,7 @@
 #include "tpl.h"
 #include "docx.h"
 
-const char vers[] = "$VER: AmiWordCraft " AWC_VER_STR " (08.12.2026)";
+const char vers[] = "$VER: AmiWordCraft " AWC_VER_STR " (09.12.2026)";
 
 extern LONG font_deflicker;
 extern struct Screen *gfx_screen(void);
