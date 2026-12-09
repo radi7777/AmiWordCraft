@@ -14,7 +14,7 @@ Unpack it and drag the AmiWordCraft drawer where you like.
 | | Base | Top |
 |---|---|---|
 | CPU | 68030, no FPU needed | 68040/68060 or PiStorm (Emu68) |
-| Display | ECS, own screen, PAL 640×512 or NTSC 640×400 interlace, 4 colours | RTG (Picasso96 / CyberGraphX), 24/32 bit, 800×600 up to 2560×1600 |
+| Display | ECS/AGA, own screen with 4 colours in any chipset mode from 640×400 (PAL/NTSC interlace, DblPAL, Multiscan, HighGFX …) | RTG (Picasso96 / CyberGraphX), 24/32 bit, 800×600 up to 2560×1600 |
 | OS | AmigaOS 3.2 | AmigaOS 3.2 |
 
 ## What works
