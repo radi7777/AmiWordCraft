@@ -604,7 +604,7 @@ static BOOL have32(void)
 }
 
 /* Nur sinnvolle Modi: Grafikkarte mit 24/32 Bit ab 800x600,
-   ohne Grafikkarte PAL/NTSC High Res Laced (4 Farben, Interlace) */
+   ohne Grafikkarte Chipsatz-Modi ab 640x400 mit 4 Farben */
 BOOL gfx_mode_ok(ULONG id)
 {
     LONG w, h, d;
@@ -617,8 +617,18 @@ BOOL gfx_mode_ok(ULONG id)
     if (P96Base || CyberGfxBase)
         if (wb_is_rtg_any())
             return FALSE;                   /* mit Grafikkarte: nur RTG anbieten */
-    return (id & ~MONITOR_ID_MASK) == HIRESLACE_KEY &&
-           (mon == PAL_MONITOR_ID || mon == NTSC_MONITOR_ID || mon == DEFAULT_MONITOR_ID);
+    {   /* Chipsatz: jeder Monitortreiber (PAL, NTSC, DblPAL, Multiscan, HighGFX ...)
+           mit mindestens 640x400 und 4 Farben; kein HAM/EHB/Dual-Playfield */
+        struct DimensionInfo di;
+        struct DisplayInfo dinf;
+        (void)mon;
+        if (!GetDisplayInfoData(NULL, (UBYTE *)&di, sizeof(di), DTAG_DIMS, id) || di.MaxDepth < 2)
+            return FALSE;
+        if (GetDisplayInfoData(NULL, (UBYTE *)&dinf, sizeof(dinf), DTAG_DISP, id) &&
+            (dinf.PropertyFlags & (DIPF_IS_HAM | DIPF_IS_EXTRAHALFBRITE | DIPF_IS_DUALPF)))
+            return FALSE;
+        return w >= 640 && h >= 400 && w <= 2048 && h <= 1600;
+    }
 }
 
 static ULONG mode_filter(struct Hook *h, struct ScreenModeRequester *req, ULONG id)
