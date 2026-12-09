@@ -3,6 +3,8 @@
  *
  * RTG: ARGB32-Hintergrundpuffer im Fast-RAM, Uebertragung per
  *      p96WritePixelArray (Fallback CyberGraphX WritePixelArray).
+ *      Auch als Fenster auf einer RTG-Workbench (gfx_inwin): dann wird
+ *      um den Rahmen versetzt uebertragen, Mauskoordinaten per gfx_msg().
  * ECS: eigener Screen PAL Hires-Interlace 640x512, 2 Bitplanes.
  *      Gezeichnet wird planar in einen Puffer im Fast-RAM, gflusht werden
  *      nur geaenderte Rechtecke (Worte) per CPU ins Chip-RAM.
@@ -26,6 +28,9 @@
 #include <proto/asl.h>
 #include <clib/alib_protos.h>
 #include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <proto/dos.h>
 #include "awc.h"
 #include "pdf.h"
 
@@ -33,6 +38,9 @@ LONG SW, SH, gfx_mode;
 struct Window *win;
 struct Library *P96Base, *CyberGfxBase;
 static struct Screen *scr;
+static struct Screen *wbs;          /* Workbench, solange das Fenster darauf liegt */
+static LONG ox, oy;                 /* Innenbereich im Fenster (Rahmen) */
+BOOL gfx_inwin;
 
 static LONG cx0, cy0, cx1, cy1;     /* Clip, x1/y1 exklusiv */
 
@@ -174,9 +182,9 @@ static void rtg_flush(LONG x, LONG y, LONG w, LONG h)
         ri.BytesPerRow = SW * 4;
         ri.pad = 0;
         ri.RGBFormat = RGBFB_A8R8G8B8;
-        p96WritePixelArray(&ri, x, y, win->RPort, x, y, w, h);
+        p96WritePixelArray(&ri, x, y, win->RPort, x + ox, y + oy, w, h);
     } else
-        WritePixelArray(bb, x, y, SW * 4, win->RPort, x, y, w, h, RECTFMT_ARGB);
+        WritePixelArray(bb, x, y, SW * 4, win->RPort, x + ox, y + oy, w, h, RECTFMT_ARGB);
 }
 
 /* ======================= ECS ======================= */
@@ -474,14 +482,48 @@ void gfx_scroll(LONG x, LONG y, LONG w, LONG h, LONG dy)
 
 struct Screen *gfx_screen(void)
 {
-    return scr;
+    return scr ? scr : wbs;
 }
 
 const char *gfx_name(void)
 {
     if (gfx_mode == GFX_ECS)
         return "ECS";
+    if (gfx_inwin)
+        return P96Base ? "P96 Workbench" : "CGX Workbench";
     return P96Base ? "RTG P96" : "RTG CGX";
+}
+
+/* Mauskoordinaten einer Nachricht auf den Innenbereich beziehen */
+void gfx_msg(struct IntuiMessage *m)
+{
+    if (gfx_inwin) {
+        m->MouseX -= ox;
+        m->MouseY -= oy;
+    }
+}
+
+/* Fenstergroesse geaendert? Dann neuer Puffer, TRUE: alles neu zeichnen */
+BOOL gfx_resized(void)
+{
+    LONG w, h;
+    ULONG *n;
+    if (!gfx_inwin)
+        return FALSE;
+    w = win->Width - win->BorderLeft - win->BorderRight;
+    h = win->Height - win->BorderTop - win->BorderBottom;
+    if ((w == SW && h == SH) || w < 64 || h < 64)
+        return FALSE;
+    if (!(n = AllocVec(w * h * 4, MEMF_ANY)))
+        return FALSE;
+    FreeVec(bb);
+    bb = n;
+    SW = w;
+    SH = h;
+    ox = win->BorderLeft;
+    oy = win->BorderTop;
+    gfx_noclip();
+    return TRUE;
 }
 
 static BOOL open_window(void)
@@ -499,6 +541,14 @@ static BOOL open_window(void)
 
 static BOOL wb_is_rtg(void);
 #define wb_is_rtg_any wb_is_rtg
+static void open_libs(void);
+
+/* Kann AmiWordCraft als Fenster auf der Workbench laufen? (nur Grafikkarte, > 8 Bit) */
+BOOL gfx_wb_ok(void)
+{
+    open_libs();
+    return (P96Base || CyberGfxBase) && wb_is_rtg();
+}
 ULONG gfx_modeid = INVALID_ID;       /* tatsaechlich geoeffneter Modus */
 
 /* Nominale Groesse eines Modus */
@@ -723,11 +773,74 @@ static BOOL wb_is_rtg(void)
     return r;
 }
 
-/* want: -1 automatisch, GFX_ECS/GFX_RTG; modeid: gewaehlter Modus oder INVALID_ID */
+/* Fenster auf der Workbench; Lage und Groesse in ENVARC:AmiWordCraft/window ("x y b h") */
+static BOOL open_wbwin(void)
+{
+    LONG l, t, w, h, top;
+    char b[48];
+    if (!wb_is_rtg() || !(wbs = LockPubScreen(NULL)))
+        return FALSE;
+    top = wbs->BarHeight + 1;
+    w = wbs->Width * 9 / 10;
+    h = (wbs->Height - top) * 9 / 10;
+    l = (wbs->Width - w) / 2;
+    t = top + (wbs->Height - top - h) / 2;
+    if (GetVar((STRPTR)"AmiWordCraft/window", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY) > 0) {
+        char *p = b;
+        l = strtol(p, &p, 10); t = strtol(p, &p, 10);
+        w = strtol(p, &p, 10); h = strtol(p, &p, 10);
+    }
+    if (w > wbs->Width) w = wbs->Width;
+    if (h > wbs->Height - top) h = wbs->Height - top;
+    if (w < 800) w = wbs->Width < 800 ? wbs->Width : 800;
+    if (h < 600) h = wbs->Height - top < 600 ? wbs->Height - top : 600;
+    if (l < 0 || l + w > wbs->Width) l = wbs->Width - w;
+    if (t < top || t + h > wbs->Height) t = wbs->Height - h;
+    win = OpenWindowTags(NULL,
+        WA_PubScreen, (ULONG)wbs,
+        WA_Left, l, WA_Top, t, WA_Width, w, WA_Height, h,
+        WA_Title, (ULONG)"AmiWordCraft", WA_ScreenTitle, (ULONG)"AmiWordCraft",
+        WA_DragBar, TRUE, WA_DepthGadget, TRUE, WA_CloseGadget, TRUE,
+        WA_SizeGadget, TRUE, WA_SizeBBottom, TRUE,
+        WA_MinWidth, 640, WA_MinHeight, 480, WA_MaxWidth, ~0, WA_MaxHeight, ~0,
+        WA_SmartRefresh, TRUE, WA_NoCareRefresh, TRUE,
+        WA_Activate, TRUE, WA_ReportMouse, TRUE, WA_NewLookMenus, TRUE,
+        WA_IDCMP, IDCMP_VANILLAKEY | IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_MOUSEMOVE |
+                  IDCMP_MENUPICK | IDCMP_INTUITICKS | IDCMP_CLOSEWINDOW | IDCMP_NEWSIZE,
+        TAG_DONE);
+    if (!win)
+        return FALSE;
+    ox = win->BorderLeft;
+    oy = win->BorderTop;
+    SW = win->Width - ox - win->BorderRight;
+    SH = win->Height - oy - win->BorderBottom;
+    if (!(bb = AllocVec(SW * SH * 4, MEMF_ANY)))
+        return FALSE;
+    gfx_inwin = TRUE;
+    gfx_mode = GFX_RTG;
+    gfx_modeid = INVALID_ID;
+    return TRUE;
+}
+
+/* Titel des Workbench-Fensters (Dokumentname); s muss gueltig bleiben */
+void gfx_title(const char *s)
+{
+    if (gfx_inwin)
+        SetWindowTitles(win, (UBYTE *)s, (UBYTE *)~0);
+}
+
+/* want: -1 automatisch, GFX_ECS/GFX_RTG/GFX_WB; modeid: gewaehlter Modus oder INVALID_ID */
 BOOL gfx_open(LONG want, ULONG modeid)
 {
     LONG d;
     open_libs();
+    if (want == GFX_WB) {
+        if ((P96Base || CyberGfxBase) && open_wbwin())
+            goto ok;
+        gfx_close();                    /* keine RTG-Workbench: eigener Bildschirm */
+        open_libs();
+        want = -1;
+    }
     if (modeid != (ULONG)INVALID_ID && want < 0 && gfx_mode_ok(modeid))
         want = mode_rtg(modeid, &d) ? GFX_RTG : GFX_ECS;
     else
@@ -751,7 +864,15 @@ ok:
 void gfx_close(void)
 {
     LONG i;
+    if (win && gfx_inwin) {             /* Lage und Groesse fuer den naechsten Start */
+        char b[48];
+        sprintf(b, "%ld %ld %ld %ld", (long)win->LeftEdge, (long)win->TopEdge, (long)win->Width, (long)win->Height);
+        SetVar((STRPTR)"AmiWordCraft/window", (STRPTR)b, -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+    }
     if (win) { CloseWindow(win); win = NULL; }
+    if (wbs) { UnlockPubScreen(NULL, wbs); wbs = NULL; }
+    gfx_inwin = FALSE;
+    ox = oy = 0;
     if (scr) { CloseScreen(scr); scr = NULL; }
     if (bb) { FreeVec(bb); bb = NULL; }
     for (i = 0; i < 2; i++)

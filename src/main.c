@@ -349,6 +349,7 @@ static int app_main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (!stricmp(argv[i], "ECS")) want = GFX_ECS;
         else if (!stricmp(argv[i], "RTG")) want = GFX_RTG;
+        else if (!stricmp(argv[i], "WINDOW")) want = GFX_WB;
         else if (!stricmp(argv[i], "BENCH")) bm = TRUE;
         else if (!stricmp(argv[i], "SCREENMODE")) askmode = TRUE;
         else if (!stricmp(argv[i], "DE")) lang = 1;
@@ -366,9 +367,17 @@ static int app_main(int argc, char **argv)
     if (want < 0 && !bm) {              /* gespeicherter Modus; beim ersten Start fragen */
         char b[16];
         LONG n = GetVar((STRPTR)"AmiWordCraft/screenmode", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY);
-        if (n > 0)
+        if (n > 0 && !stricmp(b, "wb") && !askmode) {
+            want = GFX_WB;              /* Fenster auf der Workbench */
+            n = 1;
+        } else if (n > 0)
             modeid = strtoul(b, NULL, 16);
-        if (askmode || n <= 0) {
+        if (want < 0 && (askmode || n <= 0) && gfx_wb_ok() &&
+            sys_ask(T("Open AmiWordCraft in a window on the Workbench or on its own screen?"),
+                    T("Workbench Window"), T("Own Screen"), NULL) == 1) {
+            SetVar((STRPTR)"AmiWordCraft/screenmode", (STRPTR)"wb", -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+            want = GFX_WB;
+        } else if (want < 0 && (askmode || n <= 0)) {
             ULONG m = gfx_choose_mode(modeid, T("AmiWordCraft: Screen Mode"), T("OK"), T("Automatic"));
             ui_save_mode(m);
             modeid = m;
@@ -430,7 +439,15 @@ static int app_main(int argc, char **argv)
             ULONG t0 = tmr_us();
             BOOL timed = FALSE;
             ReplyMsg((struct Message *)im);
+            gfx_msg(&m);
             switch (m.Class) {
+            case IDCMP_CLOSEWINDOW:
+                ui_run("file.exit");
+                break;
+            case IDCMP_NEWSIZE:
+                if (gfx_resized())
+                    ui_resize();
+                break;
             case IDCMP_VANILLAKEY:
             case IDCMP_RAWKEY:
                 timed = timed_key(&m);
@@ -477,6 +494,8 @@ static int app_main(int argc, char **argv)
             if (ui_quit_req)
                 run = FALSE;
         }
+        if (run && gfx_resized())       /* Groesse geaendert, waehrend ein Dialog offen war */
+            ui_resize();
         if (run && status_dirty && IsMsgPortEmpty(win->UserPort)) {
             status_dirty = FALSE;
             ui_status();
@@ -488,6 +507,7 @@ static int app_main(int argc, char **argv)
         args[0] = 0;
         if (want == GFX_ECS && !ui_mode_changed) strcat(args, "ECS ");
         if (want == GFX_RTG && !ui_mode_changed) strcat(args, "RTG ");
+        if (want == GFX_WB && gfx_inwin && !ui_mode_changed) strcat(args, "WINDOW ");
         if (lang == 1) strcat(args, "DE ");
         if (lang == 0) strcat(args, "EN ");
         if (ui_file[0] && strlen(ui_file) < 250 && !D->modified) {

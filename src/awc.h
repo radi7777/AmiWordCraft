@@ -43,6 +43,7 @@ enum {
 
 #define GFX_ECS 0
 #define GFX_RTG 1
+#define GFX_WB  2          /* nur als Wunsch fuer gfx_open: Fenster auf der RTG-Workbench */
 
 extern LONG SW, SH;         /* Bildschirmgroesse */
 extern LONG gfx_mode;       /* GFX_ECS / GFX_RTG */
@@ -54,6 +55,12 @@ extern ULONG gfx_modeid;    /* geoeffneter Bildschirmmodus */
 BOOL  gfx_mode_ok(ULONG id);
 ULONG gfx_choose_mode(ULONG initial, const char *title, const char *ok, const char *cancel);
 void gfx_close(void);
+extern BOOL gfx_inwin;      /* Fenster auf der Workbench statt eigener Bildschirm */
+BOOL gfx_wb_ok(void);       /* RTG-Workbench vorhanden? */
+struct IntuiMessage;
+void gfx_msg(struct IntuiMessage *m);   /* Mauskoordinaten auf den Innenbereich */
+BOOL gfx_resized(void);     /* Fenstergroesse geaendert: TRUE = neu zeichnen */
+void gfx_title(const char *s);
 void gfx_clip(LONG x0, LONG y0, LONG x1, LONG y1);
 void gfx_noclip(void);
 void gfx_fill(LONG x, LONG y, LONG w, LONG h, LONG col);

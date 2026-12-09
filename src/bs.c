@@ -354,6 +354,7 @@ void bs_run(void)
         struct IntuiMessage *m;
         WaitPort(win->UserPort);
         while (!done && (m = (struct IntuiMessage *)GetMsg(win->UserPort))) {
+            gfx_msg(m);
             ULONG cl = m->Class;
             UWORD code = m->Code;
             LONG mx = m->MouseX, my = m->MouseY;

@@ -22,6 +22,7 @@ void ui_status(void);
 void ui_update(void);
 const char *ui_btn_at(LONG x, LONG y);
 BOOL ui_run(const char *id);
+void ui_resize(void);       /* Workbench-Fenster: neue Groesse */
 void ui_type(UWORD c);
 void ui_mouse_up(void);
 void ui_tick(void);             /* IntuiTicks: automatisch speichern */

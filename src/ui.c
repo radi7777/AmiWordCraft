@@ -128,6 +128,14 @@ BOOL ui_setup(void)
     return TRUE;
 }
 
+/* Workbench-Fenster wurde groesser/kleiner */
+void ui_resize(void)
+{
+    y_stat = SH - fui->lineh - 12;
+    view_resize(ui_focus ? SH : y_stat);
+    ui_draw_all();
+}
+
 void ui_free(void)
 {
     bs_free();
@@ -348,6 +356,11 @@ static void draw_title(void)
     const char *name = ui_file[0] ? (const char *)FilePart((STRPTR)ui_file) : T("Document1");
     LONG u = fui->lineh;
     sprintf(buf, "%s%s - AmiWordCraft", name, D->modified ? " *" : "");
+    {   /* Workbench-Fenster: auch in die Titelleiste */
+        static char wt[300];
+        strcpy(wt, buf);
+        gfx_title(wt);
+    }
     gfx_noclip();
     gfx_fill(0, 0, SW, y_tabs, C_CHROME);
     font_text(fuib, (SW - font_textw(fuib, buf)) / 2, (y_tabs - u) / 2, buf, C_UITEXT, -1);
@@ -710,6 +723,8 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         x = w > gw ? w : gw;
         grp_end(&x, N_("Show"));
         w = text_btn(fui, x, r1, T("Screen Mode..."), "view.screenMode", FALSE, FALSE);
+        if (gfx_inwin || (gfx_mode == GFX_RTG && gfx_wb_ok()))
+            w = text_btn(fui, w + 4, r1, T("Workbench Window"), "view.wbWindow", gfx_inwin, FALSE);
         if (gfx_mode == GFX_RTG) {
             gw = text_btn(fui, x, r2, T("High Contrast"), "view.contrast", gfx_hicontrast, FALSE);
             if (gw > w) w = gw;
@@ -2285,6 +2300,7 @@ static LONG popup(LONG x, LONG y, LONG w, LONG n, LONG cur, PopItem fn)
         struct IntuiMessage *m;
         WaitPort(win->UserPort);
         while (!done && (m = (struct IntuiMessage *)GetMsg(win->UserPort))) {
+            gfx_msg(m);
             ULONG cl = m->Class;
             UWORD code = m->Code;
             LONG mx = m->MouseX, my = m->MouseY;
@@ -2417,6 +2433,7 @@ BOOL ui_form(const char *title, LONG n, const char *const *label, char (*val)[25
         {
             struct IntuiMessage *m;
             while (!done && (m = (struct IntuiMessage *)GetMsg(win->UserPort))) {
+                gfx_msg(m);
                 ULONG cl = m->Class;
                 UWORD code = m->Code, q = m->Qualifier;
                 LONG mx = m->MouseX, my = m->MouseY;
@@ -2758,6 +2775,7 @@ static void cmd_table(void)
         }
         WaitPort(win->UserPort);
         while (!done && (m = (struct IntuiMessage *)GetMsg(win->UserPort))) {
+            gfx_msg(m);
             ULONG cl = m->Class;
             UWORD code = m->Code;
             LONG mx = m->MouseX - x - 6, my = m->MouseY - y - ih, nr = 0, nc = 0;
@@ -4067,6 +4085,22 @@ void ui_save_mode(ULONG id)
     SetVar((STRPTR)"AmiWordCraft/screenmode", (STRPTR)b, -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
 }
 
+/* Fenster auf der Workbench <-> eigener Bildschirm (ENV screenmode "wb"), nach Neustart */
+static void cmd_wbwin(void)
+{
+    if (gfx_inwin)
+        ui_save_mode(INVALID_ID);       /* automatisch: eigener RTG-Bildschirm */
+    else
+        SetVar((STRPTR)"AmiWordCraft/screenmode", (STRPTR)"wb", -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+    if (sys_ask(T("The change is used after a restart.\nRestart AmiWordCraft now?"),
+                T("Restart"), T("Later"), NULL) == 1 && ask_save()) {
+        ui_mode_changed = TRUE;
+        upd_restart = TRUE;
+        ui_quit_req = TRUE;
+    }
+    ui_draw_all();
+}
+
 static void cmd_screenmode(void)
 {
     ULONG id = gfx_choose_mode(gfx_modeid, T("AmiWordCraft: Screen Mode"), T("OK"), T("Cancel"));
@@ -4683,7 +4717,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
     { "para.dialog", cmd_paradlg }, { "para.keep", cmd_keep },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
-    { "view.ruler", cmd_ruler }, { "view.screenMode", cmd_screenmode }, { "view.contrast", cmd_contrast }, { "view.darkMode", cmd_dark }, { "view.printLayout", cmd_nothing },
+    { "view.ruler", cmd_ruler }, { "view.screenMode", cmd_screenmode }, { "view.wbWindow", cmd_wbwin }, { "view.contrast", cmd_contrast }, { "view.darkMode", cmd_dark }, { "view.printLayout", cmd_nothing },
     { "view.navigationPane", cmd_navpane }, { "nav.find", nav_find }, { "nav.replace", nav_replace },
 };
 
@@ -4877,6 +4911,8 @@ BOOL ui_menus(struct Screen *scr)
         nmadd(NM_ITEM, L1(T("Dark Mode")), 0, "view.darkMode");
     }
     nmadd(NM_ITEM, L1(T("Screen Mode...")), 0, "view.screenMode");
+    if (gfx_inwin || (gfx_mode == GFX_RTG && gfx_wb_ok()))
+        nmadd(NM_ITEM, L1(T("Workbench Window")), 0, "view.wbWindow");
     nmadd(NM_TITLE, L1(T("Help")), 0, 0);
     nmadd(NM_ITEM, L1(T("Help")), 0, "help.help");
     nmadd(NM_ITEM, L1(T("About")), 0, "help.about");

@@ -2170,6 +2170,13 @@ void view_setup(LONG top, LONG bot)
     scrolly = 0;
 }
 
+void view_resize(LONG bot)
+{
+    sbx = SW - sbw;
+    vbot = bot;
+    basew = SW - 80 < 816 ? SW - 80 : 816;
+}
+
 void view_area(LONG top, LONG bot)
 {
     vtop = top;
