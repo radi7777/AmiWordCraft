@@ -1,0 +1,694 @@
+@database AmiWordCraft_DE.guide
+@$VER: AmiWordCraft_DE.guide 0.6.4 (10.12.2026)
+@author radi777
+@(c) MIT-Lizenz
+@index Main
+@remark Von Hand bei 76 Spalten umbrochen, ohne Wordwrap-Befehle, damit
+@remark jeder AmigaGuide-Betrachter seit Workbench 2 es gleich zeigt.
+
+@node Main "AmiWordCraft Anleitung"
+
+                          @{b}AmiWordCraft 0.6.4@{ub}
+             Eine Textverarbeitung für AmigaOS 3.2 nach dem
+              Vorbild von WordCraft: Menüband, Formatvorlagen,
+                  Seiten, Word-Dokumente und PDF.
+
+  @{" Einführung          " link Intro}  Was AmiWordCraft ist
+  @{" Installation        " link Install}  Voraussetzungen, die zwei Programme
+  @{" Starten             " link Starting}  Bildschirmmodus, Workbench-Fenster
+  @{" Tooltypes & Shell   " link Arguments}  WINDOW, RTG, ECS, DE, EN ...
+  @{" Das Fenster         " link Window}  Menüband, Lineal, Statusleiste
+  @{" Schreiben           " link Writing}  Tippen, markieren, Zwischenablage
+  @{" Formatieren         " link Formatting}  Zeichen, Absätze, Formatvorlagen
+  @{" Listen und Tabs     " link Lists}  Aufzählungen, Nummerierung, Ebenen
+  @{" Seitenlayout        " link Layout}  Ränder, Kopfzeilen, Seitenzahlen
+  @{" Tabellen            " link Tables}  Einfügen, bearbeiten, umwandeln
+  @{" Bilder & Symbole    " link Pictures}  PNG, JPEG, GIF, BMP, IFF
+  @{" Verweise            " link References}  Fußnoten, Verzeichnis, Links
+  @{" Überprüfen          " link Review}  Kommentare, Änderungsverfolgung
+  @{" Rechtschreibung     " link Spelling}  Prüfung, Silbentrennung, AutoKorrektur
+  @{" Seriendruck         " link MailMerge}  Briefe aus einer CSV-Liste
+  @{" Dateien             " link Files}  DOCX, Export, Drucken
+  @{" AutoWiederherstellen" link AutoRecover}  Nach einem Absturz
+  @{" Ansicht             " link View}  Zoom, Fokus, Dunkelmodus
+  @{" Tastenkürzel        " link Keys}  Ctrl- und Amiga-Tasten
+  @{" Updates             " link Updates}  Eingebautes Update
+  @{" Tipps & Probleme    " link Problems}  Wenn etwas nicht klappt
+  @{" Über                " link About}  Lizenz, Dank, Fehler melden
+
+@endnode
+
+@node Intro "Einführung"
+@{b}Einführung@{ub}
+
+AmiWordCraft ist eine Textverarbeitung für AmigaOS 3.2. Vorbild ist
+WordCraft, eine moderne Textverarbeitung fürs Web, und AmiWordCraft
+bringt deren Bedienung auf den Amiga: ein Menüband mit Reitern statt
+langer Menüs, Formatvorlagen, Lineale und echte Seiten auf dem
+Bildschirm, genau so, wie sie gedruckt werden.
+
+Dokumente werden als Microsoft-Word-Dateien (.docx) gespeichert und
+lassen sich so mit Word, LibreOffice und anderen Textverarbeitungen
+austauschen. AmiWordCraft exportiert außerdem PDF, HTML, RTF, Markdown
+und reinen Text und druckt über die Amiga-Druckertreiber.
+
+Es läuft auf einem einfachen 68030 mit Original-Chipsatz genauso wie
+auf einem 68040/68060 oder PiStorm mit Grafikkarte. Die Bedienoberfläche
+gibt es auf Deutsch und Englisch.
+
+AmiWordCraft ist eine Beta: Fehler bitte melden, siehe @{"Über" link About}.
+
+@endnode
+
+@node Install "Installation"
+@{b}Installation@{ub}
+
+Archiv auspacken und die Schublade AmiWordCraft hinziehen, wo sie
+liegen soll. Alles, was das Programm braucht, liegt in der Schublade:
+Schriften, Wörterbücher und Einstellungsdateien. Ins System wird nichts
+kopiert.
+
+@{b}Welches Programm?@{ub}
+
+In der Schublade liegen zwei Programme. Starten Sie das passende:
+
+  @{b}AmiWordCraft030@{ub}  68020 oder 68030 ohne FPU, Original-Chipsatz
+                   (OCS/ECS/AGA). Eigener Bildschirm mit 4 Farben in
+                   jedem Chipsatz-Modus ab 640x400.
+
+  @{b}AmiWordCraft@{ub}     68040 oder 68060 mit FPU, oder PiStorm (Emu68),
+                   mit Grafikkarte (Picasso96 oder CyberGraphX).
+                   15, 16, 24 oder 32 Bit, von 800x600 bis 2560x1600,
+                   auf eigenem Bildschirm oder im Fenster auf der
+                   Workbench.
+
+@{b}Voraussetzungen@{ub}
+
+  - AmigaOS 3.2
+  - Für die Update-Prüfung und das Laden des deutschen Wörterbuchs:
+    ein TCP/IP-Stack (Roadshow, AmiTCP ...) und AmiSSL v5.
+
+@{b}Die Schublade@{ub}
+
+  fonts/   Source Sans 3, Source Serif 4 und JetBrains Mono. Auf einem
+           68030 legt das Programm hier auch fertig berechnete Zeichen
+           ab, darum ist die erste Verwendung einer neuen Schriftgröße
+           langsamer als die folgenden.
+  dict/    Englisches Wörterbuch und Trennmuster. Das deutsche
+           Wörterbuch landet nach dem Herunterladen ebenfalls hier,
+           siehe @{"Rechtschreibung" link Spelling}.
+
+Einstellungen stehen in ENVARC:AmiWordCraft/.
+
+@endnode
+
+@node Starting "AmiWordCraft starten"
+@{b}AmiWordCraft starten@{ub}
+
+Doppelklick auf das Programm-Icon oder Start aus der Shell.
+
+@{b}Erster Start@{ub}
+
+Mit Grafikkarte und einer Workbench mit 15 Bit oder mehr fragt
+AmiWordCraft zuerst, ob es im @{b}Fenster auf der Workbench@{ub} oder auf
+einem @{b}eigenen Bildschirm@{ub} laufen soll. Sonst, oder bei eigenem
+Bildschirm, erscheint eine Bildschirmmodus-Auswahl. Sie zeigt nur
+Modi, die AmiWordCraft nutzen kann. Mit @{b}Automatisch@{ub} sucht das
+Programm selbst einen aus.
+
+Die Wahl wird gespeichert und bei jedem Start verwendet.
+
+@{b}Später ändern@{ub}
+
+  Ansicht > Bildschirmmodus...  anderen Bildschirmmodus wählen
+  Ansicht > Workbench-Fenster   zwischen Fenster auf der Workbench und
+                                eigenem Bildschirm wechseln (nur mit
+                                Grafikkarte)
+
+Beides gilt nach einem Neustart; AmiWordCraft bietet an, sofort neu zu
+starten. Das Dokument wird wieder geöffnet, wenn es gespeichert war.
+
+Lässt sich das Fenster auf der Workbench nicht öffnen, nennt
+AmiWordCraft den Grund (zum Beispiel eine Workbench mit nur 256
+Farben) und nimmt stattdessen einen eigenen Bildschirm.
+
+Startoptionen gehen auch als @{"Tooltypes oder Shell-Argumente" link Arguments}.
+
+@endnode
+
+@node Arguments "Tooltypes und Shell-Argumente"
+@{b}Tooltypes und Shell-Argumente@{ub}
+
+Dieselben Wörter funktionieren als Shell-Argumente und als Tooltypes im
+Programm-Icon. Die Icons kommen ohne Tooltypes; wer will, trägt sie auf
+der Workbench unter Piktogramm > Informationen ein.
+
+  @{b}WINDOW@{ub}       im Fenster auf der Workbench (Grafikkarte)
+  @{b}RTG@{ub}          eigener Bildschirm auf der Grafikkarte
+  @{b}ECS@{ub}          eigener Bildschirm mit Original-Chipsatz
+  @{b}SCREENMODE@{ub}   Bildschirmmodus neu abfragen
+  @{b}DE@{ub}           deutsche Bedienoberfläche
+  @{b}EN@{ub}           englische Bedienoberfläche
+
+Ohne DE oder EN gilt die Sprache aus den Locale-Voreinstellungen.
+
+Ein Shell-Argument oder Tooltype geht vor die unter Ansicht gespeicherte
+Wahl. Beispiel: Mit dem Tooltype WINDOW startet AmiWordCraft immer im
+Fenster, auch wenn Sie mit Ansicht > Workbench-Fenster auf den eigenen
+Bildschirm umgestellt haben. Tooltype entfernen, dann entscheidet
+wieder die Einstellung unter Ansicht.
+
+Aus der Shell kann man auch gleich ein Dokument öffnen:
+
+  AmiWordCraft WINDOW Work:Briefe/Angebot.docx
+
+@endnode
+
+@node Window "Das AmiWordCraft-Fenster"
+@{b}Das AmiWordCraft-Fenster@{ub}
+
+Von oben nach unten:
+
+  @{b}Reiter@{ub}        Datei, Start, Einfügen, Zeichnen, Entwurf, Layout,
+                Verweise, Sendungen, Überprüfen, Ansicht, Hilfe. Ein
+                Klick wechselt das Menüband darunter. Rechts: das
+                Suchfeld.
+
+  @{b}Menüband@{ub}      die Knöpfe des aktuellen Reiters, in Gruppen. Ein
+                hervorgehobener Knopf ist eingeschaltet (zum Beispiel
+                Fett oder Lineal).
+
+  @{b}Lineal@{ub}        zeigt Ränder und Einzüge des aktuellen Absatzes;
+                die Marken ziehen, um die Einzüge zu ändern.
+
+  @{b}Seite@{ub}         das Dokument so, wie es gedruckt wird.
+
+  @{b}Statusleiste@{ub}  Seite, Anzahl der Wörter, Sprache, Bildschirmmodus
+                und Zoom. Klick auf die Sprache ändert sie, - und +
+                zoomen.
+
+Der Reiter @{b}Datei@{ub} öffnet die Backstage-Ansicht mit Neu, Öffnen, Info,
+Speichern, Speichern unter, Drucken, Exportieren und Über; siehe
+@{"Dateien" link Files}.
+
+Die @{b}rechte Maustaste@{ub} zeigt die klassischen Amiga-Menüs. Sie
+enthalten dieselben Befehle wie das Menüband und zeigen die
+@{"Tastenkürzel" link Keys}.
+
+Der Reiter Zeichnen ist in dieser Version noch nicht verfügbar.
+
+@endnode
+
+@node Writing "Schreiben und bearbeiten"
+@{b}Schreiben und bearbeiten@{ub}
+
+Einfach lostippen. Zeilen brechen von selbst um; Return nur drücken, um
+einen neuen Absatz zu beginnen.
+
+@{b}Markieren@{ub}
+
+  - mit der Maus ziehen
+  - Doppelklick markiert ein Wort, Dreifachklick den Absatz
+  - Umschalt+Klick erweitert die Markierung
+  - Umschalt mit den Cursortasten
+  - Ctrl+A markiert alles
+
+@{b}Bewegen@{ub}
+
+  Cursortasten         Zeichen / Zeile
+  Ctrl+Links/Rechts    Wort
+  Ctrl+Hoch/Runter     Seite hoch / Seite runter
+  Alt+Links/Rechts     Anfang / Ende der Zeile
+  Alt+Hoch/Runter      Anfang / Ende des Dokuments
+  Mausrad              blättern; mit Ctrl: zoomen
+  Ctrl+G               zu einer Seite springen
+
+@{b}Zwischenablage@{ub}
+
+Ausschneiden, Kopieren und Einfügen nutzen die Amiga-Zwischenablage,
+Text lässt sich also mit anderen Programmen austauschen. Bearbeiten >
+Nur Text einfügen lässt die Formatierung weg.
+
+@{b}Format übertragen@{ub} (Reiter Start) merkt sich die Formatierung der
+Markierung; danach den Text markieren, der sie bekommen soll.
+
+@{b}Rückgängig@{ub}
+
+Ctrl+Z macht rückgängig, Ctrl+Y wiederholt, viele Schritte zurück.
+
+@{b}Suchen und Ersetzen@{ub}
+
+In das Suchfeld oben rechts tippen, oder Ctrl+F (Suchen) und Ctrl+H
+(Ersetzen).
+
+@endnode
+
+@node Formatting "Formatieren"
+@{b}Formatieren@{ub}
+
+@{b}Zeichen@{ub} (Reiter Start, Gruppe Schriftart, und das Menü Format)
+
+  - Schriftart und Größe; Ctrl+< und Ctrl+> verkleinern bzw.
+    vergrößern die Schrift
+  - fett, kursiv, unterstrichen, doppelt unterstrichen, durchgestrichen
+  - tiefgestellt und hochgestellt
+  - Kapitälchen und Großbuchstaben
+  - Schriftfarbe und Texthervorhebungsfarbe
+  - Groß-/Kleinschreibung ändern (Umschalt+F3 wechselt reihum)
+  - alle Formatierungen löschen
+
+Neben den mitgelieferten Schriften werden alle TrueType- und
+OpenType-Schriften aus FONTS: angeboten.
+
+@{b}Absätze@{ub} (Reiter Start, Gruppe Absatz, und der Reiter Layout)
+
+  - linksbündig, zentriert, rechtsbündig, Blocksatz (Ctrl+L, E, R, J)
+  - Einzug links und rechts, Abstand vor und nach
+  - Zeilenabstand
+  - Rahmenlinien und Schattierung
+  - Zeilen- und Seitenumbruch: mit nächstem Absatz zusammenhalten,
+    Zeilen nicht trennen, Seitenumbruch davor
+  - Absatzformat zeigt alles in einem Fenster
+
+@{b}Formatvorlagen@{ub} (Reiter Start, Gruppe Formatvorlagen)
+
+Standard, Kein Abstand, Überschrift 1 bis 3 und Titel. Eine
+Formatvorlage setzt Schrift, Größe, Abstände und Farbe des ganzen
+Absatzes auf einmal, und Überschriften erscheinen im
+@{"Navigationsbereich" link View} und im
+@{"Inhaltsverzeichnis" link References}.
+
+  Ctrl+1 / 2 / 3     Überschrift 1 / 2 / 3
+  Ctrl+Umschalt+N    Standard
+
+@endnode
+
+@node Lists "Listen und Tabs"
+@{b}Listen und Tabs@{ub}
+
+@{b}Aufzählungszeichen@{ub} und @{b}Nummerierung@{ub} liegen auf dem Reiter Start.
+Listen haben neun Ebenen:
+
+  Tab              eine Ebene tiefer
+  Umschalt+Tab     eine Ebene höher
+  Ctrl+Umschalt+L  Aufzählungszeichen
+
+Return in einem leeren Listenpunkt beendet die Liste.
+
+Außerhalb von Listen und Tabellen fügt Tab ein Tabulatorzeichen ein.
+
+@endnode
+
+@node Layout "Seitenlayout"
+@{b}Seitenlayout@{ub}
+
+@{b}Reiter Layout@{ub}
+
+  Ränder           Standard, Schmal, Mittel, Breit, Office-2003-Standard
+  Ausrichtung      Hochformat oder Querformat
+  Größe            A4, Letter, A5, Legal
+  Zeilennummern    keine, fortlaufend, auf jeder Seite neu beginnen
+  Silbentrennung   automatische Silbentrennung, siehe
+                   @{"Rechtschreibung" link Spelling}
+
+@{b}Reiter Einfügen@{ub}
+
+  Leere Seite, Seitenumbruch, Deckblatt
+  Kopfzeile, Fußzeile       hineinklicken, um sie zu bearbeiten
+  Seitenzahl                oben oder unten auf der Seite
+  Seitenzahlen formatieren  1, 2, 3 / i, ii, iii / I, II, III / a, b, c /
+                            A, B, C, und die erste Nummer
+  Datum und Uhrzeit
+
+Einfügen > Andere erste Seite lässt Kopf- und Fußzeile auf der ersten
+Seite weg.
+
+@{b}Reiter Entwurf@{ub}
+
+  Wasserzeichen    VERTRAULICH, ENTWURF, NICHT KOPIEREN, DRINGEND oder
+                   eigener Text
+  Seitenfarbe      Hintergrundfarbe der Seiten
+  Seitenrahmen     ein Rahmen um jede Seite
+
+@endnode
+
+@node Tables "Tabellen"
+@{b}Tabellen@{ub}
+
+Einfügen > Tabelle zeigt ein Raster: Mit der Maus darüberfahren, um
+Zeilen und Spalten zu wählen, dann klicken.
+
+Steht die Schreibmarke in einer Tabelle, zeigt der Reiter Einfügen
+weitere Knöpfe, und das Menü Tabelle bietet:
+
+  - Oberhalb / Unterhalb / Links / Rechts einfügen
+  - Zeilen löschen, Spalten löschen, Tabelle löschen
+  - Spalten verteilen (alle Spalten gleich breit)
+  - Zellenschattierung
+  - In Text umwandeln, und Text in Tabelle umwandeln (für Text, der
+    durch Tabulatoren getrennt ist)
+
+Format > Sortieren sortiert die markierten Absätze oder die Zeilen einer
+Tabelle nach der ersten Spalte (eine fette erste Zeile bleibt oben),
+von A bis Z oder von Z bis A.
+
+Tab springt in die nächste Zelle; in der letzten Zelle hängt es eine
+Zeile an.
+
+@endnode
+
+@node Pictures "Bilder und Symbole"
+@{b}Bilder und Symbole@{ub}
+
+Einfügen > Bilder setzt ein Bild in die Textzeile. Unterstützt werden
+PNG, JPEG, GIF, BMP und IFF ILBM, auch HAM- und EHB-Bilder.
+
+Bilder werden in der DOCX-Datei mitgespeichert. Mit Original-Chipsatz
+erscheinen sie gerastert in 4 Farben; der PDF-Export enthält das
+Originalbild.
+
+Einfügen > Symbol fügt Sonderzeichen ein (der Omega-Knopf auf dem
+Reiter Einfügen). Ebenfalls im Menü Einfügen: Horizontale Linie,
+Geschütztes Leerzeichen (Ctrl+Umschalt+Leertaste) und Geschützter
+Bindestrich (Ctrl+Umschalt+-).
+
+@endnode
+
+@node References "Verweise und Links"
+@{b}Verweise und Links@{ub}
+
+@{b}Fußnoten und Endnoten@{ub} (Reiter Verweise)
+
+Fußnote einfügen setzt eine Nummer an die Schreibmarke und die Notiz
+unten auf die Seite. Doppelklick auf die Nummer bearbeitet die Notiz.
+Nächste Fußnote springt zur nächsten.
+
+@{b}Inhaltsverzeichnis@{ub}
+
+Verweise > Inhaltsverzeichnis baut es aus den Überschriften
+(Formatvorlagen Überschrift 1 bis 3). Nach Änderungen auf Tabelle
+aktualisieren klicken.
+
+@{b}Hyperlinks und Textmarken@{ub} (Reiter Einfügen)
+
+Link (Ctrl+K) fragt nach dem angezeigten Text und der Adresse.
+Ctrl+Klick auf einen Link öffnet ihn. Eine Textmarke markiert eine
+Stelle im Dokument, auf die Links zeigen können.
+
+@endnode
+
+@node Review "Überprüfen: Kommentare und Änderungen"
+@{b}Überprüfen: Kommentare und Änderungen@{ub}
+
+@{b}Kommentare@{ub} (Reiter Überprüfen)
+
+Text markieren und Neuer Kommentar klicken, dann Kommentar und Namen
+eintippen. Ein kleines Fähnchen markiert die Stelle im Text; mit
+Grafikkarte erscheinen die Kommentare als Sprechblasen neben der Seite,
+wenn Platz ist. Doppelklick auf einen Kommentar bearbeitet ihn. Zurück /
+Weiter springen zwischen ihnen, Löschen entfernt den aktuellen.
+Kommentare werden nicht gedruckt.
+
+@{b}Änderungsverfolgung@{ub}
+
+Ist die Änderungsverfolgung an, werden Einfügungen und Löschungen
+markiert statt gleich übernommen. Mit Zurück / Weiter einzeln
+Annehmen oder Ablehnen, oder alle auf einmal über das Menü Bearbeiten.
+Kommentare und Änderungen bleiben in der DOCX-Datei erhalten und
+erscheinen auch in Word.
+
+@{b}Wörter zählen@{ub} zeigt Seiten, Wörter, Zeichen mit und ohne
+Leerzeichen, Absätze und Zeilen.
+
+@endnode
+
+@node Spelling "Rechtschreibung, Silbentrennung, AutoKorrektur"
+@{b}Rechtschreibung, Silbentrennung und AutoKorrektur@{ub}
+
+@{b}Prüfung während der Eingabe@{ub}
+
+Unbekannte Wörter werden rot unterstrichen. @{b}F7@{ub} (oder Überprüfen >
+Rechtschreibung und Grammatik) prüft das Dokument ab der Schreibmarke
+Wort für Wort, mit Vorschlägen für jedes unbekannte Wort. Überprüfen >
+Rechtschreibung während der Eingabe prüfen schaltet das Unterstreichen
+aus und ein.
+
+@{b}Sprache@{ub}
+
+Überprüfen > Sprache, oder ein Klick auf die Sprache in der
+Statusleiste, legt die Sprache der Markierung oder des Dokuments fest.
+Englisch ist dabei.
+
+Für @{b}Deutsch@{ub} bietet AmiWordCraft beim ersten Bedarf an, das Wörterbuch
+herunterzuladen: igerman98 von LibreOffice (GNU GPL), etwa 4,4 MB von
+github.com. Dafür braucht es einen TCP/IP-Stack und AmiSSL v5. Das
+Wörterbuch landet in der Schublade dict und wird nur einmal geladen.
+
+@{b}Silbentrennung@{ub}
+
+Layout > Silbentrennung schaltet die automatische Silbentrennung ein.
+Trennmuster für Englisch und Deutsch sind dabei.
+
+@{b}AutoKorrektur@{ub}
+
+Kümmert sich beim Tippen um die Typografie:
+
+  "..." und '...'   typografische Anführungszeichen (in deutschem Text
+                    die deutschen)
+  (c) (r) (tm)      Copyright-, Registered- und Trademark-Zeichen
+  ...               Auslassungspunkte
+  ->                Pfeil
+  Wort - Wort       der Bindestrich wird zum Gedankenstrich
+
+Abschalten mit Überprüfen > AutoKorrektur.
+
+@endnode
+
+@node MailMerge "Seriendruck"
+@{b}Seriendruck@{ub}
+
+Einen Brief einmal schreiben und AmiWordCraft Namen und Adressen für
+jeden Empfänger einsetzen lassen.
+
+  1. Eine Liste als CSV-Datei anlegen: in der ersten Zeile die
+     Feldnamen (zum Beispiel Name,Strasse,Ort), in jeder weiteren
+     Zeile ein Empfänger.
+  2. Sendungen > Empfänger auswählen lädt die Liste.
+  3. Schreibmarke setzen und für jedes Feld auf Seriendruckfeld
+     einfügen klicken. Es erscheint im Text als «Name».
+  4. Sendungen > Fertig stellen und Seriendruck erzeugt ein neues
+     Dokument mit einem Exemplar des Briefs je Empfänger. Speichern
+     oder drucken.
+
+@endnode
+
+@node Files "Dateien: öffnen, speichern, exportieren, drucken"
+@{b}Dateien: öffnen, speichern, exportieren, drucken@{ub}
+
+Der Reiter @{b}Datei@{ub} öffnet die Backstage-Ansicht.
+
+  @{b}Start@{ub}            zuletzt verwendete Dokumente
+  @{b}Neu@{ub}              leeres Dokument, Beispieldokument oder Brief
+  @{b}Öffnen@{ub}           Word-Dokumente (.docx) und reiner Text
+  @{b}Info@{ub}             Dokumenteigenschaften: Titel und Autor
+  @{b}Speichern@{ub}        speichert als Word-Dokument (.docx)
+  @{b}Speichern unter@{ub}  speichert unter neuem Namen
+  @{b}Drucken@{ub}          druckt über printer.device mit dem Drucker aus
+                   Prefs/Printer; Anzahl der Exemplare wählbar
+  @{b}Exportieren@{ub}      speichert eine Kopie in einem anderen Format:
+                     PDF          mit eingebetteten Schriften; Text
+                                  lässt sich suchen und kopieren
+                     Nur Text     (.txt)
+                     Markdown     (.md)
+                     Rich Text    (.rtf), mit Bildern
+                     Webseite     (.html)
+
+Einfügen > Text aus Datei fügt ein anderes Dokument an der
+Schreibmarke ein.
+
+@{b}Verträglichkeit@{ub}
+
+AmiWordCraft liest und schreibt die üblichen Teile von DOCX: Text,
+Formatvorlagen, Listen, Tabellen, Bilder, Kopf- und Fußzeilen,
+Notizen, Kommentare und Änderungen. Enthält ein Dokument etwas, das
+AmiWordCraft nicht kennt, warnt es vor dem Speichern, weil dieser Teil
+verloren ginge. Dann besser unter neuem Namen speichern, damit das
+Original erhalten bleibt.
+
+@endnode
+
+@node AutoRecover "AutoWiederherstellen"
+@{b}AutoWiederherstellen@{ub}
+
+Während Sie arbeiten, legt AmiWordCraft von einem geänderten Dokument
+eine Kopie in seiner Schublade ab: ein paar Sekunden nach der letzten
+Eingabe, höchstens alle drei Minuten. Speichern, ein anderes Dokument
+öffnen und Beenden löschen sie.
+
+Stürzt der Amiga ab, bleibt die Kopie liegen. Beim nächsten Start weist
+die Statusleiste darauf hin, und Datei > Dokument wiederherstellen...
+holt sie zurück.
+
+@endnode
+
+@node View "Ansicht"
+@{b}Ansicht@{ub}
+
+  Zoom               Zoomstufe wählen, 30 bis 400 %; auch mit - und +
+                     in der Statusleiste oder Ctrl+Mausrad
+  100%, Eine Seite, Seitenbreite
+  Lineal             Lineal ein- oder ausblenden
+  Navigationsbereich die Überschriften des Dokuments; Klick springt
+                     dorthin
+  Fokus              nur das Dokument, ohne Reiter, Menüband und
+                     Lineal, zum ungestörten Schreiben; Esc beendet ihn
+  Formatierungszeichen  zeigt Leerzeichen, Tabs und Absatzenden
+                     (Ctrl+*)
+
+Mit Grafikkarte außerdem:
+
+  Hoher Kontrast     kräftigere Farben für die Bedienoberfläche
+  Dunkelmodus        dunkles Menüband und dunkler Hintergrund
+  Workbench-Fenster  siehe @{"Starten" link Starting}
+
+Mit Original-Chipsatz schaltet @{b}F1@{ub} den Flimmerfilter für
+Interlace-Modi ein und aus.
+
+@endnode
+
+@node Keys "Tastenkürzel"
+@{b}Tastenkürzel@{ub}
+
+AmiWordCraft kennt zwei Arten von Tastenkürzeln.
+
+@{b}Ctrl + Taste@{ub}, wie in Word:
+
+  Ctrl+N / O / S         neu, öffnen, speichern
+  Ctrl+Z / Y             rückgängig, wiederholen
+  Ctrl+X / C / V         ausschneiden, kopieren, einfügen
+  Ctrl+A                 alles markieren
+  Ctrl+B / I / U         fett, kursiv, unterstrichen
+  Ctrl+Umschalt+D        doppelt unterstrichen
+  Ctrl+Umschalt+A / K    Großbuchstaben, Kapitälchen
+  Ctrl+# oder Ctrl+=     tiefgestellt
+  Ctrl++                 hochgestellt
+  Ctrl+< / >             kleinere, größere Schrift
+  Ctrl+L / E / R / J     links, zentriert, rechts, Blocksatz
+  Ctrl+1 / 2 / 3         Überschrift 1 bis 3
+  Ctrl+Umschalt+N        Formatvorlage Standard
+  Ctrl+Umschalt+L        Aufzählungszeichen
+  Ctrl+F / H             suchen, ersetzen
+  Ctrl+G                 gehe zu
+  Ctrl+K                 Hyperlink
+  Ctrl+*                 Formatierungszeichen
+  Ctrl+Umschalt+Leertaste  geschütztes Leerzeichen
+  Ctrl+Umschalt+-        geschützter Bindestrich
+  Ctrl+Q                 beenden
+  Umschalt+F3            Groß-/Kleinschreibung ändern
+  F7                     Rechtschreibung
+  Tab / Umschalt+Tab     Listenebene, nächste Tabellenzelle
+  Esc                    Fokusmodus beenden, Markierung aufheben
+
+@{b}Rechte Amiga-Taste + Taste@{ub}, wie in jedem Amiga-Programm:
+
+Die Menüs zeigen diese Kürzel neben ihren Einträgen, zum Beispiel
+rechte Amiga-Taste+C für Kopieren und rechte Amiga-Taste+V für
+Einfügen.
+
+@{b}Warum die rechte Amiga-Taste?@{ub}
+
+Auf dem Amiga gehört die rechte Amiga-Taste den Programmen und ihren
+Menüs. So legt es der Amiga User Interface Style Guide fest, und die
+Shell, die Workbench und alle bekannten Programme halten sich daran.
+Die linke Amiga-Taste ist fürs System reserviert:
+
+  links Amiga+M / N      Bildschirme nach hinten / Workbench nach vorn
+  links Amiga+V / B      einen System-Requester beantworten
+
+Ein Programm, das die linke Amiga-Taste nutzt, käme diesen in die
+Quere. Wer von Windows kommt, nimmt einfach Ctrl.
+
+@endnode
+
+@node Updates "Updates"
+@{b}Updates@{ub}
+
+Ist der Amiga online, prüft AmiWordCraft beim Start, ob es auf GitHub
+eine neue Version gibt; Hilfe > Nach Updates suchen tut das auf Wunsch.
+Gibt es eine, fragt es: Installieren, Später oder Diese Version
+überspringen. Installieren lädt das Paket, prüft seine Signatur,
+spielt es in die Programmschublade ein und startet neu.
+
+Update-Pakete sind signiert; ein Paket mit falscher Signatur wird
+abgelehnt. Dafür braucht es einen TCP/IP-Stack und AmiSSL v5.
+
+Auf einem 68030 dauert der sichere Verbindungsaufbau ein paar Sekunden.
+Versionen vor 0.6.3 erreichen GitHub auf einem 68030 gar nicht: dann
+einmal 0.6.3 oder neuer von Hand installieren.
+
+Neue Versionen gibt es auch auf Aminet (text/edit/AmiWordCraft.lha) und
+auf GitHub:
+
+  https://github.com/radi7777/AmiWordCraft/releases
+
+@endnode
+
+@node Problems "Tipps und Probleme"
+@{b}Tipps und Probleme@{ub}
+
+@{b}Bild gestört oder Programm auf dem falschen Bildschirm@{ub}
+
+Aus der Shell mit SCREENMODE starten und den Bildschirmmodus neu
+wählen, oder ENVARC:AmiWordCraft/screenmode löschen.
+
+@{b}Das Fenster auf der Workbench geht nicht auf@{ub}
+
+AmiWordCraft nennt den Grund. Die Workbench braucht 15 Bit oder mehr
+auf einer Grafikkarte. Ein Tooltype oder Shell-Argument RTG oder ECS
+geht vor Ansicht > Workbench-Fenster, siehe @{"Tooltypes" link Arguments}.
+
+@{b}Schrift unscharf oder flimmert mit Original-Chipsatz@{ub}
+
+F1 schaltet den Flimmerfilter. Ein Flickerfixer oder Scandoubler gibt
+in Interlace-Modi das beste Bild.
+
+@{b}Die erste Seite dauert auf einem 68030 lange@{ub}
+
+Wird eine Schrift zum ersten Mal in einer neuen Größe verwendet, werden
+ihre Zeichen berechnet und in der Schublade fonts abgelegt. Beim
+nächsten Mal geht es schnell.
+
+@{b}Kein Update, kein deutsches Wörterbuch@{ub}
+
+Beides braucht einen laufenden TCP/IP-Stack und AmiSSL v5.
+
+@{b}Drucken tut nichts@{ub}
+
+Zuerst den Drucker in Prefs/Printer einrichten.
+
+@endnode
+
+@node About "Über AmiWordCraft"
+@{b}Über AmiWordCraft@{ub}
+
+AmiWordCraft ist eine native C-Portierung von WordCraft
+(github.com/storytold/wordcraft, MIT/Apache-2.0) für AmigaOS 3.2.
+
+Lizenz: MIT. Schriften: SIL Open Font License. Englisches Wörterbuch:
+SCOWL. Deutsches Wörterbuch: igerman98 (GNU GPL), wird auf Wunsch
+geladen. Alle Fremdbestandteile stehen in der Datei NOTICE in der
+Schublade.
+
+AmiWordCraft steht in keiner Verbindung zum WordCraft-Team.
+
+@{b}Fehler melden und Ideen@{ub}
+
+Dies ist eine Beta. Fehler bitte auf GitHub melden (Issues):
+
+  https://github.com/radi7777/AmiWordCraft
+
+Bitte dazuschreiben: Ihr Amiga (CPU, Chipsatz oder Grafikkarte), das
+Programm (AmiWordCraft oder AmiWordCraft030) und die Version aus
+Hilfe > Über.
+
+@endnode
