@@ -90,5 +90,7 @@ Textverarbeitung fuer AmigaOS 3.2 nach dem Vorbild von WordCraft:
 Menueband, Formatvorlagen, Lineale, echte Seiten, Word-Dokumente
 (.docx) und PDF-Export. AmiWordCraft030 laeuft auf einem 68030 ohne
 FPU mit ECS, AmiWordCraft auf 68040/68060/PiStorm mit Grafikkarte.
-Bedienoberflaeche auf Deutsch und Englisch. Fehler bitte auf GitHub
+Bedienoberflaeche und Anleitung (AmigaGuide) auf Deutsch und Englisch,
+deutsches Woerterbuch fuer die Rechtschreibpruefung liegt bei (GNU GPL,
+siehe dict/de). Fehler bitte auf GitHub
 melden: https://github.com/radi7777/AmiWordCraft
