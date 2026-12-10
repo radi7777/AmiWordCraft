@@ -346,6 +346,7 @@ static int app_main(int argc, char **argv)
     const char *file = NULL;
     struct IntuiMessage *im;
     ULONG t_start;
+    char args[300];                     /* Kommandozeile fuer den Neustart */
     for (i = 1; i < argc; i++) {
         if (!stricmp(argv[i], "ECS")) want = GFX_ECS;
         else if (!stricmp(argv[i], "RTG")) want = GFX_RTG;
@@ -507,9 +508,8 @@ static int app_main(int argc, char **argv)
         }
     }
     upd_shutdown();
+    args[0] = 0;
     if (upd_restart) {                  /* neue Fassung mit denselben Einstellungen starten */
-        char args[300];
-        args[0] = 0;
         if (want == GFX_ECS && !ui_mode_changed) strcat(args, "ECS ");
         if (want == GFX_RTG && !ui_mode_changed) strcat(args, "RTG ");
         if (want == GFX_WB && gfx_inwin && !ui_mode_changed) strcat(args, "WINDOW ");
@@ -520,7 +520,6 @@ static int app_main(int argc, char **argv)
             strcat(args, ui_file);
             strcat(args, "\"");
         }
-        upd_relaunch(args);
     }
     ui_menus_free();
     view_fonts_free();
@@ -531,6 +530,10 @@ static int app_main(int argc, char **argv)
     doc_free(D);
     gfx_close();
     tmr_close();
+    /* erst jetzt, wenn Bildschirm und Speicher frei sind: sonst laeuft die neue Instanz
+       neben der alten an, was auf Karten mit wenig Grafikspeicher knapp werden kann */
+    if (upd_restart)
+        upd_relaunch(args);
     return RETURN_OK;
 }
 
