@@ -366,7 +366,7 @@ static int app_main(int argc, char **argv)
     LONG want = -1, lang = -1, i;
     BOOL bm = FALSE, run = TRUE, status_dirty = FALSE, askmode = FALSE;
     ULONG modeid = INVALID_ID;
-    const char *file = NULL;
+    const char *file = NULL, *pdftest = NULL;
     struct IntuiMessage *im;
     ULONG t_start;
     char args[300];                     /* Kommandozeile fuer den Neustart */
@@ -377,6 +377,7 @@ static int app_main(int argc, char **argv)
         else if (!stricmp(argv[i], "RTG")) want = GFX_RTG;
         else if (!stricmp(argv[i], "WINDOW")) want = GFX_WB;
         else if (!stricmp(argv[i], "BENCH")) bm = TRUE;
+        else if (!stricmp(argv[i], "PDFTEST") && i + 1 < argc) pdftest = argv[++i], bm = TRUE;
         else if (!stricmp(argv[i], "SCREENMODE")) askmode = TRUE;
         else if (!stricmp(argv[i], "DE")) lang = 1;
         else if (!stricmp(argv[i], "EN")) lang = 0;
@@ -445,7 +446,10 @@ static int app_main(int argc, char **argv)
         }
         if (!bm)
             ui_recover_check();
-        if (bm) {
+        if (pdftest) {
+            printf("pdftest: %s\n", ui_pdf_test(pdftest) ? "ok" : "failed");
+            run = FALSE;
+        } else if (bm) {
             printf("start to first screen: %lu us\n", (unsigned long)(tmr_us() - t_start));
             bench();
             run = FALSE;

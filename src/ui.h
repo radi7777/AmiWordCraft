@@ -41,6 +41,7 @@ BOOL ui_save(BOOL as);
 void ui_open_file(const char *path);
 LONG ui_ask_save(void);         /* 0 = abgebrochen */
 void ui_export(LONG kind);
+BOOL ui_pdf_test(const char *path);  /* Shell: PDFTEST <datei> */
 void ui_status_msg(const char *s);      /* Statusleiste links: Meldung, NULL = normal */
 void ui_save_mode(ULONG id);            /* Bildschirmmodus merken (INVALID_ID = automatisch) */
 extern BOOL ui_mode_changed;

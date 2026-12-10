@@ -4470,6 +4470,24 @@ static UBYTE *make_pdf(LONG *len)
     return r;
 }
 
+/* Test aus der Shell: AmiWordCraft PDFTEST <datei> - PDF des Dokuments schreiben, Zeit messen */
+BOOL ui_pdf_test(const char *path)
+{
+    LONG len = 0;
+    ULONG t = tmr_us();
+    UBYTE *s;
+    printf("pdf: %ld paragraphs\n", (long)D->n);
+    fflush(stdout);
+    s = make_pdf(&len);
+    printf("pdf: %ld bytes in %lu ms\n", (long)len, (unsigned long)((tmr_us() - t) / 1000));
+    fflush(stdout);
+    if (!s)
+        return FALSE;
+    t = sys_save(path, s, len);
+    free(s);
+    return t != 0;
+}
+
 /* Exportieren: Kopie in einem anderen Format, der Dokumentname bleibt */
 void ui_export(LONG kind)
 {
