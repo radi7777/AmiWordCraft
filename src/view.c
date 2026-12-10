@@ -51,6 +51,8 @@ static FE fc[NFC];
 static LONG nfc;
 static LONG memo_s = -1, memo_a = -1;
 static Font *memo_f;
+static LONG af_s = -1, af_a = -1;      /* adv(): Schrift des zuletzt gemessenen Formats */
+static Font *af_f;                      /* NULL: Format braucht den langsamen Weg */
 
 static BOOL first_use(LONG i);
 
@@ -69,6 +71,7 @@ static Font *get_font(LONG fam, LONG var, LONG px)
         nfc = 0;
         memo_s = memo_a = -1;
         memo_f = NULL;
+        af_a = -1;
     }
     f = font_load(fontdb_file(fam, var, &fake), px);
     if (f && fake)
@@ -505,6 +508,22 @@ static LONG cm_col(void) { return gfx_mode == GFX_RTG ? GFX_RGB(0xE8A317) : C_AC
 static inline LONG adv(Para *p, LONG i, LONG x)
 {
     Glyph *g;
+    wch c = p->t[i];
+    /* schneller Weg: gewoehnliches Zeichen, Schrift je Format nur einmal suchen
+       (der 68030 braucht sonst rund 25 us je Zeichen fuer die Aufrufkette) */
+    if (c < 0xE000 && c != '\t') {
+        if (p->a[i] != af_a || p->style != af_s) {
+            const Fmt *fm = fmt_get(p->a[i]);
+            af_f = fm->fx & (FX_CAPS | FX_SMALL) ? NULL : view_font(p->style, p->a[i]);
+            af_a = p->a[i];
+            af_s = p->style;
+        }
+        if (af_f) {
+            Glyph **pg = af_f->pg[c >> 8];
+            if (pg && (g = pg[c & 255]))
+                return g->adv;
+        }
+    }
     if (IS_IMG(p->t[i])) {
         Img *im = doc_img(IMG_ID(p->t[i]));
         return im ? tw64(im->w) : 0;
@@ -567,7 +586,10 @@ static void line_metrics(Para *p, LONG l)
         desc = f->lineh - f->ascent;
     }
     for (i = s; i < e; i++) {
-        LONG v = vshift(p->style, p->a[i]);
+        LONG v;
+        if (i > s && p->a[i] == p->a[i - 1] && !IS_IMG(p->t[i]))
+            continue;                   /* gleiches Format wie davor: gleiche Hoehen (68030) */
+        v = vshift(p->style, p->a[i]);
         f = view_font(p->style, p->a[i]);
         if (IS_IMG(p->t[i])) {          /* Bild steht auf der Grundlinie */
             Img *im = doc_img(IMG_ID(p->t[i]));
@@ -1011,9 +1033,14 @@ static void dirty(LONG y0, LONG y1)
     if (y1 > dy1) dy1 = y1;
 }
 
+/* waagrechte Zusatzgrenze beim Neuzeichnen eines Zeilenstuecks (sonst ganz) */
+static LONG clx0 = 0, clx1 = 0x7FFFFFF;
 static void page_clip(void)
 {
-    gfx_clip(pagex, vtop, pagex + pagew + 2, vbot);
+    LONG x0 = pagex, x1 = pagex + pagew + 2;
+    if (clx0 > x0) x0 = clx0;
+    if (clx1 < x1) x1 = clx1;
+    gfx_clip(x0, vtop, x1, vbot);
 }
 
 /* Kommentare als Sprechblasen rechts neben der Seite (nur RTG und wenn Platz ist).
@@ -1241,6 +1268,14 @@ static LONG rev_col(UWORD at)
     return GFX_RGB(pal[(fmt_get(at)->rau + 7) & 7]);
 }
 
+/* x der Zeichen der gerade gezeichneten Zeile (spart char_x je Fehlerwort) */
+#define LXS 400
+static LONG lxs[LXS];
+static LONG lx(Para *p, LONG l, LONG off)
+{
+    off -= p->ls[l];
+    return off >= 0 && off < LXS && off <= p->ls[l + 1] - p->ls[l] ? lxs[off] : char_x(p, l, off + p->ls[l]);
+}
 static void draw_line(LONG pi, LONG l)
 {
     Para *p = D->p[pi];
@@ -1289,8 +1324,9 @@ static void draw_line(LONG pi, LONG l)
         LONG bx = textx - view_tw(300) - 2;
         if (bx > pagex && !printing && !pdf_on)
             gfx_fill(bx, y, 2, lh, paper());
+        UWORD la_ = 0xFFFF;
         for (i = p->ls[l]; i < p->ls[l + 1]; i++)
-            if (fmt_get(p->a[i])->rev) {
+            if (p->a[i] != la_ && fmt_get(la_ = p->a[i])->rev) {
                 if (bx > pagex)
                     gfx_fill(bx, y, hl > 1 ? hl : 1, lh, C_TEXT);
                 break;
@@ -1308,8 +1344,16 @@ static void draw_line(LONG pi, LONG l)
     }
     line_geom(p, l, &g);
     /* 0. Textmarker (ECS: Grau) */
-    x = g.x0;
-    for (i = p->ls[l], k = 0; i < p->ls[l + 1]; i++) {
+    {
+        UWORD la_ = 0xFFFF;
+        BOOL any = FALSE;
+        for (i = p->ls[l]; i < p->ls[l + 1] && !any; i++)
+            if (p->a[i] != la_ && fmt_get(la_ = p->a[i])->hilite)
+                any = TRUE;
+        x = g.x0;
+        i = any ? p->ls[l] : p->ls[l + 1];
+    }
+    for (k = 0; i < p->ls[l + 1]; i++) {
         LONG w = step(p, i, x, &g, &k), h = fmt_get(p->a[i])->hilite;
         if (h && !(i >= s0 && i < s1) && (i < g.end || p->t[i] != ' '))
             gfx_fill(textx + (x >> 6), y, ((x + w) >> 6) - (x >> 6), lh,
@@ -1333,13 +1377,34 @@ static void draw_line(LONG pi, LONG l)
         draw_marker(p, base);
     /* 3. Text, Unter-/Durchstreichung */
     x = g.x0;
+    {
+    /* Formatwerte je Formatlauf, nicht je Zeichen (68030) */
+    LONG r_a = -1, r_fl = 0, r_fx = 0, r_col = 0, r_bs = 0, r_mid = 0;
+    const Fmt *r_fm = NULL;
+    Font *r_f = NULL;
     for (i = p->ls[l], k = 0; i < p->ls[l + 1]; i++) {
         UWORD at = p->a[i];
         BOOL sel = i >= s0 && i < s1;
-        LONG w = step(p, i, x, &g, &k), fl = fmt_get(at)->flags, fx = fmt_get(at)->fx;
-        Font *f = cfont(p, i);
-        LONG col = sel ? C_SELTEXT : fmt_get(at)->rev ? rev_col(at) : scol(p->style, at), bs = base + vshift(p->style, at);
-        LONG mid = sel || fmt_get(at)->hilite ? -1 : smid(p->style, at);
+        if (i - p->ls[l] < LXS)
+            lxs[i - p->ls[l]] = x;      /* fuer Wellenlinie und Schreibmarke */
+        LONG w = step(p, i, x, &g, &k), fl, fx, col, bs, mid;
+        Font *f;
+        if (at != r_a) {
+            r_a = at;
+            r_fm = fmt_get(at);
+            r_fl = r_fm->flags;
+            r_fx = r_fm->fx;
+            r_f = r_fx & FX_SMALL ? NULL : cfont(p, i);
+            r_col = r_fm->rev ? rev_col(at) : scol(p->style, at);
+            r_bs = base + vshift(p->style, at);
+            r_mid = r_fm->hilite ? -1 : smid(p->style, at);
+        }
+        fl = r_fl;
+        fx = r_fx;
+        f = r_f ? r_f : cfont(p, i);
+        col = sel ? C_SELTEXT : r_col;
+        bs = r_bs;
+        mid = sel ? -1 : r_mid;
         if (IS_IMG(p->t[i])) {
             Img *im = doc_img(IMG_ID(p->t[i]));
             LONG iw = im ? view_tw(im->w) : 0, ih = im ? view_tw(im->h) : 0;
@@ -1402,11 +1467,11 @@ static void draw_line(LONG pi, LONG l)
             LONG mx = p->t[i] == ' ' && mg ? x + (w - mg->adv) / 2 : x;
             font_char(f, (textx << 6) + mx, base, mc, C_UIDIM, -1);
         }
-        if (pdf_on && fmt_get(at)->link)
-            pdf_link(textx + (x >> 6), base - f->ascent, ((x + w) >> 6) - (x >> 6), f->lineh, fmt_get(at)->link);
-        if (fmt_get(at)->rev == REV_INS && !(fl & A_UNDER))
+        if (pdf_on && r_fm->link)
+            pdf_link(textx + (x >> 6), base - f->ascent, ((x + w) >> 6) - (x >> 6), f->lineh, r_fm->link);
+        if (r_fm->rev == REV_INS && !(fl & A_UNDER))
             fl |= A_UNDER;                  /* eingefuegt: unterstrichen */
-        else if (fmt_get(at)->rev == REV_DEL)
+        else if (r_fm->rev == REV_DEL)
             fl |= A_STRIKE, fx &= ~FX_DSTRIKE;  /* geloescht: durchgestrichen */
         if ((fl & (A_UNDER | A_STRIKE)) || (fx & (FX_DUNDER | FX_DSTRIKE))) {
             LONG x0 = textx + (x >> 6), ww = ((x + w) >> 6) - (x >> 6);
@@ -1428,6 +1493,9 @@ static void draw_line(LONG pi, LONG l)
         }
         x += w;
     }
+    }
+    if (p->ls[l + 1] - p->ls[l] < LXS)
+        lxs[p->ls[l + 1] - p->ls[l]] = x;
     if (p->lhy && p->lhy[l] && p->ls[l + 1] > p->ls[l]) {  /* Trennstrich am Zeilenende */
         LONG li = p->ls[l + 1] - 1;
         UWORD at = p->a[li];
@@ -1448,8 +1516,8 @@ static void draw_line(LONG pi, LONG l)
                 continue;
             if (pi == D->caret.p && !doc_has_sel(D) && D->caret.o >= s && D->caret.o <= e)
                 continue;
-            x0 = textx + (char_x(p, l, s > ls0 ? s : ls0) >> 6);
-            x1 = textx + (char_x(p, l, e < ls1 ? e : ls1) >> 6);
+            x0 = textx + (lx(p, l, s > ls0 ? s : ls0) >> 6);
+            x1 = textx + (lx(p, l, e < ls1 ? e : ls1) >> 6);
             for (px = x0; px < x1; px += 2)     /* Zickzack, 2 Pixel je Schritt */
                 gfx_fill(px, wy + ((px - x0) >> 1 & 1) * hl, px + 2 <= x1 ? 2 : 1, hl, wc);
         }
@@ -1461,7 +1529,7 @@ static void draw_line(LONG pi, LONG l)
     }
     /* 4. Schreibmarke */
     if (!printing && !doc_has_sel(D) && pi == D->caret.p && line_of(p, D->caret.o) == l)
-        gfx_fill(textx + ((char_x(p, l, D->caret.o) + 32) >> 6), y, caretw, lh, C_TEXT);
+        gfx_fill(textx + ((lx(p, l, D->caret.o) + 32) >> 6), y, caretw, lh, C_TEXT);
 }
 
 static LONG find_para(LONG cy)
@@ -1795,6 +1863,47 @@ static void shift_below(LONG oldb, LONG newb)
     draw_area(rd, vbot);
 }
 
+/* Zeile l nur zwischen den Bildschirm-x x0..x1 neu zeichnen (68030: Glyphen sind teuer) */
+static void draw_line_part(LONG pi, LONG l, LONG x0, LONG x1)
+{
+    clx0 = x0;
+    clx1 = x1;
+    draw_line(pi, l);
+    clx0 = 0;
+    clx1 = 0x7FFFFFF;
+    page_clip();
+}
+
+/* Schreibmarke an c loeschen oder zeichnen: nur ein schmaler Streifen,
+   dazu ein Fehlerwort, dessen Wellenlinie von der Marke abhaengt */
+static void redraw_caret(Pos c)
+{
+    Para *p;
+    LONG l, s, e, k;
+    if (c.p < 0 || c.p >= D->n)
+        return;
+    p = D->p[c.p];
+    if (!p->nl)
+        return;
+    if (c.o > p->len)
+        c.o = p->len;
+    l = line_of(p, c.o);
+    s = e = c.o;
+    /* Fehlerwort an der Marke: dessen Wellenlinie haengt an der Marke */
+    for (k = 0; k + 1 < p->nsp; k += 2)
+        if (c.o >= p->sp[k] && c.o <= p->sp[k + 1]) {
+            if (p->sp[k] < s) s = p->sp[k];
+            if (p->sp[k + 1] > e) e = p->sp[k + 1];
+        }
+
+    if (p->tbl || s < p->ls[l] || e > p->ls[l + 1]) {
+        draw_line(c.p, l);
+        return;
+    }
+    draw_line_part(c.p, l, textx + (char_x(p, l, s) >> 6) - 1,
+                   textx + ((char_x(p, l, e) + 32) >> 6) + caretw + 1);
+}
+
 static void redraw_pos(Pos c)
 {
     Para *p;
@@ -1830,8 +1939,8 @@ void view_caret_moved(Pos oc, Pos oa)
     int i;
     v[0] = oa; v[1] = D->caret; v[2] = D->anchor;
     if (pos_cmp(oc, oa) == 0 && !doc_has_sel(D)) {
-        redraw_pos(oc);
-        redraw_pos(D->caret);
+        redraw_caret(oc);
+        redraw_caret(D->caret);
     } else {
         for (i = 0; i < 3; i++) {
             if (pos_cmp(v[i], lo) < 0) lo = v[i];
@@ -1916,7 +2025,15 @@ void view_changed(Pos oc, Pos oa)
                 for (l = 0; l < p->lnl; l++) {
                     LONG a = ols[l] > c.pos ? ols[l] + c.delta : ols[l];
                     LONG b = ols[l + 1] > c.pos ? ols[l + 1] + c.delta : ols[l + 1];
-                    if (a != p->ls[l] || b != p->ls[l + 1] || (ols[l] <= c.pos && c.pos <= ols[l + 1]) ||
+                    if (a == p->ls[l] && b == p->ls[l + 1] && ols[l] <= c.pos && c.pos <= ols[l + 1] &&
+                        (l == ocl || ocl < 0) && (l == ncl || ncl == ocl) && !p->tbl && !p->toc &&
+                        (p->align == AL_LEFT || (p->align == AL_JUSTIFY && l == p->lnl - 1))) {
+                        /* Zeilenumbruch gleich, linksbuendig: nur ab dem Wort an der Aenderung */
+                        LONG ws = c.pos < p->ls[l + 1] ? c.pos : p->ls[l + 1];
+                        while (ws > p->ls[l] && p->t[ws - 1] != ' ' && p->t[ws - 1] != '\t')
+                            ws--;
+                        draw_line_part(c.p0, l, textx + (char_x(p, l, ws) >> 6) - 2, 0x7FFFFFF);
+                    } else if (a != p->ls[l] || b != p->ls[l + 1] || (ols[l] <= c.pos && c.pos <= ols[l + 1]) ||
                         l == ocl || l == ncl)
                         draw_line(c.p0, l);
                 }
@@ -2219,6 +2336,7 @@ void view_geom(void)
     if (ow != textw || on != sc_num || od != sc_den || oz != view_zoom_eff) {
         memo_s = memo_a = -1;               /* Schriftgroessen haengen am Zoom */
         memo_f = NULL;
+        af_a = -1;
         img_cache_free();
         for (i = 0; i < D->n; i++)
             D->p[i]->nl = 0;
@@ -2231,6 +2349,7 @@ static void reset_fonts(void)
 {
     memo_s = memo_a = -1;
     memo_f = NULL;
+    af_a = -1;
 }
 
 /* jeden Font genau einmal (Ersatz-Eintraege teilen sich einen) */
@@ -2300,6 +2419,7 @@ static void relayout_all(void)
     LONG i;
     memo_s = memo_a = -1;
     memo_f = NULL;
+    af_a = -1;
     for (i = 0; i < D->n; i++)
         D->p[i]->nl = 0;
     maxlh = 0;

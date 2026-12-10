@@ -1404,6 +1404,11 @@ static void sb_wch(SB *s, wch c)
 {
     char b[4];
     int n = 0;
+    if (c >= 32 && c < 0x80 && c != '&' && c != '<' && c != '>' && s->n + 2 <= s->cap) {
+        s->b[s->n++] = (char)c;         /* haeufigster Fall direkt (68030) */
+        s->b[s->n] = 0;
+        return;
+    }
     if (c == '&') { sb_s(s, "&amp;"); return; }
     if (c == '<') { sb_s(s, "&lt;"); return; }
     if (c == '>') { sb_s(s, "&gt;"); return; }

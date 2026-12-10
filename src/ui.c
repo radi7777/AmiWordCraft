@@ -225,13 +225,20 @@ static void cur_state(State *s)
     }
     doc_sel(D, &a, &b);
     s->color = a.o < D->p[a.p]->len ? fmt_get(D->p[a.p]->a[a.o])->color : 0;
-    for (i = a.p; i <= b.p; i++)
+    for (i = a.p; i <= b.p; i++) {
+        LONG la = -1;                   /* je Formatlauf einmal (Alles markieren: 68030) */
         for (j = i == a.p ? a.o : 0; j < (i == b.p ? b.o : D->p[i]->len); j++) {
-            LONG pt = char_pt(D->p[i]->style, D->p[i]->a[j]), fa = fmt_get(D->p[i]->a[j])->face;
-            all &= fmt_get(D->p[i]->a[j])->flags;
+            LONG pt, fa;
+            if (D->p[i]->a[j] == la)
+                continue;
+            la = D->p[i]->a[j];
+            pt = char_pt(D->p[i]->style, la);
+            fa = fmt_get(la)->face;
+            all &= fmt_get(la)->flags;
             sz = sz < 0 || sz == pt ? pt : 0;
             fc = fc < 0 || fc == fa ? fa : 255;
         }
+    }
     s->attr = all;
     s->face = fc < 0 ? fmt_get(doc_attr_at_caret(D))->face : fc;
     s->size = sz < 0 ? char_pt(p->style, doc_attr_at_caret(D)) : sz;

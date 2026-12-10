@@ -168,7 +168,7 @@ int zipw_add(ZipW *w, const char *name, const uint8_t *d, int32_t len)
     e->crc = crc32(0, d, len);
     e->usize = len;
     memset(&s, 0, sizeof(s));
-    if (deflateInit2(&s, 6, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) != Z_OK)
+    if (deflateInit2(&s, 1, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) != Z_OK)
         return 0;
     bound = deflateBound(&s, len);
     if (!(c = malloc(bound))) {

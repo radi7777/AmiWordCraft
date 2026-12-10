@@ -248,6 +248,11 @@ static void bench(void)
     ULONG t0, t_full, t_undo, t_bold;
     LONG i;
     Pos a;
+    t0 = tmr_us();                      /* realistisch: mit fertig geladenem Woerterbuch messen */
+    proof_wait();
+    proof_poll();
+    printf("dictionary (lang %ld) ready after %lu us: %s\n", (long)proof_lang, (unsigned long)(tmr_us() - t0),
+           proof_get() ? "yes" : "no");
     t0 = tmr_us();
     ui_draw_all();
     t_full = tmr_us() - t0;
@@ -281,6 +286,56 @@ static void bench(void)
     for (i = 0; i < 10; i++)
         MEASURE(ui_key_edit(0));
     printf("enter/merge 20: avg %lu us  max %lu us\n", (unsigned long)(ui_t_sum / ui_t_n), (unsigned long)ui_t_max);
+    {   /* langes Dokument: Seite 15 bearbeiten, Scrollen, Springen */
+        LONG cur, tot;
+        view_page(&cur, &tot);
+        if (tot >= 15) {
+            LONG lh = view_font(ST_NORMAL, 0)->lineh, ph = vbot - vtop - lh;
+            printf("long doc: %ld pages, %ld paragraphs\n", (long)tot, (long)D->n);
+            t0 = tmr_us();
+            view_goto_page(15);
+            printf("goto page 15: %lu us\n", (unsigned long)(tmr_us() - t0));
+            a.p = D->caret.p + 1 < D->n ? D->caret.p + 1 : D->caret.p;
+            a.o = D->p[a.p]->len / 2;
+            ui_set_sel(a, a);
+            ui_t_sum = ui_t_max = ui_t_n = 0;
+            for (i = 0; i < 300; i++)
+                MEASURE(ui_type(txt[i % (sizeof(txt) - 1)]));
+            printf("p15 type 300:   avg %lu us  max %lu us\n", (unsigned long)(ui_t_sum / ui_t_n), (unsigned long)ui_t_max);
+            ui_t_sum = ui_t_max = ui_t_n = 0;
+            for (i = 0; i < 100; i++)
+                MEASURE(ui_key_edit(0));
+            printf("p15 bksp 100:   avg %lu us  max %lu us\n", (unsigned long)(ui_t_sum / ui_t_n), (unsigned long)ui_t_max);
+            ui_t_sum = ui_t_max = ui_t_n = 0;
+            for (i = 0; i < 10; i++)
+                MEASURE(ui_key_edit(2));
+            for (i = 0; i < 10; i++)
+                MEASURE(ui_key_edit(0));
+            printf("p15 enter/merge 20: avg %lu us  max %lu us\n", (unsigned long)(ui_t_sum / ui_t_n), (unsigned long)ui_t_max);
+            ui_t_sum = ui_t_max = ui_t_n = 0;
+            for (i = 0; i < 40; i++)
+                MEASURE(ui_move(i < 20 ? MV_UP : MV_DOWN, FALSE));
+            printf("p15 cursor 40:  avg %lu us  max %lu us\n", (unsigned long)(ui_t_sum / ui_t_n), (unsigned long)ui_t_max);
+            ui_t_sum = ui_t_max = ui_t_n = 0;
+            for (i = 0; i < 60; i++)
+                MEASURE(view_scroll_by((i < 30 ? 3 : -3) * lh));
+            printf("wheel 3 lines 60: avg %lu us  max %lu us\n", (unsigned long)(ui_t_sum / ui_t_n), (unsigned long)ui_t_max);
+            ui_t_sum = ui_t_max = ui_t_n = 0;
+            for (i = 0; i < 100; i++)
+                MEASURE(view_scroll_by(lh));
+            printf("scroll 1 line 100: avg %lu us  max %lu us\n", (unsigned long)(ui_t_sum / ui_t_n), (unsigned long)ui_t_max);
+            ui_t_sum = ui_t_max = ui_t_n = 0;
+            for (i = 0; i < 20; i++)
+                MEASURE(view_scroll_by(ph));
+            printf("page down 20:   avg %lu us  max %lu us\n", (unsigned long)(ui_t_sum / ui_t_n), (unsigned long)ui_t_max);
+            t0 = tmr_us();
+            view_goto_page(tot);
+            printf("goto last page: %lu us\n", (unsigned long)(tmr_us() - t0));
+            t0 = tmr_us();
+            view_goto_page(1);
+            printf("goto page 1:    %lu us\n", (unsigned long)(tmr_us() - t0));
+        }
+    }
     t0 = tmr_us();
     ui_run("select.all");
     ui_run("format.bold");
@@ -438,8 +493,12 @@ static int app_main(int argc, char **argv)
         run = FALSE;
     } else {
         ui_menus(gfx_screen());
-        if (file)
+        if (file) {
+            ULONG t_ = tmr_us();
             ui_open_file(file);
+            if (bm)
+                printf("open %s: %lu us (%ld paragraphs)\n", file, (unsigned long)(tmr_us() - t_), (long)D->n);
+        }
         else {
             tpl_sample(D);
             ui_draw_all();
@@ -451,7 +510,10 @@ static int app_main(int argc, char **argv)
             run = FALSE;
         } else if (bm) {
             printf("start to first screen: %lu us\n", (unsigned long)(tmr_us() - t_start));
-            bench();
+            if (D->n < 4)               /* Datei fehlt oder zu kurz: nichts zu messen */
+                printf("bench: document has only %ld paragraphs, skipped\n", (long)D->n);
+            else
+                bench();
             run = FALSE;
         } else
             upd_check(FALSE);           /* im Hintergrund; ohne Netz passiert nichts */

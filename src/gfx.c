@@ -213,22 +213,28 @@ static inline void put(LONG y, LONG wi, UWORD m, LONG c)
     if (c & 2) *p1 |= m; else *p1 &= ~m;
 }
 
-/* pat: Pixel mit Farbe c2 statt c (senkrechte Streifen, flimmern im Interlace nicht) */
+/* pat: Pixel mit Farbe c2 statt c (senkrechte Streifen, flimmern im Interlace nicht).
+   Rechteck ist schon geclippt (gfx_fill); zeilenweise mit Zeigern (68030) */
 static void ecs_fill2(LONG x0, LONG y0, LONG x1, LONG y1, LONG c, UWORD pat, LONG c2)
 {
-    LONG y, wi, w0 = x0 >> 4, w1 = (x1 - 1) >> 4;
-    for (wi = w0; wi <= w1; wi++) {
-        UWORD m = clipw(wi);
-        LONG lo = wi << 4;
-        if (x0 > lo) m &= 0xFFFF >> (x0 - lo);
-        if (x1 < lo + 16) m &= (UWORD)(0xFFFF << (lo + 16 - x1));
-        if (!m)
-            continue;
-        for (y = y0; y < y1; y++) {
-            if (m & ~pat)
-                put(y, wi, m & ~pat, c);
-            if (m & pat)
-                put(y, wi, m & pat, c2);
+    LONG y, wi, w0 = x0 >> 4, w1 = (x1 - 1) >> 4, st = bpr >> 1;
+    UWORD ml = 0xFFFF >> (x0 & 15), mr = (UWORD)(0xFFFF << (15 - ((x1 - 1) & 15)));
+    UWORD v0 = (c & 1 ? ~pat : 0) | (c2 & 1 ? pat : 0), v1 = (c & 2 ? ~pat : 0) | (c2 & 2 ? pat : 0);
+    UWORD *r0, *r1;
+    if (w0 == w1)
+        ml &= mr;
+    r0 = (UWORD *)(pl[0] + y0 * bpr);
+    r1 = (UWORD *)(pl[1] + y0 * bpr);
+    for (y = y0; y < y1; y++, r0 += st, r1 += st) {
+        r0[w0] = (r0[w0] & ~ml) | (v0 & ml);
+        r1[w0] = (r1[w0] & ~ml) | (v1 & ml);
+        if (w1 > w0) {
+            for (wi = w0 + 1; wi < w1; wi++) {
+                r0[wi] = v0;
+                r1[wi] = v1;
+            }
+            r0[w1] = (r0[w1] & ~mr) | (v0 & mr);
+            r1[w1] = (r1[w1] & ~mr) | (v1 & mr);
         }
     }
 }
@@ -260,6 +266,11 @@ static inline void ecs_row(LONG y, LONG x, ULONG mask, LONG c)
             r0[k] = (r0[k] & ~a_) | (f_ & c0) | (m_ & h0); \
             r1[k] = (r1[k] & ~a_) | (f_ & c1) | (m_ & h1); } } while (0)
 
+#define PUT1(k, F) do { UWORD f_ = (F); \
+        if (f_) { \
+            r0[k] = (r0[k] & ~f_) | (f_ & c0); \
+            r1[k] = (r1[k] & ~f_) | (f_ & c1); } } while (0)
+
 /* ein 32 Pixel breiter Streifen eines Glyphs (h+1 Zeilen) */
 static void ecs_strip(LONG x, LONG y, LONG h, LONG gw, const ULONG *mf, const ULONG *mm, LONG c, LONG mid)
 {
@@ -277,20 +288,35 @@ static void ecs_strip(LONG x, LONG y, LONG h, LONG gw, const ULONG *mf, const UL
         }
         return;
     }
-    for (j = 0; j <= h; j++) {
-        LONG yy = y + j;
-        ULONG f, m;
+    {
+        /* schneller Weg: Zeilen vorab clippen, Zeiger weiterzaehlen (68030: keine Multiplikation je Zeile) */
+        LONG j0 = cy0 > y ? cy0 - y : 0, j1 = y + h + 1 > cy1 ? cy1 - y : h + 1, st = bpr >> 1;
         UWORD *r0, *r1;
-        if (yy < cy0 || yy >= cy1)
-            continue;
-        f = mf[j];
-        m = mid >= 0 ? mm[j] : 0;
-        if (!(f | m))
-            continue;
-        r0 = (UWORD *)(pl[0] + yy * bpr) + wi;
-        r1 = (UWORD *)(pl[1] + yy * bpr) + wi;
-        {
-            ULONG fh = f >> sh, mh = m >> sh;
+        if (j0 >= j1)
+            return;
+        r0 = (UWORD *)(pl[0] + (y + j0) * bpr) + wi;
+        r1 = (UWORD *)(pl[1] + (y + j0) * bpr) + wi;
+        mf += j0;
+        if (mid < 0) {                  /* ohne Halbton (Auswahl, Ueberschriften) */
+            for (j = j0; j < j1; j++, r0 += st, r1 += st) {
+                ULONG f = *mf++, fh;
+                if (!f)
+                    continue;
+                fh = f >> sh;
+                PUT1(0, fh >> 16);
+                PUT1(1, fh);
+                if (sh)
+                    PUT1(2, f << (16 - sh));
+            }
+            return;
+        }
+        mm += j0;
+        for (j = j0; j < j1; j++, r0 += st, r1 += st) {
+            ULONG f = *mf++, m = *mm++, fh, mh;
+            if (!(f | m))
+                continue;
+            fh = f >> sh;
+            mh = m >> sh;
             PUT2(0, fh >> 16, mh >> 16);
             PUT2(1, fh, mh);
             if (sh)
@@ -411,6 +437,8 @@ void gfx_fill(LONG x, LONG y, LONG w, LONG h, LONG col)
 
 void gfx_glyph(LONG x, LONG y, Glyph *g, LONG col, LONG mid)
 {
+    if (x >= cx1 || x + g->w <= cx0 || y >= cy1 || y + g->h + 1 <= cy0)
+        return;                         /* ganz ausserhalb: nichts zu tun */
     if (gfx_mode == GFX_RTG) {
         if (g->cov)
             rtg_glyph(x, y, g, rcol(col));
