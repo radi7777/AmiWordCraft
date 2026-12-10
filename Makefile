@@ -75,6 +75,7 @@ dist: all
 	rm -rf $(B)/dist && mkdir -p $(B)/dist/AmiWordCraft/fonts
 	cp $(B)/AmiWordCraft $(B)/AmiWordCraft030 README.md AmiWordCraft.readme LICENSE NOTICE $(B)/dist/AmiWordCraft/
 	cp dist/AmiWordCraft.info dist/AmiWordCraft030.info $(B)/dist/AmiWordCraft/
+	cp docs/AmiWordCraft.guide $(B)/dist/AmiWordCraft/ && cp dist/guide.info $(B)/dist/AmiWordCraft/AmiWordCraft.guide.info
 	cp dist/drawer.info $(B)/dist/AmiWordCraft.info
 	cp $(FONTS) assets/fonts/OFL-*.txt $(B)/dist/AmiWordCraft/fonts/
 	mkdir -p $(B)/dist/AmiWordCraft/dict/en-us && cp assets/dict/en-us/* $(B)/dist/AmiWordCraft/dict/en-us/

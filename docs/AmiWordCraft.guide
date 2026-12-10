@@ -1,0 +1,662 @@
+@database AmiWordCraft.guide
+@$VER: AmiWordCraft.guide 0.6.4 (10.12.2026)
+@author radi777
+@(c) MIT licence
+@index Main
+@remark Hand-wrapped at 76 columns; no wordwrap commands, so every
+@remark AmigaGuide viewer since Workbench 2 shows it the same way.
+
+@node Main "AmiWordCraft User Guide"
+
+                          @{b}AmiWordCraft 0.6.4@{ub}
+              A word processor for AmigaOS 3.2 in the spirit
+                  of WordCraft: ribbon, styles, pages,
+                       Word documents and PDF.
+
+  @{" Introduction        " link Intro}  What AmiWordCraft is
+  @{" Installation        " link Install}  Requirements, the two programs
+  @{" Starting            " link Starting}  Screen mode, Workbench window
+  @{" Tool types & Shell  " link Arguments}  WINDOW, RTG, ECS, DE, EN ...
+  @{" The window          " link Window}  Ribbon, ruler, status bar
+  @{" Writing             " link Writing}  Typing, selecting, clipboard
+  @{" Formatting          " link Formatting}  Characters, paragraphs, styles
+  @{" Lists and tabs      " link Lists}  Bullets, numbering, levels
+  @{" Page layout         " link Layout}  Margins, headers, page numbers
+  @{" Tables              " link Tables}  Insert, edit, convert
+  @{" Pictures & symbols  " link Pictures}  PNG, JPEG, GIF, BMP, IFF
+  @{" References          " link References}  Footnotes, contents, links
+  @{" Review              " link Review}  Comments, track changes
+  @{" Spelling            " link Spelling}  Spelling, hyphenation, AutoCorrect
+  @{" Mail merge          " link MailMerge}  Letters from a CSV list
+  @{" Files               " link Files}  DOCX, export, printing
+  @{" AutoRecover         " link AutoRecover}  After a crash
+  @{" View                " link View}  Zoom, focus, dark mode
+  @{" Keyboard shortcuts  " link Keys}  Ctrl and Amiga keys
+  @{" Updates             " link Updates}  Built-in update
+  @{" Tips & problems     " link Problems}  If something goes wrong
+  @{" About               " link About}  Licence, thanks, bug reports
+
+@endnode
+
+@node Intro "Introduction"
+@{b}Introduction@{ub}
+
+AmiWordCraft is a word processor for AmigaOS 3.2. It follows WordCraft,
+a modern word processor for the web, and brings its look to the Amiga:
+a ribbon with tabs instead of long menus, styles, rulers and real pages
+on screen, just as they will be printed.
+
+Documents are saved as Microsoft Word files (.docx), so they can be
+exchanged with Word, LibreOffice and other word processors. AmiWordCraft
+also exports PDF, HTML, RTF, Markdown and plain text, and prints through
+the Amiga printer drivers.
+
+It runs on a plain 68030 with the original chipset as well as on a
+68040/68060 or PiStorm with a graphics card. The user interface is in
+English and German.
+
+AmiWordCraft is a beta: please report bugs, see @{"About" link About}.
+
+@endnode
+
+@node Install "Installation"
+@{b}Installation@{ub}
+
+Unpack the archive and drag the AmiWordCraft drawer wherever you like.
+Everything the program needs is inside the drawer: fonts, dictionaries
+and settings files. Nothing is copied to your system.
+
+@{b}Which program?@{ub}
+
+The drawer contains two programs. Start the one that fits your Amiga:
+
+  @{b}AmiWordCraft030@{ub}  68020 or 68030 without FPU, original chipset
+                   (OCS/ECS/AGA). Uses its own screen with 4 colours
+                   in any chipset mode from 640x400.
+
+  @{b}AmiWordCraft@{ub}     68040 or 68060 with FPU, or PiStorm (Emu68),
+                   with a graphics card (Picasso96 or CyberGraphX).
+                   15, 16, 24 or 32 bit, from 800x600 up to 2560x1600,
+                   on its own screen or in a window on the Workbench.
+
+@{b}Requirements@{ub}
+
+  - AmigaOS 3.2
+  - For the update check and the German dictionary download: a TCP/IP
+    stack (Roadshow, AmiTCP ...) and AmiSSL v5.
+
+@{b}The drawer@{ub}
+
+  fonts/   Source Sans 3, Source Serif 4 and JetBrains Mono. On a 68030
+           the program also keeps rendered glyphs here, so the first
+           use of a new font size is slower than later ones.
+  dict/    English spelling dictionary and hyphenation patterns. The
+           German dictionary is stored here after downloading it, see
+           @{"Spelling" link Spelling}.
+
+Settings are kept in ENVARC:AmiWordCraft/.
+
+@endnode
+
+@node Starting "Starting AmiWordCraft"
+@{b}Starting AmiWordCraft@{ub}
+
+Double-click the program icon or start it from the Shell.
+
+@{b}First start@{ub}
+
+With a graphics card and a Workbench in 15 bit or more, AmiWordCraft
+first asks whether it should open in a @{b}window on the Workbench@{ub} or
+on its @{b}own screen@{ub}. Otherwise, or if you choose your own screen, it
+shows a screen mode requester. It lists only the modes AmiWordCraft can
+use. Choose @{b}Automatic@{ub} to let the program pick one.
+
+The choice is saved and used at every start.
+
+@{b}Changing it later@{ub}
+
+  View > Screen Mode...      choose another screen mode
+  View > Workbench Window    switch between a window on the Workbench
+                             and the own screen (graphics card only)
+
+Both take effect after a restart; AmiWordCraft offers to restart at
+once. Your document is reopened if it was saved.
+
+If the window on the Workbench cannot be opened, AmiWordCraft says why
+(for example a Workbench with only 256 colours) and uses its own screen
+instead.
+
+Start options can also be given as @{"tool types or Shell arguments" link Arguments}.
+
+@endnode
+
+@node Arguments "Tool types and Shell arguments"
+@{b}Tool types and Shell arguments@{ub}
+
+The same words work as Shell arguments and as tool types in the program
+icon. The icons come without tool types; add them under Workbench
+Icons > Information if you want.
+
+  @{b}WINDOW@{ub}       open in a window on the Workbench (graphics card)
+  @{b}RTG@{ub}          own screen on the graphics card
+  @{b}ECS@{ub}          own screen with the original chipset
+  @{b}SCREENMODE@{ub}   ask for the screen mode again
+  @{b}DE@{ub}           German user interface
+  @{b}EN@{ub}           English user interface
+
+Without DE or EN the language of the Locale preferences is used.
+
+A Shell argument or tool type wins over the choice saved under View.
+Example: with the tool type WINDOW, AmiWordCraft always starts in a
+window, even after you switched to the own screen with
+View > Workbench Window. Remove the tool type to let the View setting
+decide again.
+
+From the Shell you can also give a document to open:
+
+  AmiWordCraft WINDOW Work:Letters/Offer.docx
+
+@endnode
+
+@node Window "The AmiWordCraft window"
+@{b}The AmiWordCraft window@{ub}
+
+From top to bottom:
+
+  @{b}Tabs@{ub}         File, Home, Insert, Draw, Design, Layout, References,
+               Mailings, Review, View, Help. Click one to change the
+               ribbon below. On the right: the search field.
+
+  @{b}Ribbon@{ub}       the buttons of the current tab, in groups. A button
+               shown highlighted is switched on (for example Bold or
+               Ruler).
+
+  @{b}Ruler@{ub}        shows the margins and indents of the current
+               paragraph; drag the markers to change the indents.
+
+  @{b}Page@{ub}         the document as it will be printed.
+
+  @{b}Status bar@{ub}   page, number of words, language, screen mode and
+               zoom. Click the language to change it, use - and + to
+               zoom.
+
+The @{b}File@{ub} tab opens the backstage view with New, Open, Info, Save,
+Save As, Print, Export and About; see @{"Files" link Files}.
+
+The @{b}right mouse button@{ub} shows the classic Amiga menus. They contain
+the same commands as the ribbon and show the
+@{"keyboard shortcuts" link Keys}.
+
+The Draw tab is not available in this version yet.
+
+@endnode
+
+@node Writing "Writing and editing"
+@{b}Writing and editing@{ub}
+
+Just type. Lines wrap by themselves; press Return only to start a new
+paragraph.
+
+@{b}Selecting@{ub}
+
+  - drag with the mouse
+  - double-click selects a word, triple-click the paragraph
+  - Shift+click extends the selection
+  - Shift with the cursor keys
+  - Ctrl+A selects everything
+
+@{b}Moving around@{ub}
+
+  Cursor keys          character / line
+  Ctrl+Left/Right      word
+  Ctrl+Up/Down         page up / page down
+  Alt+Left/Right       start / end of the line
+  Alt+Up/Down          start / end of the document
+  Mouse wheel          scroll; with Ctrl: zoom
+  Ctrl+G               go to a page
+
+@{b}Clipboard@{ub}
+
+Cut, Copy and Paste use the Amiga clipboard, so text can be exchanged
+with other programs. Edit > Paste Text Only drops the formatting.
+
+The @{b}Format Painter@{ub} (Home tab) copies the formatting of the selection;
+then select the text that should get it.
+
+@{b}Undo@{ub}
+
+Ctrl+Z undoes, Ctrl+Y redoes, many steps back.
+
+@{b}Find and replace@{ub}
+
+Type into the search field at the top right, or use Ctrl+F (find) and
+Ctrl+H (replace).
+
+@endnode
+
+@node Formatting "Formatting"
+@{b}Formatting@{ub}
+
+@{b}Characters@{ub} (Home tab, Font group, and the Format menu)
+
+  - font and size; Ctrl+< and Ctrl+> make the text smaller or larger
+  - bold, italic, underline, double underline, strikethrough
+  - subscript and superscript
+  - small caps and all caps
+  - font colour and highlight colour
+  - change case (Shift+F3 cycles through the cases)
+  - clear all formatting
+
+Besides the included fonts, all TrueType and OpenType fonts in FONTS:
+are listed.
+
+@{b}Paragraphs@{ub} (Home tab, Paragraph group, and the Layout tab)
+
+  - align left, centre, right, justify (Ctrl+L, E, R, J)
+  - indents left and right, space before and after
+  - line spacing
+  - borders and shading
+  - Line and Page Breaks: keep with next, keep lines together,
+    page break before
+  - Paragraph Settings opens all of it in one requester
+
+@{b}Styles@{ub} (Home tab, Styles group)
+
+Normal, No Spacing, Heading 1 to 3 and Title. A style sets font, size,
+spacing and colour of the whole paragraph in one go, and headings
+appear in the @{"navigation pane" link View} and the
+@{"table of contents" link References}.
+
+  Ctrl+1 / 2 / 3     Heading 1 / 2 / 3
+  Ctrl+Shift+N       Normal
+
+@endnode
+
+@node Lists "Lists and tabs"
+@{b}Lists and tabs@{ub}
+
+@{b}Bullets@{ub} and @{b}Numbering@{ub} are on the Home tab. Lists have nine levels:
+
+  Tab           one level down
+  Shift+Tab     one level up
+  Ctrl+Shift+L  bullets
+
+Press Return in an empty list item to end the list.
+
+Outside lists and tables, Tab inserts a tab character.
+
+@endnode
+
+@node Layout "Page layout"
+@{b}Page layout@{ub}
+
+@{b}Layout tab@{ub}
+
+  Margins        Normal, Narrow, Moderate, Wide, Office 2003 Default
+  Orientation    portrait or landscape
+  Size           A4, Letter, A5, Legal
+  Line Numbers   none, continuous, restart each page
+  Hyphenation    automatic hyphenation, see @{"Spelling" link Spelling}
+
+@{b}Insert tab@{ub}
+
+  Blank Page, Page Break, Cover Page
+  Header, Footer          click into the header or footer to edit it
+  Page Number             at the top or bottom of the page
+  Format Page Numbers     1, 2, 3 / i, ii, iii / I, II, III / a, b, c /
+                          A, B, C, and the number to start at
+  Date & Time
+
+Insert > Different First Page leaves header and footer out on the first
+page.
+
+@{b}Design tab@{ub}
+
+  Watermark      CONFIDENTIAL, DRAFT, DO NOT COPY, URGENT or your
+                 own text
+  Page Color     background colour of the pages
+  Page Borders   a frame around each page
+
+@endnode
+
+@node Tables "Tables"
+@{b}Tables@{ub}
+
+Insert > Table shows a grid: move the mouse over it to choose rows and
+columns, then click.
+
+When the cursor is in a table, the Insert tab shows more buttons, and
+the Table menu offers:
+
+  - Insert Above / Below / Left / Right
+  - Delete Rows, Delete Columns, Delete Table
+  - Distribute Columns (all columns the same width)
+  - cell shading
+  - Convert to Text, and Convert Text to Table (for text separated by
+    tabs)
+
+Format > Sort sorts the selected paragraphs, or the rows of a table by
+its first column (a bold first row stays on top), A to Z or Z to A.
+
+Tab moves to the next cell; in the last cell it adds a row.
+
+@endnode
+
+@node Pictures "Pictures and symbols"
+@{b}Pictures and symbols@{ub}
+
+Insert > Pictures places a picture in the line of text. Supported:
+PNG, JPEG, GIF, BMP and IFF ILBM, including HAM and EHB pictures.
+
+Pictures are saved inside the DOCX file. On the original chipset they
+are shown dithered in 4 colours; the PDF export contains the original
+picture.
+
+Insert > Symbol inserts special characters (the Omega button on the
+Insert tab). Also in the Insert menu: Horizontal Line, Nonbreaking
+Space (Ctrl+Shift+Space) and Nonbreaking Hyphen (Ctrl+Shift+-).
+
+@endnode
+
+@node References "References and links"
+@{b}References and links@{ub}
+
+@{b}Footnotes and endnotes@{ub} (References tab)
+
+Insert Footnote puts a number at the cursor and the note at the bottom
+of the page. Double-click the number to edit the note. Next Footnote
+jumps to the next one.
+
+@{b}Table of contents@{ub}
+
+References > Table of Contents builds it from the headings (styles
+Heading 1 to 3). After changes, click Update Table.
+
+@{b}Hyperlinks and bookmarks@{ub} (Insert tab)
+
+Link (Ctrl+K) asks for the text to display and the address. Ctrl+click
+on a link opens it. Bookmark marks a place in the document that links
+can point to.
+
+@endnode
+
+@node Review "Review: comments and track changes"
+@{b}Review: comments and track changes@{ub}
+
+@{b}Comments@{ub} (Review tab)
+
+Select text and click New Comment, then type the comment and your
+name. A small flag marks the place in the text; with a graphics card
+the comments are shown as balloons next to the page when there is room.
+Double-click a comment to edit it. Previous / Next jump between them,
+Delete removes the current one. Comments are not printed.
+
+@{b}Track Changes@{ub}
+
+When Track Changes is on, insertions and deletions are marked instead
+of being applied directly. Accept or Reject them one by one with
+Previous / Next, or all at once from the Edit menu. Comments and
+changes are kept in the DOCX file and appear in Word as well.
+
+@{b}Word Count@{ub} shows pages, words, characters with and without spaces,
+paragraphs and lines.
+
+@endnode
+
+@node Spelling "Spelling, hyphenation and AutoCorrect"
+@{b}Spelling, hyphenation and AutoCorrect@{ub}
+
+@{b}Spelling while you type@{ub}
+
+Unknown words are underlined in red. Press @{b}F7@{ub} (or Review > Spelling
+& Grammar) to check the document word by word from the cursor, with
+suggestions for each unknown word. Review > Check Spelling as You Type
+switches the underlining off and on.
+
+@{b}Language@{ub}
+
+Review > Language, or a click on the language in the status bar, sets
+the language of the selection or the document. English is included.
+
+For @{b}German@{ub}, AmiWordCraft offers to download the dictionary the first
+time it is needed: igerman98 from LibreOffice (GNU GPL), about 4.4 MB
+from github.com. It needs a TCP/IP stack and AmiSSL v5 and is stored
+in the dict drawer, so it is only downloaded once.
+
+@{b}Hyphenation@{ub}
+
+Layout > Hyphenation switches automatic hyphenation on. Patterns for
+English and German are included.
+
+@{b}AutoCorrect@{ub}
+
+Takes care of typography while you type:
+
+  "..." and '...'   typographic quotes (German style in German text)
+  (c) (r) (tm)      copyright, registered and trademark signs
+  ...               ellipsis
+  ->                arrow
+  word - word       the hyphen becomes a dash
+
+Switch it off with Review > AutoCorrect.
+
+@endnode
+
+@node MailMerge "Mail merge"
+@{b}Mail merge@{ub}
+
+Create a letter once and let AmiWordCraft fill in names and addresses
+for every recipient.
+
+  1. Prepare a list as a CSV file: the first line holds the field
+     names (for example Name,Street,City), every further line one
+     recipient.
+  2. Mailings > Select Recipients loads the list.
+  3. Place the cursor and click Insert Merge Field for each field. It
+     appears in the text as «Name».
+  4. Mailings > Finish & Merge creates a new document with one copy of
+     the letter for each recipient. Save or print it.
+
+@endnode
+
+@node Files "Files: open, save, export, print"
+@{b}Files: open, save, export, print@{ub}
+
+Click the @{b}File@{ub} tab for the backstage view.
+
+  @{b}Home@{ub}      recently used documents
+  @{b}New@{ub}       blank document, sample document or letter template
+  @{b}Open@{ub}      Word documents (.docx) and plain text
+  @{b}Info@{ub}      document properties: title and author
+  @{b}Save@{ub}      saves as Word document (.docx)
+  @{b}Save As@{ub}   saves under a new name
+  @{b}Print@{ub}     prints through printer.device with the printer set in
+            Prefs/Printer; choose the number of copies
+  @{b}Export@{ub}    saves a copy in another format:
+              PDF          with the fonts embedded; text can be
+                           searched and copied
+              Plain text   (.txt)
+              Markdown     (.md)
+              Rich Text    (.rtf), with pictures
+              Web page     (.html)
+
+Insert > Text from File inserts another document at the cursor.
+
+@{b}Compatibility@{ub}
+
+AmiWordCraft reads and writes the common parts of DOCX: text, styles,
+lists, tables, pictures, headers and footers, notes, comments and
+tracked changes. If a document contains something AmiWordCraft does not
+know, it warns before saving, because that part would be lost. Save
+under a new name in that case to keep the original.
+
+@endnode
+
+@node AutoRecover "AutoRecover"
+@{b}AutoRecover@{ub}
+
+While you work, AmiWordCraft keeps a copy of a changed document in its
+drawer: a few seconds after you stop typing, at most every three
+minutes. Saving, opening another document and quitting delete it.
+
+If the Amiga crashes, the copy remains. At the next start the status
+bar points to it, and File > Restore Unsaved Document brings it back.
+
+@endnode
+
+@node View "View"
+@{b}View@{ub}
+
+  Zoom            choose a zoom level, 30 to 400 %; also with the
+                  - and + in the status bar or Ctrl+mouse wheel
+  100%, One Page, Page Width
+  Ruler           show or hide the ruler
+  Navigation Pane the headings of the document; click one to jump to
+                  it
+  Focus           only the document, without tabs, ribbon and ruler,
+                  for writing without distractions; Esc leaves it
+  Formatting Marks  shows spaces, tabs and paragraph ends (Ctrl+*)
+
+With a graphics card also:
+
+  High Contrast   stronger colours for the user interface
+  Dark Mode       dark ribbon and background
+  Workbench Window  see @{"Starting" link Starting}
+
+On the original chipset, @{b}F1@{ub} switches the deflicker filter for
+interlaced screen modes on and off.
+
+@endnode
+
+@node Keys "Keyboard shortcuts"
+@{b}Keyboard shortcuts@{ub}
+
+AmiWordCraft understands two kinds of shortcuts.
+
+@{b}Ctrl + key@{ub}, as in Word:
+
+  Ctrl+N / O / S        new, open, save
+  Ctrl+Z / Y            undo, redo
+  Ctrl+X / C / V        cut, copy, paste
+  Ctrl+A                select all
+  Ctrl+B / I / U        bold, italic, underline
+  Ctrl+Shift+D          double underline
+  Ctrl+Shift+A / K      all caps, small caps
+  Ctrl+# or Ctrl+=      subscript
+  Ctrl++                superscript
+  Ctrl+< / >            smaller, larger font
+  Ctrl+L / E / R / J    left, centred, right, justified
+  Ctrl+1 / 2 / 3        heading 1 to 3
+  Ctrl+Shift+N          normal style
+  Ctrl+Shift+L          bullets
+  Ctrl+F / H            find, replace
+  Ctrl+G                go to
+  Ctrl+K                hyperlink
+  Ctrl+*                formatting marks
+  Ctrl+Shift+Space      nonbreaking space
+  Ctrl+Shift+-          nonbreaking hyphen
+  Ctrl+Q                quit
+  Shift+F3              change case
+  F7                    spelling
+  Tab / Shift+Tab       list level, next table cell
+  Esc                   leave focus mode, remove the selection
+
+@{b}Right Amiga + key@{ub}, as in every Amiga program:
+
+The menus show these shortcuts next to their items, for example
+Right Amiga+C for Copy and Right Amiga+V for Paste.
+
+@{b}Why the right Amiga key?@{ub}
+
+On the Amiga the right Amiga key belongs to the programs and their
+menus. That is the rule of the Amiga User Interface Style Guide, and
+the Shell, Workbench and all well-known programs follow it. The left
+Amiga key is reserved for the system:
+
+  Left Amiga+M / N      screens to the back / Workbench to the front
+  Left Amiga+V / B      answer a system requester
+
+A program that used the left Amiga key would get in the way of these.
+If you come from Windows, simply use Ctrl.
+
+@endnode
+
+@node Updates "Updates"
+@{b}Updates@{ub}
+
+When the Amiga is online, AmiWordCraft checks at the start whether a
+new version is on GitHub, and Help > Check for Updates does it on
+request. If there is one, it asks: Install, Later or Skip This Version.
+Install downloads the package, checks its signature, installs it into
+the program drawer and restarts.
+
+Update packages are signed; a package with a wrong signature is
+refused. This needs a TCP/IP stack and AmiSSL v5.
+
+On a 68030 the secure connection takes a few seconds. Versions before
+0.6.3 cannot reach GitHub on a 68030 at all: install 0.6.3 or later by
+hand once.
+
+New versions are also on Aminet (text/edit/AmiWordCraft.lha) and on
+GitHub:
+
+  https://github.com/radi7777/AmiWordCraft/releases
+
+@endnode
+
+@node Problems "Tips and problems"
+@{b}Tips and problems@{ub}
+
+@{b}The screen is garbled or the program starts on the wrong screen@{ub}
+
+Start it from the Shell with SCREENMODE to choose the screen mode again,
+or delete ENVARC:AmiWordCraft/screenmode.
+
+@{b}The window on the Workbench does not open@{ub}
+
+AmiWordCraft shows the reason. The Workbench needs 15 bit or more on a
+graphics card. A tool type or Shell argument RTG or ECS wins over
+View > Workbench Window, see @{"Tool types" link Arguments}.
+
+@{b}Text looks blurred or flickers on the original chipset@{ub}
+
+F1 switches the deflicker filter. A flicker fixer or a scan doubler
+gives the best picture in interlaced modes.
+
+@{b}The first page takes long on a 68030@{ub}
+
+The first time a font is used in a new size, its letters are rendered
+and then kept in the fonts drawer. The next time it is fast.
+
+@{b}No update, no German dictionary@{ub}
+
+Both need a running TCP/IP stack and AmiSSL v5.
+
+@{b}Printing does nothing@{ub}
+
+Set up the printer in Prefs/Printer first.
+
+@endnode
+
+@node About "About AmiWordCraft"
+@{b}About AmiWordCraft@{ub}
+
+AmiWordCraft is a native C port of WordCraft
+(github.com/storytold/wordcraft, MIT/Apache-2.0) for AmigaOS 3.2.
+
+Licence: MIT. Fonts: SIL Open Font License. English dictionary: SCOWL.
+German dictionary: igerman98 (GNU GPL), downloaded on request. All
+third-party components are listed in the file NOTICE in the drawer.
+
+AmiWordCraft is not affiliated with the WordCraft team.
+
+@{b}Bug reports and ideas@{ub}
+
+This is a beta. Please report bugs on GitHub (Issues):
+
+  https://github.com/radi7777/AmiWordCraft
+
+Please mention your Amiga (CPU, chipset or graphics card), the program
+(AmiWordCraft or AmiWordCraft030) and the version from Help > About.
+
+@endnode

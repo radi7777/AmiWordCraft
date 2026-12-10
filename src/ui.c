@@ -15,6 +15,7 @@
 #include <proto/gadtools.h>
 #include <proto/locale.h>
 #include <proto/dos.h>
+#include <dos/dostags.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -746,10 +747,12 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         grp_end(&x, N_("Zoom"));
         break;
     case TAB_HELP:
-        w = text_btn(fui, x, r1, T("Help"), "help.help", FALSE, FALSE);
-        gw = text_btn(fui, x, r2, T("About"), "help.about", FALSE, FALSE);
+        w = text_btn(fui, x, r1, T("User Guide"), "help.guide", FALSE, FALSE);
+        gw = text_btn(fui, x, r2, T("Keyboard Shortcuts"), "help.help", FALSE, FALSE);
         x = w > gw ? w : gw;
-        x = text_btn(fui, x + 4, r1, T("Check for Updates"), "help.checkUpdates", FALSE, FALSE);
+        w = text_btn(fui, x + 4, r1, T("Check for Updates"), "help.checkUpdates", FALSE, FALSE);
+        gw = text_btn(fui, x + 4, r2, T("About"), "help.about", FALSE, FALSE);
+        x = w > gw ? w : gw;
         grp_end(&x, N_("Help"));
         break;
     default:
@@ -4650,6 +4653,7 @@ static void cmd_help(void)
         N_("Ctrl+*: formatting marks"), N_("Tab / Shift+Tab: list level"),
         N_("Double click on a note or comment: edit it"),
         N_("Right mouse button: menus"), N_("Ctrl+Q: quit"),
+        N_("Right Amiga + key: the shortcuts shown in the menus"),
     };
     char b[1024];
     LONG i;
@@ -4663,6 +4667,33 @@ static void cmd_help(void)
     }
     sys_ask(b, "OK", NULL, NULL);
 }
+/* Anleitung im AmigaGuide-Format mit MultiView, ohne auf das Schliessen zu warten */
+static void cmd_guide(void)
+{
+    char path[300], cmd[400];
+    const char *name = lang_de ? "AmiWordCraft_DE.guide" : "AmiWordCraft.guide";
+    BPTR l, in, out;
+    strcpy(path, "PROGDIR:");
+    strcat(path, name);
+    if (!(l = Lock((STRPTR)path, ACCESS_READ))) {
+        strcpy(path, "PROGDIR:AmiWordCraft.guide");
+        l = Lock((STRPTR)path, ACCESS_READ);
+    }
+    if (!l || !NameFromLock(l, (STRPTR)path, sizeof(path))) {
+        if (l) UnLock(l);
+        sys_ask(T("The user guide AmiWordCraft.guide was not found\nin the program drawer."), "OK", NULL, NULL);
+        return;
+    }
+    UnLock(l);
+    sprintf(cmd, "SYS:Utilities/MultiView \"%s\"", path);
+    in = Open((STRPTR)"NIL:", MODE_OLDFILE);
+    out = Open((STRPTR)"NIL:", MODE_NEWFILE);
+    if (!in || !out || SystemTags((STRPTR)cmd, SYS_Input, in, SYS_Output, out, SYS_Asynch, TRUE, TAG_DONE) == -1) {
+        if (in) Close(in);
+        if (out) Close(out);
+        sys_ask(T("MultiView could not be started."), "OK", NULL, NULL);
+    }
+}
 static void cmd_about(void) { bs_start = 1; bs_run(); }
 
 static void cmd_quit(void)
@@ -4675,7 +4706,7 @@ static void cmd_quit(void)
 
 static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "file.new", cmd_new }, { "file.open", cmd_open }, { "file.save", cmd_save },
-    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "file.recover", cmd_recover }, { "help.checkUpdates", cmd_updates }, { "help.help", cmd_help }, { "review.autoCorrect", cmd_autocorr }, { "review.trackChanges", cmd_track }, { "review.accept", cmd_rev_accept }, { "review.reject", cmd_rev_reject }, { "review.nextChange", cmd_rev_next }, { "review.previousChange", cmd_rev_prev }, { "layout.hyphenation", cmd_hyphenation }, { "help.about", cmd_about },
+    { "file.saveAs", cmd_saveas }, { "file.exit", cmd_quit }, { "file.recover", cmd_recover }, { "help.checkUpdates", cmd_updates }, { "help.help", cmd_help }, { "help.guide", cmd_guide }, { "review.autoCorrect", cmd_autocorr }, { "review.trackChanges", cmd_track }, { "review.accept", cmd_rev_accept }, { "review.reject", cmd_rev_reject }, { "review.nextChange", cmd_rev_next }, { "review.previousChange", cmd_rev_prev }, { "layout.hyphenation", cmd_hyphenation }, { "help.about", cmd_about },
     { "edit.undo", cmd_undo }, { "edit.redo", cmd_redo },
     { "edit.cut", cmd_cut }, { "edit.copy", cmd_copy }, { "edit.paste", cmd_paste },
     { "select.all", cmd_selall },
@@ -4918,7 +4949,8 @@ BOOL ui_menus(struct Screen *scr)
     if (gfx_inwin || (gfx_mode == GFX_RTG && gfx_wb_ok()))
         nmadd(NM_ITEM, L1(T("Workbench Window")), 0, "view.wbWindow");
     nmadd(NM_TITLE, L1(T("Help")), 0, 0);
-    nmadd(NM_ITEM, L1(T("Help")), 0, "help.help");
+    nmadd(NM_ITEM, L1(T("User Guide")), 0, "help.guide");
+    nmadd(NM_ITEM, L1(T("Keyboard Shortcuts")), 0, "help.help");
     nmadd(NM_ITEM, L1(T("About")), 0, "help.about");
     nmadd(NM_ITEM, L1(T("Check for Updates...")), 0, "help.checkUpdates");
     if (!(vi = GetVisualInfoA(scr, NULL)   /* Varargs-Form: 27 s beim ersten Aufruf auf dem 030 */))

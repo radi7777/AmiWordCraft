@@ -130,3 +130,7 @@
 	Open AmiWordCraft in a window on the Workbench or on its own screen?	AmiWordCraft in einem Fenster auf der Workbench oder auf einem eigenen Bildschirm öffnen?
 	The change is used after a restart.\nRestart AmiWordCraft now?	Die Änderung gilt nach einem Neustart.\nAmiWordCraft jetzt neu starten?
 	The window on the Workbench could not be opened:\n%s\nAmiWordCraft uses its own screen instead.	Das Fenster auf der Workbench ließ sich nicht öffnen:\n%s\nAmiWordCraft nutzt stattdessen einen eigenen Bildschirm.
+	User Guide	Anleitung
+	Right Amiga + key: the shortcuts shown in the menus	Rechte Amiga-Taste + Taste: die Kürzel aus den Menüs
+	The user guide AmiWordCraft.guide was not found\nin the program drawer.	Die Anleitung AmiWordCraft.guide fehlt\nin der Programmschublade.
+	MultiView could not be started.	MultiView ließ sich nicht starten.
