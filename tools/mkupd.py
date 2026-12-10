@@ -2,15 +2,19 @@
 """Update-Paket AmiWordCraft.upd fuer den eingebauten Updater (src/update.c) bauen.
 
 Aufruf: tools/mkupd.py <ausgabe.upd>   (im Projektverzeichnis, nach make; besser: make upd)
-Enthaelt beide Programme, LICENSE, NOTICE und README - nicht Icons und Schriften,
-damit eigene Icon-Positionen und Tooltypes erhalten bleiben.
+Enthaelt beide Programme, LICENSE, NOTICE, README, Schriften, englisches Woerterbuch
+und die Anleitungen mit Icons. Programm-Icons nicht, damit eigene Lage und Tooltypes
+bleiben; die Anleitungs-Icons legt der Updater ab 0.6.5 nur an, wenn sie fehlen.
 Signiert wird mit build/updsign und dem geheimen Schluessel
 ~/.amiwordcraft/upd_sign.key (nie ins Repo).
 """
 import os, subprocess, sys, zlib
 
 files = [("AmiWordCraft", "build/AmiWordCraft"), ("AmiWordCraft030", "build/AmiWordCraft030"),
-         ("LICENSE", "LICENSE"), ("NOTICE", "NOTICE"), ("README.md", "README.md")]
+         ("LICENSE", "LICENSE"), ("NOTICE", "NOTICE"), ("README.md", "README.md"),
+         ("AmiWordCraft.guide", "docs/AmiWordCraft.guide"), ("AmiWordCraft_DE.guide", "docs/AmiWordCraft_DE.guide"),
+         # Icons der Anleitungen: der Updater ab 0.6.5 legt ein .info nur an, wenn es noch fehlt
+         ("AmiWordCraft.guide.info", "dist/guide.info"), ("AmiWordCraft_DE.guide.info", "dist/guide.info")]
 # Schriften und englisches Woerterbuch (Deutsch laedt die App selbst, GPL)
 for d, pat in (("assets/fonts", (".ttf", ".txt")), ("assets/dict/en-us", ("",))):
     for f in sorted(os.listdir(d)):

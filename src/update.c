@@ -345,6 +345,14 @@ static BOOL install(const UBYTE *data, LONG len, char *err, BOOL dry)
         }
         strcpy(path, dir);
         AddPart((STRPTR)path, (STRPTR)name, sizeof(path) - 8);
+        if (strlen(name) > 5 && !stricmp(name + strlen(name) - 5, ".info")) {
+            BPTR l = Lock((STRPTR)path, ACCESS_READ);
+            if (l) {                    /* Icon schon da: Lage und Tooltypes des Nutzers behalten */
+                UnLock(l);
+                free(out);
+                continue;
+            }
+        }
         {                               /* Unterverzeichnisse bei Bedarf anlegen, Ebene fuer Ebene */
             char *slash;
             for (slash = strchr(name, '/'); slash; slash = strchr(slash + 1, '/')) {
