@@ -23,7 +23,7 @@ Unpack it and drag the AmiWordCraft drawer where you like.
 - Character formats (font, bold, italic, underline, strikethrough, sub-/superscript, size, colour, highlight), clear formatting, change case, styles (Normal, No Spacing, Heading 1–3, Title), alignment, indents, spacing, line spacing, formatting marks
 - Fonts: Source Sans 3, Source Serif 4 and JetBrains Mono are included; TrueType/OpenType fonts in `FONTS:` are listed too
 - Bullets and numbering up to nine levels, tabs, page breaks, pages with margins and page numbers (A4 by default; other sizes and landscape come from opened documents)
-- Spelling: errors are underlined while you type, F7 (Review > Spelling & Grammar) steps through them with suggestions, ignore and add to dictionary; choose the language in the Review tab or by clicking it in the status bar. English (SCOWL) is included; the German dictionary (LibreOffice/igerman98, GPL) is downloaded on request and checked against its SHA-256
+- Spelling: errors are underlined while you type, F7 (Review > Spelling & Grammar) steps through them with suggestions, ignore and add to dictionary; choose the language in the Review tab or by clicking it in the status bar. English (SCOWL) and German (LibreOffice/igerman98, GNU GPL v2/v3, see `assets/dict/de/SOURCE.txt`) are included; if the German one is missing, it is downloaded on request and checked against its SHA-256
 - PDF export (File > Export): real text with embedded font subsets, pictures, tables; searchable and copyable
 - Pictures (PNG, JPEG, GIF, BMP, IFF ILBM) in line with text: Insert > Pictures, read and written in DOCX, exported to RTF; dithered on ECS
 - Tables: insert from a grid, Tab to the next cell, insert/delete rows and columns; read and written in DOCX, exported to Markdown, RTF and text
@@ -42,7 +42,7 @@ Needs the [bebbo m68k-amigaos-gcc](https://github.com/bebbo/amiga-gcc) toolchain
     make check    # the 030 build must not contain FPU instructions
 
 `make` also puts the fonts into `build/fonts`. Copy the program together with that `fonts` drawer
-and the `dict` drawer from `assets/dict` (English spelling dictionary).
+and the `dict` drawer from `assets/dict` (English and German spelling dictionaries).
 The user guide is in AmigaGuide format, English and German (`docs/`, Help > User Guide in the program).
 Start with `DE` or `EN` to choose the language; without it the system locale is used.
 On the first start AmiWordCraft asks for the screen mode (only modes it can use are listed);
@@ -55,7 +55,7 @@ Shell arguments they override the choice saved under View.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Third-party components and upstream data are listed in [NOTICE](NOTICE).
+MIT, see [LICENSE](LICENSE). The German spelling dictionary in `assets/dict/de` is a separate work under the GNU GPL v2 or v3 (see `assets/dict/de/SOURCE.txt`). Third-party components and upstream data are listed in [NOTICE](NOTICE).
 AmiWordCraft is not affiliated with the WordCraft / ArtCraft team.
 
 ---

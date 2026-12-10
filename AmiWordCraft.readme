@@ -47,8 +47,8 @@ Features
   (also HAM and EHB); dithered on ECS
 - Footnotes, endnotes, comments, bookmarks, hyperlinks, table of
   contents, track changes, mail merge from CSV
-- Spelling while you type, suggestions (F7); English included, German
-  dictionary downloaded on request; automatic hyphenation; AutoCorrect
+- Spelling while you type, suggestions (F7); English and German
+  dictionaries included; automatic hyphenation; AutoCorrect
 - Word documents (.docx) open and save; export to PDF (embedded font
   subsets, searchable), HTML, RTF, Markdown and plain text
 - Printing through printer.device (any printer driver)
@@ -74,13 +74,14 @@ the Workbench), RTG or ECS (own screen), SCREENMODE (ask for the screen
 mode), DE or EN (language). They work like the Shell arguments of the
 same name and override the choice saved under View.
 
-For the update check and the German dictionary download: a TCP/IP
-stack and AmiSSL v5.
+For the update check: a TCP/IP stack and AmiSSL v5.
 
 Licence
 -------
-MIT. Fonts: SIL Open Font License. Third-party components are listed
-in NOTICE in the archive. AmiWordCraft is not affiliated with the
+MIT. Fonts: SIL Open Font License. The German spelling dictionary
+(igerman98, dict/de) is a separate work under the GNU GPL v2 or v3;
+licence texts and source are in dict/de. Third-party components are
+listed in NOTICE in the archive. AmiWordCraft is not affiliated with the
 WordCraft team.
 
 Deutsch

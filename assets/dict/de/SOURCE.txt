@@ -1,0 +1,38 @@
+German spelling dictionary - licence and source
+===============================================
+
+spelling.aff, spelling.dic and README_de_DE_frami.txt in this drawer are
+the German Hunspell dictionary de_DE_frami (igerman98 by Bjoern Jacke,
+extension by Franz Michael Baumann), unmodified except for the file names
+(de_DE_frami.aff -> spelling.aff, de_DE_frami.dic -> spelling.dic).
+
+Licence: GNU General Public License, version 2 or version 3, at your
+choice. Both texts are included: COPYING-GPL-2.0.txt, COPYING-GPL-3.0.txt.
+The dictionary is a separate work; AmiWordCraft itself is MIT licensed and
+only reads these files.
+
+Source: the files are distributed by LibreOffice in this form, and this is
+the form in which they are maintained and edited. The exact revision used:
+
+  https://github.com/LibreOffice/dictionaries/tree/4f1df64b2e8e14751aa7c2205d170ca016071315/de
+
+A copy is kept in the AmiWordCraft repository, so it stays available as
+long as AmiWordCraft is distributed:
+
+  https://github.com/radi7777/AmiWordCraft/tree/main/assets/dict/de
+
+igerman98 (the word lists the dictionary is built from):
+
+  https://www.j3e.de/ispell/igerman98/
+
+hyphenation.pat is not part of this: German TeX hyphenation patterns,
+MIT licence, see the notice in its header.
+
+
+Deutsch
+-------
+spelling.aff, spelling.dic und README_de_DE_frami.txt sind das deutsche
+Hunspell-Woerterbuch de_DE_frami (igerman98), unveraendert bis auf die
+Dateinamen. Lizenz: GNU GPL Version 2 oder 3 (Texte liegen bei). Quelle:
+LibreOffice (Adresse oben), eine Kopie liegt im AmiWordCraft-Repository.
+AmiWordCraft selbst steht unter der MIT-Lizenz und liest die Dateien nur.

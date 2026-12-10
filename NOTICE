@@ -29,6 +29,9 @@ Third-party components:
   MIT License, notice in the file header;
   assets/dict/en-us/hyphenation.pat - DesignCraft US English patterns trained from the Moby
   Hyphenator II word list (Grady Ward), Public Domain (CC0-1.0)
-- The German spelling dictionary is not part of AmiWordCraft: on request the program downloads
-  de_DE_frami (igerman98 by Björn Jacke, LibreOffice dictionaries, GNU GPL v2/v3) together with
-  its README into PROGDIR:dict/de/
+- German spelling dictionary (assets/dict/de/spelling.aff, spelling.dic, README_de_DE_frami.txt):
+  de_DE_frami (igerman98 by Björn Jacke, extension by Franz Michael Baumann) from the LibreOffice
+  dictionaries, unmodified except for the file names - GNU GPL version 2 or 3. It is a separate
+  work, distributed alongside AmiWordCraft (mere aggregation); AmiWordCraft only reads it.
+  Licence texts, source and revision: assets/dict/de/SOURCE.txt, COPYING-GPL-2.0.txt,
+  COPYING-GPL-3.0.txt. If the files are missing, the program can download them again.

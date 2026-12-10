@@ -82,17 +82,17 @@ The drawer contains two programs. Start the one that fits your Amiga:
 @{b}Requirements@{ub}
 
   - AmigaOS 3.2
-  - For the update check and the German dictionary download: a TCP/IP
-    stack (Roadshow, AmiTCP ...) and AmiSSL v5.
+  - For the update check: a TCP/IP stack (Roadshow, AmiTCP ...) and
+    AmiSSL v5.
 
 @{b}The drawer@{ub}
 
   fonts/   Source Sans 3, Source Serif 4 and JetBrains Mono. On a 68030
            the program also keeps rendered glyphs here, so the first
            use of a new font size is slower than later ones.
-  dict/    English spelling dictionary and hyphenation patterns. The
-           German dictionary is stored here after downloading it, see
-           @{"Spelling" link Spelling}.
+  dict/    Spelling dictionaries (English and German) and hyphenation
+           patterns. The German dictionary is GNU GPL licensed, see
+           dict/de/SOURCE.txt.
 
 Settings are kept in ENVARC:AmiWordCraft/.
 
@@ -416,12 +416,11 @@ switches the underlining off and on.
 @{b}Language@{ub}
 
 Review > Language, or a click on the language in the status bar, sets
-the language of the selection or the document. English is included.
-
-For @{b}German@{ub}, AmiWordCraft offers to download the dictionary the first
-time it is needed: igerman98 from LibreOffice (GNU GPL), about 4.4 MB
-from github.com. It needs a TCP/IP stack and AmiSSL v5 and is stored
-in the dict drawer, so it is only downloaded once.
+the language of the selection or the document. English and German
+are included. The German dictionary is igerman98 from LibreOffice
+(GNU GPL). If the dict/de drawer has been deleted, AmiWordCraft offers
+to download the dictionary again (about 4.4 MB from github.com, needs
+a TCP/IP stack and AmiSSL v5).
 
 @{b}Hyphenation@{ub}
 
@@ -626,9 +625,9 @@ interlace such as Multiscan or DblPAL helps too (View > Screen Mode).
 The first time a font is used in a new size, its letters are rendered
 and then kept in the fonts drawer. The next time it is fast.
 
-@{b}No update, no German dictionary@{ub}
+@{b}No update@{ub}
 
-Both need a running TCP/IP stack and AmiSSL v5.
+The update check needs a running TCP/IP stack and AmiSSL v5.
 
 @{b}Printing does nothing@{ub}
 
@@ -643,7 +642,7 @@ AmiWordCraft is a native C port of WordCraft
 (github.com/storytold/wordcraft, MIT/Apache-2.0) for AmigaOS 3.2.
 
 Licence: MIT. Fonts: SIL Open Font License. English dictionary: SCOWL.
-German dictionary: igerman98 (GNU GPL), downloaded on request. All
+German dictionary: igerman98 (GNU GPL, see dict/de/SOURCE.txt). All
 third-party components are listed in the file NOTICE in the drawer.
 
 AmiWordCraft is not affiliated with the WordCraft team.

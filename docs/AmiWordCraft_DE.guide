@@ -85,8 +85,8 @@ In der Schublade liegen zwei Programme. Starten Sie das passende:
 @{b}Voraussetzungen@{ub}
 
   - AmigaOS 3.2
-  - Für die Update-Prüfung und das Laden des deutschen Wörterbuchs:
-    ein TCP/IP-Stack (Roadshow, AmiTCP ...) und AmiSSL v5.
+  - Für die Update-Prüfung: ein TCP/IP-Stack (Roadshow, AmiTCP ...)
+    und AmiSSL v5.
 
 @{b}Die Schublade@{ub}
 
@@ -94,9 +94,9 @@ In der Schublade liegen zwei Programme. Starten Sie das passende:
            68030 legt das Programm hier auch fertig berechnete Zeichen
            ab, darum ist die erste Verwendung einer neuen Schriftgröße
            langsamer als die folgenden.
-  dict/    Englisches Wörterbuch und Trennmuster. Das deutsche
-           Wörterbuch landet nach dem Herunterladen ebenfalls hier,
-           siehe @{"Rechtschreibung" link Spelling}.
+  dict/    Wörterbücher (Englisch und Deutsch) und Trennmuster. Das
+           deutsche Wörterbuch steht unter der GNU GPL, siehe
+           dict/de/SOURCE.txt.
 
 Einstellungen stehen in ENVARC:AmiWordCraft/.
 
@@ -437,12 +437,10 @@ aus und ein.
 
 Überprüfen > Sprache, oder ein Klick auf die Sprache in der
 Statusleiste, legt die Sprache der Markierung oder des Dokuments fest.
-Englisch ist dabei.
-
-Für @{b}Deutsch@{ub} bietet AmiWordCraft beim ersten Bedarf an, das Wörterbuch
-herunterzuladen: igerman98 von LibreOffice (GNU GPL), etwa 4,4 MB von
-github.com. Dafür braucht es einen TCP/IP-Stack und AmiSSL v5. Das
-Wörterbuch landet in der Schublade dict und wird nur einmal geladen.
+Englisch und Deutsch sind dabei. Das deutsche Wörterbuch ist igerman98
+von LibreOffice (GNU GPL). Wurde die Schublade dict/de gelöscht, bietet
+AmiWordCraft an, es neu herunterzuladen (etwa 4,4 MB von github.com,
+braucht einen TCP/IP-Stack und AmiSSL v5).
 
 @{b}Silbentrennung@{ub}
 
@@ -656,9 +654,9 @@ Wird eine Schrift zum ersten Mal in einer neuen Größe verwendet, werden
 ihre Zeichen berechnet und in der Schublade fonts abgelegt. Beim
 nächsten Mal geht es schnell.
 
-@{b}Kein Update, kein deutsches Wörterbuch@{ub}
+@{b}Kein Update@{ub}
 
-Beides braucht einen laufenden TCP/IP-Stack und AmiSSL v5.
+Die Update-Prüfung braucht einen laufenden TCP/IP-Stack und AmiSSL v5.
 
 @{b}Drucken tut nichts@{ub}
 
@@ -673,8 +671,8 @@ AmiWordCraft ist eine native C-Portierung von WordCraft
 (github.com/storytold/wordcraft, MIT/Apache-2.0) für AmigaOS 3.2.
 
 Lizenz: MIT. Schriften: SIL Open Font License. Englisches Wörterbuch:
-SCOWL. Deutsches Wörterbuch: igerman98 (GNU GPL), wird auf Wunsch
-geladen. Alle Fremdbestandteile stehen in der Datei NOTICE in der
+SCOWL. Deutsches Wörterbuch: igerman98 (GNU GPL, siehe
+dict/de/SOURCE.txt). Alle Fremdbestandteile stehen in der Datei NOTICE in der
 Schublade.
 
 AmiWordCraft steht in keiner Verbindung zum WordCraft-Team.
