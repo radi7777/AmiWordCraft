@@ -39,9 +39,9 @@ Features
   change case, format painter
 - Styles (Normal, No Spacing, Heading 1-3, Title), alignment, indents,
   spacing, line spacing, borders and shading, keep with next
-- Bullets and numbering (9 levels), tabs, page breaks, A4 pages with
-  margins, headers/footers, page numbers, line numbers, watermark,
-  cover page, page colour and borders
+- Bullets and numbering (9 levels), tabs, page breaks, pages in A4,
+  Letter, A5 or Legal with margins, headers/footers, page numbers,
+  line numbers, watermark, cover page, page colour and borders
 - Tables (insert, rows/columns, cell shading, sort, convert to text)
 - Pictures in line with text: PNG, JPEG, GIF, BMP and IFF ILBM
   (also HAM and EHB); dithered on ECS
