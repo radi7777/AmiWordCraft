@@ -49,6 +49,8 @@ change it later under View > Screen Mode, or start with `SCREENMODE` to be asked
 With a graphics card AmiWordCraft can also run in a window on the Workbench (View > Workbench Window,
 or start with `WINDOW`).
 `ECS` or `RTG` forces the automatic choice of that kind of screen.
+Started from the icon, the same words work as tool types (the icons come without any); like the
+Shell arguments they override the choice saved under View.
 
 ## Licence
 

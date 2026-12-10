@@ -1,13 +1,13 @@
 Short:        Word processor with ribbon, DOCX and PDF
 Author:       radi777
 Type:         text/edit
-Version:      0.6.3
+Version:      0.6.4
 Architecture: m68k-amigaos >= 3.2.0
 Distribution: Aminet
 Requires:     68030 (no FPU) with ECS, or 68040+/PiStorm with RTG
 Kurz:         Textverarbeitung mit Ribbon, DOCX, PDF
 
-AmiWordCraft 0.6.3 - Beta
+AmiWordCraft 0.6.4 - Beta
 =========================
 
 A word processor for AmigaOS 3.2, written natively in C, in the spirit
@@ -67,6 +67,11 @@ Start AmiWordCraft030 on a 68030/ECS Amiga, AmiWordCraft on a
 program asks for the screen mode (View > Screen Mode changes it later).
 The first start with a new font size is slower on a 68030, because the
 glyphs are rendered once and then kept in the fonts drawer.
+
+Tool types (optional, the icons come without any): WINDOW (window on
+the Workbench), RTG or ECS (own screen), SCREENMODE (ask for the screen
+mode), DE or EN (language). They work like the Shell arguments of the
+same name and override the choice saved under View.
 
 For the update check and the German dictionary download: a TCP/IP
 stack and AmiSSL v5.

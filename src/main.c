@@ -13,6 +13,9 @@
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/intuition.h>
+#include <workbench/startup.h>
+#include <workbench/workbench.h>
+#include <proto/icon.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -27,7 +30,7 @@
 #include "tpl.h"
 #include "docx.h"
 
-const char vers[] = "$VER: AmiWordCraft " AWC_VER_STR " (09.12.2026)";
+const char vers[] = "$VER: AmiWordCraft " AWC_VER_STR " (10.12.2026)";
 
 extern LONG font_deflicker;
 extern struct Screen *gfx_screen(void);
@@ -337,6 +340,33 @@ static void bench(void)
     printf("mode %s %ldx%ld\n", gfx_name(), (long)SW, (long)SH);
 }
 
+/* Vom Icon gestartet: Tooltypes des eigenen Icons wie Shell-Argumente lesen.
+   Die mitgelieferten Icons haben keine; wer will, traegt z.B. WINDOW selbst ein. */
+static void wb_tooltypes(struct WBStartup *wm, LONG *want, LONG *lang, BOOL *askmode)
+{
+    struct Library *IconBase;
+    struct DiskObject *dob;
+    BPTR old;
+    if (!wm || wm->sm_NumArgs < 1 || !(IconBase = OpenLibrary((STRPTR)"icon.library", 36)))
+        return;
+    old = CurrentDir(wm->sm_ArgList[0].wa_Lock);
+    dob = GetDiskObject((STRPTR)wm->sm_ArgList[0].wa_Name);
+    CurrentDir(old);
+    if (dob) {
+        STRPTR *tt = (STRPTR *)dob->do_ToolTypes;
+        if (tt) {
+            if (FindToolType(tt, (STRPTR)"ECS")) *want = GFX_ECS;
+            if (FindToolType(tt, (STRPTR)"RTG")) *want = GFX_RTG;
+            if (FindToolType(tt, (STRPTR)"WINDOW")) *want = GFX_WB;
+            if (FindToolType(tt, (STRPTR)"SCREENMODE")) *askmode = TRUE;
+            if (FindToolType(tt, (STRPTR)"DE")) *lang = 1;
+            if (FindToolType(tt, (STRPTR)"EN")) *lang = 0;
+        }
+        FreeDiskObject(dob);
+    }
+    CloseLibrary(IconBase);
+}
+
 /* ---------- Start ---------- */
 static int app_main(int argc, char **argv)
 {
@@ -347,6 +377,8 @@ static int app_main(int argc, char **argv)
     struct IntuiMessage *im;
     ULONG t_start;
     char args[300];                     /* Kommandozeile fuer den Neustart */
+    if (argc == 0)                      /* libnix: argv ist dann die WBStartup-Nachricht */
+        wb_tooltypes((struct WBStartup *)argv, &want, &lang, &askmode);
     for (i = 1; i < argc; i++) {
         if (!stricmp(argv[i], "ECS")) want = GFX_ECS;
         else if (!stricmp(argv[i], "RTG")) want = GFX_RTG;
