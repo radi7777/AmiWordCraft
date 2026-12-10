@@ -46,7 +46,7 @@ $(B)/o030/z_%.o: third_party/zlib/%.c
 
 $(B)/o040/docx.o $(B)/o030/docx.o: src/docx.h src/zip.h src/xml.h
 $(B)/o040/update.o $(B)/o030/update.o: src/update.h src/upd_pk.h src/version.h src/net.h
-$(B)/o040/bs.o $(B)/o030/bs.o $(B)/o040/net.o $(B)/o030/net.o: src/version.h
+$(B)/o040/bs.o $(B)/o030/bs.o $(B)/o040/net.o $(B)/o030/net.o $(B)/o040/main.o $(B)/o030/main.o: src/version.h
 
 # Ed25519 (TweetNaCl, gemeinfrei) fuer die Signaturpruefung der Update-Pakete
 $(B)/o040/tweetnacl.o: third_party/tweetnacl/tweetnacl.c
