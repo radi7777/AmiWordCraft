@@ -1,5 +1,5 @@
 @database AmiWordCraft_DE.guide
-@$VER: AmiWordCraft_DE.guide 0.6.4 (10.12.2026)
+@$VER: AmiWordCraft_DE.guide 0.6.5 (10.12.2026)
 @author radi777
 @(c) MIT-Lizenz
 @index Main
@@ -8,7 +8,7 @@
 
 @node Main "AmiWordCraft Anleitung"
 
-                          @{b}AmiWordCraft 0.6.4@{ub}
+                          @{b}AmiWordCraft 0.6.5@{ub}
              Eine Textverarbeitung für AmigaOS 3.2 nach dem
               Vorbild von WordCraft: Menüband, Formatvorlagen,
                   Seiten, Word-Dokumente und PDF.

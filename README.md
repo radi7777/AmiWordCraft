@@ -43,6 +43,7 @@ Needs the [bebbo m68k-amigaos-gcc](https://github.com/bebbo/amiga-gcc) toolchain
 
 `make` also puts the fonts into `build/fonts`. Copy the program together with that `fonts` drawer
 and the `dict` drawer from `assets/dict` (English spelling dictionary).
+The user guide is in AmigaGuide format, English and German (`docs/`, Help > User Guide in the program).
 Start with `DE` or `EN` to choose the language; without it the system locale is used.
 On the first start AmiWordCraft asks for the screen mode (only modes it can use are listed);
 change it later under View > Screen Mode, or start with `SCREENMODE` to be asked again.

@@ -1,5 +1,5 @@
 @database AmiWordCraft.guide
-@$VER: AmiWordCraft.guide 0.6.4 (10.12.2026)
+@$VER: AmiWordCraft.guide 0.6.5 (10.12.2026)
 @author radi777
 @(c) MIT licence
 @index Main
@@ -8,7 +8,7 @@
 
 @node Main "AmiWordCraft User Guide"
 
-                          @{b}AmiWordCraft 0.6.4@{ub}
+                          @{b}AmiWordCraft 0.6.5@{ub}
               A word processor for AmigaOS 3.2 in the spirit
                   of WordCraft: ribbon, styles, pages,
                        Word documents and PDF.
