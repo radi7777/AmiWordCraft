@@ -32,7 +32,6 @@
 
 const char vers[] = "$VER: AmiWordCraft " AWC_VER_STR " (10.12.2026)";
 
-extern LONG font_deflicker;
 extern struct Screen *gfx_screen(void);
 
 /* ---------- Tastatur ---------- */
@@ -133,7 +132,7 @@ static BOOL timed_key(struct IntuiMessage *m)
         }
         return FALSE;
     }
-    /* RAWKEY: Cursor, Rad, F1 */
+    /* RAWKEY: Cursor, Rad, F-Tasten */
     if (c & IECODE_UP_PREFIX)
         return FALSE;
     switch (c) {
@@ -155,12 +154,6 @@ static BOOL timed_key(struct IntuiMessage *m)
         return FALSE;
     case 0x56:                      /* F7: Rechtschreibung wie in Word */
         ui_run("review.spelling");
-        return FALSE;
-    case 0x50:                      /* F1: Deflicker (ECS) umschalten */
-        font_deflicker = !font_deflicker;
-        view_fonts_flush();
-        ui_fonts_flush();
-        ui_draw_all();
         return FALSE;
     }
     return FALSE;

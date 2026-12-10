@@ -523,9 +523,6 @@ With a graphics card also:
   Dark Mode       dark ribbon and background
   Workbench Window  see @{"Starting" link Starting}
 
-On the original chipset, @{b}F1@{ub} switches the deflicker filter for
-interlaced screen modes on and off.
-
 @endnode
 
 @node Keys "Keyboard shortcuts"
@@ -618,10 +615,11 @@ AmiWordCraft shows the reason. The Workbench needs 15 bit or more on a
 graphics card. A tool type or Shell argument RTG or ECS wins over
 View > Workbench Window, see @{"Tool types" link Arguments}.
 
-@{b}Text looks blurred or flickers on the original chipset@{ub}
+@{b}The screen flickers on the original chipset@{ub}
 
-F1 switches the deflicker filter. A flicker fixer or a scan doubler
-gives the best picture in interlaced modes.
+Interlaced screen modes flicker. A flicker fixer or a scan doubler
+gives a steady picture; with a suitable monitor, a mode without
+interlace such as Multiscan or DblPAL helps too (View > Screen Mode).
 
 @{b}The first page takes long on a 68030@{ub}
 

@@ -25,7 +25,6 @@
 #include "stb_truetype.h"
 #include "iras.h"
 
-LONG font_deflicker = 1;
 
 /* Fontdateien nur einmal laden */
 #define NFILES 32
@@ -116,7 +115,7 @@ static void cache_name(Font *f, char *buf)
         n = 90;
     memcpy(buf, src, n);
     sprintf(buf + n, "-%ld.%s", (long)f->px,
-            f->mode == GFX_RTG ? "rgb" : font_deflicker ? "ecs1" : "ecs0");
+            f->mode == GFX_RTG ? "rgb" : "ecs1");
 }
 
 /* Format folgt dem Modus beim Laden des Fonts (Druckfonts sind immer RTG) */
@@ -332,7 +331,7 @@ void font_free(Font *f)
 /* ECS-Masken: je 32 Pixel ein Streifen aus h+1 Zeilen (Streifen nacheinander) */
 static void make_masks(Glyph *g, const UBYTE *cov, LONG w, LONG h)
 {
-    LONG n = h + 1, ns = (w + 31) >> 5, x, y, k;
+    LONG n = h + 1, ns = (w + 31) >> 5, x, y;
     ULONG *m = AllocVec(n * ns * 3 * sizeof(ULONG), MEMF_ANY | MEMF_CLEAR);
     if (!m)
         return;
@@ -351,20 +350,6 @@ static void make_masks(Glyph *g, const UBYTE *cov, LONG w, LONG h)
                 g->m_mid[o] |= bit;
             if (a >= 110)
                 g->m_mono[o] |= bit;
-        }
-    }
-    if (!font_deflicker)
-        return;
-    for (k = 0; k < ns; k++) {
-        ULONG *mf = g->m_full + k * n, *mm = g->m_mid + k * n, *mo = g->m_mono + k * n;
-        for (y = 0; y < h; y++) {
-            ULONG up = y ? (mf[y - 1] | mm[y - 1]) : 0;
-            ULONG dn = mf[y + 1] | mm[y + 1];
-            ULONG thin = mf[y] & ~up & ~dn;
-            mm[y + 1] |= thin;
-            up = y ? mo[y - 1] : 0;
-            thin = mo[y] & ~up & ~mo[y + 1];
-            mo[y + 1] |= thin;
         }
     }
 }

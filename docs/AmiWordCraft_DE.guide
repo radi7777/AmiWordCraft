@@ -551,9 +551,6 @@ Mit Grafikkarte außerdem:
   Dunkelmodus        dunkles Menüband und dunkler Hintergrund
   Workbench-Fenster  siehe @{"Starten" link Starting}
 
-Mit Original-Chipsatz schaltet @{b}F1@{ub} den Flimmerfilter für
-Interlace-Modi ein und aus.
-
 @endnode
 
 @node Keys "Tastenkürzel"
@@ -647,10 +644,11 @@ AmiWordCraft nennt den Grund. Die Workbench braucht 15 Bit oder mehr
 auf einer Grafikkarte. Ein Tooltype oder Shell-Argument RTG oder ECS
 geht vor Ansicht > Workbench-Fenster, siehe @{"Tooltypes" link Arguments}.
 
-@{b}Schrift unscharf oder flimmert mit Original-Chipsatz@{ub}
+@{b}Der Bildschirm flimmert mit Original-Chipsatz@{ub}
 
-F1 schaltet den Flimmerfilter. Ein Flickerfixer oder Scandoubler gibt
-in Interlace-Modi das beste Bild.
+Interlace-Modi flimmern. Ein Flickerfixer oder Scandoubler gibt ein
+ruhiges Bild; mit passendem Monitor hilft auch ein Modus ohne Interlace
+wie Multiscan oder DblPAL (Ansicht > Bildschirmmodus).
 
 @{b}Die erste Seite dauert auf einem 68030 lange@{ub}
 

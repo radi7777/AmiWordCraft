@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 410
+#define TR_N 412
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -126,6 +126,8 @@ static const char *const tr_en[TR_N] = {
     "Finish",
     "Finish & Merge",
     "First line:",
+    "Flicker filter off (F1)",
+    "Flicker filter on (F1)",
     "Focus",
     "Font",
     "Font Color",
@@ -538,6 +540,8 @@ static const char *const tr_de[TR_N] = {
     "Fertig stellen",
     "Fertig stellen und Seriendruck",
     "Erste Zeile:",
+    "Flimmerfilter aus (F1)",
+    "Flimmerfilter an (F1)",
     "Fokus",
     "Schriftart",
     "Schriftfarbe",
