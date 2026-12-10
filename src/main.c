@@ -391,6 +391,11 @@ static int app_main(int argc, char **argv)
         return RETURN_FAIL;
     }
     t_start = tmr_us();
+    if (gfx_wb_err[0]) {                /* Fenster gewuenscht, aber nicht moeglich: Grund nennen */
+        char msg[400];
+        sprintf(msg, T("The window on the Workbench could not be opened:\n%s\nAmiWordCraft uses its own screen instead."), gfx_wb_err);
+        sys_ask(msg, T("OK"), NULL, NULL);
+    }
     {
         char b[4];
         if (GetVar((STRPTR)"AmiWordCraft/contrast", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY) > 0 && b[0] == '1')

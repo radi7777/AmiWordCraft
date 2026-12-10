@@ -1,5 +1,5 @@
 /* erzeugt von tools/i18n.py aus craft-i18n 9cb9f9130ab5 - nicht von Hand aendern */
-#define TR_N 405
+#define TR_N 406
 static const char *const tr_en[TR_N] = {
     "(No Spelling Suggestions)",
     "A word processor for AmigaOS 3 in the spirit of WordCraft.",
@@ -363,6 +363,7 @@ static const char *const tr_en[TR_N] = {
     "The update package is damaged",
     "The update package is invalid",
     "The update package is not signed",
+    "The window on the Workbench could not be opened:\012%s\012AmiWordCraft uses its own screen instead.",
     "There is no automatically saved document.",
     "This document contains content AmiWordCraft cannot show yet\012(tables, pictures, comments or similar).\012Saving will remove it from the file.",
     "This picture format is not supported.",
@@ -770,6 +771,7 @@ static const char *const tr_de[TR_N] = {
     "Das Update-Paket ist besch\303\244digt",
     "Das Update-Paket ist ung\303\274ltig",
     "Das Update-Paket ist nicht signiert",
+    "Das Fenster auf der Workbench lie\303\237 sich nicht \303\266ffnen:\012%s\012AmiWordCraft nutzt stattdessen einen eigenen Bildschirm.",
     "Es ist kein automatisch gespeichertes Dokument vorhanden.",
     "Dieses Dokument enth\303\244lt Inhalte, die AmiWordCraft\012noch nicht darstellen kann (Tabellen, Bilder, Kommentare o. \303\204.).\012Beim Speichern gehen sie in der Datei verloren.",
     "Dieses Bildformat wird nicht unterst\303\274tzt.",

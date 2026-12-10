@@ -56,6 +56,7 @@ BOOL  gfx_mode_ok(ULONG id);
 ULONG gfx_choose_mode(ULONG initial, const char *title, const char *ok, const char *cancel);
 void gfx_close(void);
 extern BOOL gfx_inwin;      /* Fenster auf der Workbench statt eigener Bildschirm */
+extern char gfx_wb_err[160];   /* Grund, wenn das Workbench-Fenster nicht aufging */
 BOOL gfx_wb_ok(void);       /* RTG-Workbench vorhanden? */
 struct IntuiMessage;
 void gfx_msg(struct IntuiMessage *m);   /* Mauskoordinaten auf den Innenbereich */

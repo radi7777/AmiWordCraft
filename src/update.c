@@ -584,8 +584,12 @@ void upd_relaunch(const char *args)
     BPTR in, out;
     if (!upd_restart || !GetProgramDir())
         return;
-    if (!GetProgramName((STRPTR)prog, sizeof(prog)))
-        strcpy(prog, "AmiWordCraft");
+    if (!GetProgramName((STRPTR)prog, sizeof(prog)) || !prog[0]) {
+        /* vom Workbench-Icon gestartet: der Prozess traegt den Programmnamen */
+        const char *n = FindTask(NULL)->tc_Node.ln_Name;
+        strncpy(prog, n && n[0] ? n : "AmiWordCraft", sizeof(prog) - 1);
+        prog[sizeof(prog) - 1] = 0;
+    }
     strcpy(cmd, "\"");
     if (!NameFromLock(GetProgramDir(), (STRPTR)cmd + 1, sizeof(cmd) - 140))
         return;

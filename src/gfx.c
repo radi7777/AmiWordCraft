@@ -845,12 +845,23 @@ static BOOL wb_is_rtg(void)
 }
 
 /* Fenster auf der Workbench; Lage und Groesse in ENVARC:AmiWordCraft/window ("x y b h") */
+/* Warum das Workbench-Fenster nicht aufging (leer: ging auf oder nicht versucht) */
+char gfx_wb_err[160];
+
 static BOOL open_wbwin(void)
 {
     LONG l, t, w, h, top;
     char b[48];
-    if (!wb_is_rtg() || !(wbs = LockPubScreen(NULL)))
+    if (!(wbs = LockPubScreen(NULL))) {
+        strcpy(gfx_wb_err, "no default public screen");
         return FALSE;
+    }
+    sprintf(gfx_wb_err, "screen %ldx%ld, %ld bit", (long)wbs->Width, (long)wbs->Height,
+            (long)GetBitMapAttr(wbs->RastPort.BitMap, BMA_DEPTH));
+    if (GetBitMapAttr(wbs->RastPort.BitMap, BMA_DEPTH) <= 8) {
+        strcat(gfx_wb_err, ": 15 bit or more needed");
+        return FALSE;
+    }
     top = wbs->BarHeight + 1;
     w = wbs->Width * 9 / 10;
     h = (wbs->Height - top) * 9 / 10;
@@ -879,14 +890,19 @@ static BOOL open_wbwin(void)
         WA_IDCMP, IDCMP_VANILLAKEY | IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_MOUSEMOVE |
                   IDCMP_MENUPICK | IDCMP_INTUITICKS | IDCMP_CLOSEWINDOW | IDCMP_NEWSIZE,
         TAG_DONE);
-    if (!win)
+    if (!win) {
+        sprintf(gfx_wb_err + strlen(gfx_wb_err), ": window %ldx%ld at %ld,%ld refused", (long)w, (long)h, (long)l, (long)t);
         return FALSE;
+    }
     ox = win->BorderLeft;
     oy = win->BorderTop;
     SW = win->Width - ox - win->BorderRight;
     SH = win->Height - oy - win->BorderBottom;
-    if (!(bb = AllocVec(SW * SH * 4, MEMF_ANY)))
+    if (!(bb = AllocVec(SW * SH * 4, MEMF_ANY))) {
+        sprintf(gfx_wb_err + strlen(gfx_wb_err), ": not enough memory (%ld KB in one block)", (long)(SW * SH * 4 / 1024));
         return FALSE;
+    }
+    gfx_wb_err[0] = 0;
     gfx_inwin = TRUE;
     gfx_mode = GFX_RTG;
     gfx_modeid = INVALID_ID;
@@ -906,7 +922,9 @@ BOOL gfx_open(LONG want, ULONG modeid)
     LONG d;
     open_libs();
     if (want == GFX_WB) {
-        if ((P96Base || CyberGfxBase) && open_wbwin())
+        if (!P96Base && !CyberGfxBase)
+            strcpy(gfx_wb_err, "neither Picasso96 nor CyberGraphX found");
+        else if (open_wbwin())
             goto ok;
         gfx_close();                    /* keine RTG-Workbench: eigener Bildschirm */
         open_libs();
