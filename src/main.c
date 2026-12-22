@@ -30,7 +30,7 @@
 #include "tpl.h"
 #include "docx.h"
 
-const char vers[] = "$VER: AmiWordCraft " AWC_VER_STR " (10.12.2026)";
+const char vers[] = "$VER: AmiWordCraft " AWC_VER_STR " (22.12.2026)";
 
 extern struct Screen *gfx_screen(void);
 
