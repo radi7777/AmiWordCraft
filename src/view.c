@@ -2236,7 +2236,11 @@ Pos view_move(LONG dir)
             goalx = textx + (char_x(p, l, c.o) >> 6);
         while (n-- > 0) {
             if (dir == MV_UP || dir == MV_PGUP) {
-                if (--l < 0) {
+                /* nicht "if (--l < 0)": gcc 16 (m68k) macht daraus subq/dbmi/jle,
+                   jle springt auch bei l == 0 -> Sprung an den Dokumentanfang */
+                if (l > 0)
+                    l--;
+                else {
                     LONG q = c.p;
                     if (p->tbl && !cell_first(q))
                         q--;                            /* Absatz davor in der Zelle */
