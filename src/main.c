@@ -517,7 +517,9 @@ static int app_main(int argc, char **argv)
             cols = col_planes(b);
     }
     gfx_planes = cols ? cols : 2;
+    kbd_open();
     if (!tmr_open() || !gfx_open(want, modeid)) {
+        kbd_close();
         printf("AmiWordCraft: cannot open screen\n");
         tmr_close();
         return RETURN_FAIL;
@@ -596,6 +598,8 @@ static int app_main(int argc, char **argv)
                     ui_resize();
                 break;
             case IDCMP_VANILLAKEY:
+                if ((m.Qualifier & IEQUALIFIER_RCOMMAND) && ui_menukey(&m))
+                    break;                  /* fallthrough */
             case IDCMP_RAWKEY:
                 timed = timed_key(&m);
                 break;
@@ -674,6 +678,7 @@ static int app_main(int argc, char **argv)
     ui_free();
     doc_free(D);
     gfx_close();
+    kbd_close();
     tmr_close();
     /* erst jetzt, wenn Bildschirm und Speicher frei sind: sonst laeuft die neue Instanz
        neben der alten an, was auf Karten mit wenig Grafikspeicher knapp werden kann */

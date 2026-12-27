@@ -1755,7 +1755,7 @@ static void copy_sel(void)
     free(iclip_sty);
     iclip_sty = NULL;
     iclip = frag_copy(D, a, b);
-    iclip_txt = iclip ? frag_to_bytes(iclip, ENC_LATIN1, (int32_t *)&iclip_len) : NULL;
+    iclip_txt = iclip ? frag_to_bytes(iclip, doc_enc8, (int32_t *)&iclip_len) : NULL;
     if (iclip_txt)
         clip_write(iclip_txt, iclip_len);
 }
@@ -5281,7 +5281,10 @@ BOOL ui_save(BOOL as)
             free(s);
         }
     } else {
-        if ((f = doc_all(D)) && (s = frag_to_bytes(f, D->enc, (int32_t *)&len))) {
+        f = doc_all(D);
+        if (f && !frag_fits(f, D->enc))     /* lieber UTF-8 als Fragezeichen */
+            D->enc = ENC_UTF8;
+        if (f && (s = frag_to_bytes(f, D->enc, (int32_t *)&len))) {
             ok = sys_save(path, s, len);
             free(s);
         }
@@ -5380,7 +5383,7 @@ void ui_export(LONG kind)
     else {
         Frag *f = doc_all(D);
         if (f)
-            s = frag_to_bytes(f, D->enc, (int32_t *)&len);
+            s = frag_to_bytes(f, frag_fits(f, D->enc) ? D->enc : ENC_UTF8, (int32_t *)&len);
         frag_free(f);
     }
     if (s) {
@@ -5906,6 +5909,20 @@ void ui_menus_free(void)
     iclip = NULL;
     free(iclip_txt);
     iclip_txt = NULL;
+}
+
+/* Menuekuerzel bei griechischer Tastaturbelegung */
+BOOL ui_menukey(const struct IntuiMessage *m)
+{
+    UWORD code = menu ? kbd_menu(m, menu) : MENUNULL;
+    if (code == MENUNULL)
+        return FALSE;
+    {                                   /* nur diesen Punkt: NextSelect gilt hier nicht */
+        struct MenuItem *it = ItemAddress(menu, code);
+        if (it && GTMENUITEM_USERDATA(it))
+            ui_run((const char *)GTMENUITEM_USERDATA(it));
+    }
+    return TRUE;
 }
 
 void ui_menupick(UWORD code)

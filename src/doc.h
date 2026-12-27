@@ -263,7 +263,12 @@ typedef struct Doc {
     int32_t  m_t, m_b, m_l, m_r;/* Raender in Twips */
 } Doc;
 
-enum { ENC_LATIN1, ENC_UTF8, ENC_AUTO = -1 };
+enum { ENC_LATIN1, ENC_UTF8, ENC_GREEK, ENC_AUTO = -1 };    /* ENC_GREEK: ISO-8859-7 */
+extern int doc_enc8;                            /* 8-Bit-Zeichensatz des Systems: ENC_LATIN1, ENC_GREEK */
+wch   doc_from_8859_7(uint8_t b);               /* 0 = nicht belegt */
+uint8_t doc_to_8859_7(wch c);                   /* 0 = nicht darstellbar */
+wch   doc_upc(wch c);                           /* Latin-1, Griechisch, Kyrillisch */
+wch   doc_lowc(wch c);
 
 /* Absatz */
 Para *para_new(const wch *t, const uint16_t *a, int32_t n, int style);
@@ -392,6 +397,7 @@ int   doc_redo(Doc *d);
 
 /* Ausschnitte und Text */
 Frag *frag_copy(Doc *d, Pos a, Pos b);
+int   frag_fits(const Frag *f, int enc);        /* alle Zeichen in diesem Zeichensatz darstellbar? */
 Frag *frag_from_bytes(const uint8_t *s, int32_t len, int enc, int *enc_out);
 uint8_t *frag_to_bytes(const Frag *f, int enc, int32_t *len);
 void  frag_free(Frag *f);

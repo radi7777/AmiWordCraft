@@ -63,6 +63,13 @@ extern BOOL gfx_inwin;      /* Fenster auf der Workbench statt eigener Bildschir
 extern char gfx_wb_err[160];   /* Grund, wenn das Workbench-Fenster nicht aufging */
 BOOL gfx_wb_ok(void);       /* RTG-Workbench vorhanden? */
 struct IntuiMessage;
+/* kbd.c */
+struct Menu;
+void kbd_open(void);
+void kbd_close(void);
+void kbd_fix(struct IntuiMessage *m);   /* griechische Belegung: Code -> Unicode */
+UWORD kbd_menu(const struct IntuiMessage *m, struct Menu *mn);
+
 void gfx_msg(struct IntuiMessage *m);   /* Mauskoordinaten auf den Innenbereich */
 BOOL gfx_resized(void);     /* Fenstergroesse geaendert: TRUE = neu zeichnen */
 void gfx_title(const char *s);

@@ -785,6 +785,7 @@ const char *gfx_name(void)
 /* Mauskoordinaten einer Nachricht auf den Innenbereich beziehen */
 void gfx_msg(struct IntuiMessage *m)
 {
+    kbd_fix(m);
     if (gfx_inwin) {
         m->MouseX -= ox;
         m->MouseY -= oy;

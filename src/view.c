@@ -123,12 +123,7 @@ LONG view_pt_px(LONG pt)
 /* Font fuer Vorlage + Zeichenformat, bei Bedarf laden */
 static wch up_ch(wch c)
 {
-    if ((c >= 'a' && c <= 'z') || (c >= 0xE0 && c <= 0xFE && c != 0xF7))
-        return c - 0x20;
-    if (c == 0xFF) return 0x178;
-    if (c >= 0x3B1 && c <= 0x3C9 && c != 0x3C2) return c - 0x20;  /* griechisch */
-    if (c >= 0x430 && c <= 0x44F) return c - 0x20;                 /* kyrillisch */
-    return c;
+    return doc_upc(c);
 }
 
 /* angezeigtes Zeichen: Grossbuchstaben/Kapitaelchen (FX_*) */

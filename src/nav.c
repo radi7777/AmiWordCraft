@@ -32,9 +32,8 @@ static LONG rowp[64], nrow, top_row;    /* Absatz bzw. Ergebnis je Zeile */
 
 static wch low(wch c)
 {
-    if ((c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7))
-        return c + 32;
-    return c;
+    c = doc_lowc(c);
+    return c == 0x3C2 ? 0x3C3 : c;          /* Schluss-Sigma wie Sigma */
 }
 
 static BOOL isw(wch c)

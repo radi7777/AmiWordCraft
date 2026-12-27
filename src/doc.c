@@ -763,9 +763,97 @@ int doc_replace_paras(Doc *d, int32_t at, int32_t ndel, const Frag *f)
     return 1;
 }
 
+/* ---------- Zeichensatz und Gross-/Kleinschreibung ---------- */
+int doc_enc8 = ENC_LATIN1;
+
+wch doc_from_8859_7(uint8_t b)
+{
+    switch (b) {
+    case 0xA1: return 0x2018;
+    case 0xA2: return 0x2019;
+    case 0xA4: return 0x20AC;
+    case 0xA5: return 0x20AF;
+    case 0xAA: return 0x37A;
+    case 0xAF: return 0x2015;
+    case 0xAE: case 0xD2: case 0xFF: return 0;
+    }
+    if (b < 0xB4 || b == 0xB7 || b == 0xBB || b == 0xBD)
+        return b;
+    return b + 0x2D0;
+}
+
+uint8_t doc_to_8859_7(wch c)
+{
+    int b;
+    if (c < 0xA0)
+        return (uint8_t)c;
+    if (c >= 0x384 && c <= 0x3CE)
+        b = c - 0x2D0;
+    else if (c < 0x100)
+        b = c;
+    else
+        b = c == 0x2018 ? 0xA1 : c == 0x2019 ? 0xA2 : c == 0x20AC ? 0xA4 : c == 0x20AF ? 0xA5 :
+            c == 0x37A ? 0xAA : c == 0x2015 ? 0xAF : 0;
+    return b && doc_from_8859_7((uint8_t)b) == c ? (uint8_t)b : 0;
+}
+
+/* ß bleibt */
+wch doc_upc(wch c)
+{
+    if (c < 0x80)
+        return c >= 'a' && c <= 'z' ? c - 32 : c;
+    if (c < 0x100)
+        return c == 0xFF ? 0x178 : c >= 0xE0 && c != 0xF7 ? c - 32 : c;
+    if (c >= 0x3AC && c <= 0x3CE) {
+        if (c == 0x3AC) return 0x386;
+        if (c <= 0x3AF) return c - 37;              /* Epsilon, Eta, Iota mit Tonos */
+        if (c == 0x3B0) return c;
+        if (c == 0x3C2) return 0x3A3;               /* Schluss-Sigma */
+        if (c == 0x3CC) return 0x38C;
+        if (c >= 0x3CD) return c - 63;
+        return c - 32;
+    }
+    if (c >= 0x430 && c <= 0x44F) return c - 32;
+    if (c >= 0x450 && c <= 0x45F) return c - 80;
+    return c;
+}
+
+wch doc_lowc(wch c)
+{
+    if (c < 0x80)
+        return c >= 'A' && c <= 'Z' ? c + 32 : c;
+    if (c < 0x100)
+        return c >= 0xC0 && c <= 0xDE && c != 0xD7 ? c + 32 : c;
+    if (c == 0x178) return 0xFF;
+    if (c >= 0x386 && c <= 0x3AB) {
+        if (c == 0x386) return 0x3AC;
+        if (c >= 0x388 && c <= 0x38A) return c + 37;
+        if (c == 0x38C) return 0x3CC;
+        if (c == 0x38E || c == 0x38F) return c + 63;
+        return c >= 0x391 && c != 0x3A2 ? c + 32 : c;
+    }
+    if (c >= 0x410 && c <= 0x42F) return c + 32;
+    if (c >= 0x400 && c <= 0x40F) return c + 80;
+    return c;
+}
+
 /* ---------- Absaetze sortieren (Start > Sortieren) ---------- */
 static wch fold(wch c)
 {
+    if (c >= 0x370) {                               /* griechisch: ohne Akzente */
+        c = doc_lowc(c);
+        switch (c) {
+        case 0x3AC: return 0x3B1;
+        case 0x3AD: return 0x3B5;
+        case 0x3AE: return 0x3B7;
+        case 0x3AF: case 0x3CA: case 0x390: return 0x3B9;
+        case 0x3CC: return 0x3BF;
+        case 0x3CD: case 0x3CB: case 0x3B0: return 0x3C5;
+        case 0x3CE: return 0x3C9;
+        case 0x3C2: return 0x3C3;
+        }
+        return c;
+    }
     if (c >= 'A' && c <= 'Z') return c + 32;
     if (c >= 0xC0 && c <= 0xDE && c != 0xD7) c += 32;
     if (c >= 0xE0 && c <= 0xE5) return 'a';
@@ -1943,22 +2031,7 @@ int doc_paint_format(Doc *d, uint16_t attr, const Para *src)
     return 1;
 }
 
-/* Gross-/Kleinschreibung (ASCII und Latin-1; ß bleibt) */
-static wch up1(wch c)
-{
-    if ((c >= 'a' && c <= 'z') || (c >= 0xE0 && c <= 0xFE && c != 0xF7))
-        return c - 32;
-    if (c == 0xFF) return 0x178;
-    return c;
-}
-static wch low1(wch c)
-{
-    if ((c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7))
-        return c + 32;
-    if (c == 0x178) return 0xFF;
-    return c;
-}
-static int is_letter(wch c) { return up1(c) != c || low1(c) != c || c == 0xDF; }
+static int is_letter(wch c) { return doc_upc(c) != c || doc_lowc(c) != c || c == 0xDF || c == 0x390 || c == 0x3B0; }
 
 int doc_change_case(Doc *d, int mode)
 {
@@ -1973,14 +2046,17 @@ int doc_change_case(Doc *d, int mode)
         for (j = i == a.p ? a.o : 0; j < (i == b.p ? b.o : p->len); j++) {
             wch c = p->t[j];
             switch (mode) {
-            case CASE_LOWER:  c = low1(c); break;
-            case CASE_UPPER:  c = up1(c); break;
-            case CASE_TOGGLE: c = up1(c) != c ? up1(c) : low1(c); break;
-            case CASE_WORDS:  c = word ? up1(c) : low1(c); break;
+            case CASE_LOWER:  c = doc_lowc(c); break;
+            case CASE_UPPER:  c = doc_upc(c); break;
+            case CASE_TOGGLE: c = doc_upc(c) != c ? doc_upc(c) : doc_lowc(c); break;
+            case CASE_WORDS:  c = word ? doc_upc(c) : doc_lowc(c); break;
             case CASE_SENTENCE:
-                c = start && is_letter(c) ? up1(c) : low1(c);
+                c = start && is_letter(c) ? doc_upc(c) : doc_lowc(c);
                 break;
             }
+            if (c == 0x3C3 && p->t[j] == 0x3A3 && j > 0 && is_letter(p->t[j - 1]) &&
+                (j + 1 >= p->len || !is_letter(p->t[j + 1])))
+                c = 0x3C2;                  /* Sigma am Wortende */
             p->t[j] = c;
             word = !is_letter(c) && c != '\'' && c != 0x2019;
             if (is_letter(c) || (c >= '0' && c <= '9'))
@@ -3001,7 +3077,7 @@ Frag *frag_from_bytes(const uint8_t *s, int32_t len, int enc, int *enc_out)
     Frag *f = calloc(1, sizeof(Frag));
     int32_t i = 0, cap = 16, lines = 0;
     wch *buf;
-    int utf8;
+    int utf8, greek = enc == ENC_GREEK || (enc == ENC_AUTO && doc_enc8 == ENC_GREEK);
     if (!f)
         return NULL;
     if (len >= 3 && s[0] == 0xEF && s[1] == 0xBB && s[2] == 0xBF) {
@@ -3010,7 +3086,7 @@ Frag *frag_from_bytes(const uint8_t *s, int32_t len, int enc, int *enc_out)
     }
     utf8 = enc == ENC_UTF8 || (enc == ENC_AUTO && is_utf8(s + i, len - i));
     if (enc_out)
-        *enc_out = utf8 ? ENC_UTF8 : ENC_LATIN1;
+        *enc_out = utf8 ? ENC_UTF8 : greek ? ENC_GREEK : ENC_LATIN1;
     f->p = malloc(cap * sizeof(Para *));
     buf = malloc((len + 1) * sizeof(wch));
     if (!f->p || !buf) {
@@ -3025,6 +3101,8 @@ Frag *frag_from_bytes(const uint8_t *s, int32_t len, int enc, int *enc_out)
             wch c = dec(s, len, &i, utf8);
             if (c == '\r')
                 continue;
+            if (!utf8 && greek && c >= 0xA0 && !(c = doc_from_8859_7((uint8_t)c)))
+                c = 0xFFFD;
             if (c >= 32 || c == 0 || c == '\t')
                 buf[n++] = c ? c : ' ';
         }
@@ -3048,6 +3126,22 @@ Frag *frag_from_bytes(const uint8_t *s, int32_t len, int enc, int *enc_out)
         return NULL;
     }
     return f;
+}
+
+int frag_fits(const Frag *f, int enc)
+{
+    int32_t i, j;
+    if (enc == ENC_UTF8)
+        return 1;
+    for (i = 0; i < f->n; i++)
+        for (j = 0; j < f->p[i]->len; j++) {
+            wch c = f->p[i]->t[j];
+            if (c == LBR || IS_IMG(c) || IS_MARK(c))
+                continue;
+            if (enc == ENC_GREEK ? !doc_to_8859_7(c) : c > 255)
+                return 0;
+        }
+    return 1;
 }
 
 uint8_t *frag_to_bytes(const Frag *f, int enc, int32_t *len)
@@ -3074,7 +3168,9 @@ uint8_t *frag_to_bytes(const Frag *f, int enc, int32_t *len)
                     *q++ = 0x80 | ((c >> 6) & 0x3F);
                 }
                 *q++ = 0x80 | (c & 0x3F);
-            } else
+            } else if (enc == ENC_GREEK)
+                *q++ = doc_to_8859_7(c) ? doc_to_8859_7(c) : '?';
+            else
                 *q++ = c < 256 ? (uint8_t)c : '?';
         }
         if (i < f->n - 1)                   /* Zellen einer Tabellenzeile: Tab */

@@ -421,6 +421,41 @@ int main(void)
         CHECK(d->n == 1 && !d->modified && d->nundo == 0);
     }
 
+    /* Griechisch: ISO-8859-7, Gross/Klein */
+    {
+        const char *u = "\xca\xe1\xe9 \xb6\xf3\xec\xe1 \xf4\xdd\xeb\xef\xf2 \xa4";   /* Kai Asma telos Euro */
+        int i, bad = 0;
+        for (i = 1; i < 256; i++)
+            if (doc_from_8859_7((uint8_t)i) && doc_to_8859_7(doc_from_8859_7((uint8_t)i)) != i)
+                bad++;
+        CHECK(!bad);
+        CHECK(doc_from_8859_7(0xE1) == 0x3B1 && doc_from_8859_7(0xDC) == 0x3AC && doc_from_8859_7(0xFE) == 0x3CE);
+        CHECK(doc_to_8859_7(0xE4) == 0 && doc_to_8859_7(0x3A2) == 0 && doc_to_8859_7(0x410) == 0);
+        for (i = 0x370; i < 0x460; i++)
+            if (doc_upc((wch)i) != i && doc_lowc(doc_upc((wch)i)) != i && i != 0x3C2)
+                bad++;
+        CHECK(!bad && doc_upc(0x3AD) == 0x388 && doc_upc(0x3CD) == 0x38E && doc_lowc(0x38F) == 0x3CE && doc_upc(0x3C2) == 0x3A3);
+        doc_enc8 = ENC_GREEK;
+        f = frag_from_bytes((const uint8_t *)u, strlen(u), ENC_AUTO, &enc);
+        CHECK(f && enc == ENC_GREEK && f->p[0]->t[0] == 0x39A && f->p[0]->t[4] == 0x386);
+        CHECK(frag_fits(f, ENC_GREEK) && !frag_fits(f, ENC_LATIN1));
+        bytes = frag_to_bytes(f, ENC_GREEK, &len);
+        CHECK(len == (int32_t)strlen(u) && !memcmp(bytes, u, len));
+        free(bytes);
+        doc_enc8 = ENC_LATIN1;
+        doc_replace_all(d, f);
+        free(f);
+        {
+            Pos p0 = { 0, 0 }, p1 = { 0, 14 };
+            doc_set_caret(d, p0, 0);
+            doc_set_caret(d, p1, 1);
+            doc_change_case(d, CASE_UPPER);
+            CHECK(d->p[0]->t[10] == 0x388 && d->p[0]->t[13] == 0x3A3);
+            doc_change_case(d, CASE_LOWER);
+            CHECK(d->p[0]->t[13] == 0x3C2 && d->p[0]->t[5] == 0x3C3 && d->p[0]->t[4] == 0x3AC);
+        }
+    }
+
     /* viele Schritte: Undo-Stapel laeuft nicht ueber */
     {
         int i;

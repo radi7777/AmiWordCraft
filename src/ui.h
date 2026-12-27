@@ -73,6 +73,7 @@ BOOL nav_key(UWORD c, BOOL shift);
 BOOL ui_menus(struct Screen *scr);
 void ui_menus_free(void);
 void ui_menupick(UWORD code);
+BOOL ui_menukey(const struct IntuiMessage *m);
 
 /* sys.c */
 LONG   sys_ask(const char *body, const char *b1, const char *b2, const char *b3);
