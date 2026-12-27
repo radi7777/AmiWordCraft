@@ -1,5 +1,5 @@
 @database AmiWordCraft.guide
-@$VER: AmiWordCraft.guide 0.6.10 (27.12.2026)
+@$VER: AmiWordCraft.guide 0.6.11 (27.12.2026)
 @author radi777
 @(c) MIT licence
 @index Main
@@ -8,7 +8,7 @@
 
 @node Main "AmiWordCraft User Guide"
 
-                          @{b}AmiWordCraft 0.6.10@{ub}
+                          @{b}AmiWordCraft 0.6.11@{ub}
               A word processor for AmigaOS 3.2 in the spirit
                   of WordCraft: ribbon, styles, pages,
                        Word documents and PDF.
@@ -118,13 +118,25 @@ The choice is saved and used at every start.
   View > Screen Mode...      choose another screen mode
   View > Workbench Window    switch between a window on the Workbench
                              and the own screen (graphics card only)
+  View > 4 Colors            number of colours on a screen of the original
+                             chipset (also View > Number of Colors...)
 
-Both take effect after a restart; AmiWordCraft offers to restart at
+They take effect after a restart; AmiWordCraft offers to restart at
 once. Your document is reopened if it was saved.
 
 If the window on the Workbench cannot be opened, AmiWordCraft says why
 (for example a Workbench with only 256 colours) and uses its own screen
 instead.
+
+@{b}Number of colours (original chipset)@{ub}
+
+4 colours are the fastest and the default. With more colours, text
+colours, highlighting, shading, spelling marks and pictures are shown in
+colour, but AmiWordCraft gets slower: on a 68030 with 16 colours typing
+takes one and a half to two times as long and scrolling three to four
+times. ECS offers up to 16 colours, AGA up to 256, depending on the
+screen mode. Your document always keeps its real colours; this setting
+only changes the display.
 
 Start options can also be given as @{"tool types or Shell arguments" link Arguments}.
 
@@ -140,6 +152,7 @@ Icons > Information if you want.
   @{b}WINDOW@{ub}       open in a window on the Workbench (graphics card)
   @{b}RTG@{ub}          own screen on the graphics card
   @{b}ECS@{ub}          own screen with the original chipset
+  @{b}COLORS=n@{ub}     colours with the original chipset: 4, 8, 16 ... 256
   @{b}SCREENMODE@{ub}   ask for the screen mode again
   @{b}DE@{ub}           German user interface
   @{b}EN@{ub}           English user interface
@@ -412,7 +425,7 @@ Insert > Pictures places a picture in the line of text. Supported:
 PNG, JPEG, GIF, BMP and IFF ILBM, including HAM and EHB pictures.
 
 Pictures are saved inside the DOCX file. On the original chipset they
-are shown dithered in 4 colours; the PDF export contains the original
+are shown dithered in the colours of the screen; the PDF export contains the original
 picture.
 
 Insert > Symbol inserts special characters (the Omega button on the

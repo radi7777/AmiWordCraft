@@ -1,5 +1,5 @@
 @database AmiWordCraft_DE.guide
-@$VER: AmiWordCraft_DE.guide 0.6.10 (27.12.2026)
+@$VER: AmiWordCraft_DE.guide 0.6.11 (27.12.2026)
 @author radi777
 @(c) MIT-Lizenz
 @index Main
@@ -8,7 +8,7 @@
 
 @node Main "AmiWordCraft Anleitung"
 
-                          @{b}AmiWordCraft 0.6.10@{ub}
+                          @{b}AmiWordCraft 0.6.11@{ub}
              Eine Textverarbeitung für AmigaOS 3.2 nach dem
               Vorbild von WordCraft: Menüband, Formatvorlagen,
                   Seiten, Word-Dokumente und PDF.
@@ -124,13 +124,26 @@ Die Wahl wird gespeichert und bei jedem Start verwendet.
   Ansicht > Workbench-Fenster   zwischen Fenster auf der Workbench und
                                 eigenem Bildschirm wechseln (nur mit
                                 Grafikkarte)
+  Ansicht > 4 Farben            Farbzahl auf einem Bildschirm des
+                                Original-Chipsatzes (auch Ansicht >
+                                Anzahl der Farben...)
 
-Beides gilt nach einem Neustart; AmiWordCraft bietet an, sofort neu zu
+Alles gilt nach einem Neustart; AmiWordCraft bietet an, sofort neu zu
 starten. Das Dokument wird wieder geöffnet, wenn es gespeichert war.
 
 Lässt sich das Fenster auf der Workbench nicht öffnen, nennt
 AmiWordCraft den Grund (zum Beispiel eine Workbench mit nur 256
 Farben) und nimmt stattdessen einen eigenen Bildschirm.
+
+@{b}Anzahl der Farben (Original-Chipsatz)@{ub}
+
+4 Farben sind am schnellsten und voreingestellt. Mit mehr Farben
+erscheinen Textfarben, Textmarker, Schattierungen, Fehlerlinien und
+Bilder farbig, AmiWordCraft wird aber langsamer: Auf einem 68030 dauert
+mit 16 Farben das Tippen anderthalb- bis zweimal so lange, das Scrollen
+drei- bis viermal. ECS bietet bis zu 16 Farben, AGA bis zu 256, je nach
+Bildschirmmodus. Das Dokument behält immer seine echten Farben; die
+Einstellung ändert nur die Anzeige.
 
 Startoptionen gehen auch als @{"Tooltypes oder Shell-Argumente" link Arguments}.
 
@@ -146,6 +159,7 @@ der Workbench unter Piktogramm > Informationen ein.
   @{b}WINDOW@{ub}       im Fenster auf der Workbench (Grafikkarte)
   @{b}RTG@{ub}          eigener Bildschirm auf der Grafikkarte
   @{b}ECS@{ub}          eigener Bildschirm mit Original-Chipsatz
+  @{b}COLORS=n@{ub}     Farben mit Original-Chipsatz: 4, 8, 16 ... 256
   @{b}SCREENMODE@{ub}   Bildschirmmodus neu abfragen
   @{b}DE@{ub}           deutsche Bedienoberfläche
   @{b}EN@{ub}           englische Bedienoberfläche
@@ -433,7 +447,7 @@ Einfügen > Bilder setzt ein Bild in die Textzeile. Unterstützt werden
 PNG, JPEG, GIF, BMP und IFF ILBM, auch HAM- und EHB-Bilder.
 
 Bilder werden in der DOCX-Datei mitgespeichert. Mit Original-Chipsatz
-erscheinen sie gerastert in 4 Farben; der PDF-Export enthält das
+erscheinen sie gerastert in den Farben des Bildschirms; der PDF-Export enthält das
 Originalbild.
 
 Einfügen > Symbol fügt Sonderzeichen ein (der Omega-Knopf auf dem
