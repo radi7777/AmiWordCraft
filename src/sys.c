@@ -132,37 +132,59 @@ UBYTE *sys_load(const char *path, LONG *len)
 
 /* Erst in eine Hilfsdatei schreiben, dann austauschen: ein Schreibfehler
    (Platte voll, Diskette raus) laesst die alte Datei unversehrt */
+static BOOL put(const char *path, const UBYTE *s, LONG len)
+{
+    BPTR fh = Open((STRPTR)path, MODE_NEWFILE);
+    BOOL ok;
+    if (!fh)
+        return FALSE;
+    ok = Write(fh, (APTR)s, len) == len;
+    return Close(fh) && ok;
+}
+
 BOOL sys_save(const char *path, const UBYTE *s, LONG len)
 {
     char tmp[300];
-    BPTR fh;
-    BOOL ok;
+    BPTR l;
+    LONG i;
     if (strlen(path) > sizeof(tmp) - 8)
         return FALSE;
+    if (!strncmp(path, "ENV", 3)) {
+        /* Einstellungen direkt schreiben: eine in ENV: geloeschte Datei kann sofort
+           aus ENVARC: wiederkommen, Umbenennen scheitert dann (203); ENVARC: ist dabei
+           manchmal kurz belegt (202) */
+        for (i = 0; i < 5; i++) {
+            if (put(path, s, len))
+                return TRUE;
+            if (IoErr() != ERROR_OBJECT_IN_USE)
+                break;
+            Delay(5);
+        }
+        return FALSE;
+    }
     strcpy(tmp, path);
     strcat(tmp, ".awctmp");
-    if (!(fh = Open((STRPTR)tmp, MODE_NEWFILE))) {
-        /* z. B. Name zu lang fuer das Dateisystem: direkt schreiben */
-        if (!(fh = Open((STRPTR)path, MODE_NEWFILE)))
-            return FALSE;
-        ok = Write(fh, (APTR)s, len) == len;
-        return Close(fh) && ok;
+    if (!(l = Open((STRPTR)tmp, MODE_NEWFILE)))
+        return put(path, s, len);       /* z. B. Name zu lang fuer das Dateisystem */
+    Close(l);
+    if (!put(tmp, s, len)) {
+        DeleteFile((STRPTR)tmp);
+        return FALSE;
     }
-    ok = Write(fh, (APTR)s, len) == len;
-    ok = Close(fh) && ok;
-    if (ok) {
-        BPTR l = Lock((STRPTR)path, ACCESS_READ);
-        if (l) {
-            UnLock(l);
-            if (!DeleteFile((STRPTR)path))
-                ok = FALSE;
+    if ((l = Lock((STRPTR)path, ACCESS_READ))) {
+        UnLock(l);
+        if (!DeleteFile((STRPTR)path)) {
+            DeleteFile((STRPTR)tmp);    /* das alte Dokument ist noch da */
+            return FALSE;
         }
     }
-    if (ok && !Rename((STRPTR)tmp, (STRPTR)path))
-        ok = FALSE;
-    if (!ok)
-        DeleteFile((STRPTR)tmp);
-    return ok;
+    if (Rename((STRPTR)tmp, (STRPTR)path))
+        return TRUE;
+    /* das alte ist schon geloescht: direkt schreiben, sonst die neue Kopie stehen lassen */
+    if (!put(path, s, len))
+        return FALSE;
+    DeleteFile((STRPTR)tmp);
+    return TRUE;
 }
 
 /* ---- clipboard.device, IFF FTXT/CHRS ---- */

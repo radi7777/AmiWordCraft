@@ -428,8 +428,19 @@ void bs_run(void)
             default:
                 if (what >= 200 && what < 200 + nrec) {
                     char path[256];
+                    BPTR l;
                     strcpy(path, recent[what - 200]);
+                    if (!(l = Lock((STRPTR)path, ACCESS_READ))) {   /* gibt es nicht mehr: aus der Liste */
+                        sys_ask(T("The file could not be opened."), "OK", NULL, NULL);
+                        nrec--;
+                        memmove(recent[what - 200], recent[what - 199], (nrec - (what - 200)) * sizeof(recent[0]));
+                        rec_save();
+                        draw_bs(page, sel);
+                        break;
+                    }
+                    UnLock(l);
                     if (ui_ask_save()) {
+                        ui_draw_all();          /* Menue weg, auch wenn das Laden scheitert */
                         ui_open_file(path);
                         return;
                     }
