@@ -1,13 +1,13 @@
 Short:        Word processor with ribbon, DOCX and PDF
 Author:       radi777
 Type:         text/edit
-Version:      0.6.11
+Version:      0.6.12
 Architecture: m68k-amigaos >= 3.2.0
 Distribution: Aminet
 Requires:     68030 (no FPU) with ECS, or 68040+/PiStorm with RTG
 Kurz:         Textverarbeitung mit Ribbon, DOCX, PDF
 
-AmiWordCraft 0.6.11 - Beta
+AmiWordCraft 0.6.12 - Beta
 =========================
 
 A word processor for AmigaOS 3.2, written natively in C, in the spirit
@@ -35,6 +35,7 @@ report them on GitHub (Issues).
 Features
 --------
 - Typing, selection, clipboard, undo/redo, AutoRecover
+- Greek typing with a Greek keymap (ISO-8859-7, e.g. ELOT928)
 - Character formats: font, size, bold, italic, underline, strike,
   sub/superscript, colour, highlight, caps/small caps, clear formatting,
   change case, format painter

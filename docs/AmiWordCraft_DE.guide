@@ -1,5 +1,5 @@
 @database AmiWordCraft_DE.guide
-@$VER: AmiWordCraft_DE.guide 0.6.11 (27.12.2026)
+@$VER: AmiWordCraft_DE.guide 0.6.12 (27.12.2026)
 @author radi777
 @(c) MIT-Lizenz
 @index Main
@@ -8,7 +8,7 @@
 
 @node Main "AmiWordCraft Anleitung"
 
-                          @{b}AmiWordCraft 0.6.11@{ub}
+                          @{b}AmiWordCraft 0.6.12@{ub}
              Eine Textverarbeitung für AmigaOS 3.2 nach dem
               Vorbild von WordCraft: Menüband, Formatvorlagen,
                   Seiten, Word-Dokumente und PDF.
@@ -263,6 +263,16 @@ Ctrl+Z macht rückgängig, Ctrl+Y wiederholt, viele Schritte zurück.
 
 In das Suchfeld oben rechts tippen, oder Ctrl+F (Suchen) und Ctrl+H
 (Ersetzen). F3 springt zum nächsten Treffer.
+
+@{b}Griechische Tastatur@{ub}
+
+Mit einer griechischen Tastaturbelegung (ISO-8859-7, zum Beispiel
+ELOT928) tippen Sie direkt Griechisch, auch mit Akzenten. AmiWordCraft
+erkennt die Belegung selbst, auch wenn sie bei laufendem Programm
+gewechselt wird. Die Kürzel mit Strg und Amiga liegen auf denselben
+Tasten wie bei lateinischer Belegung. Textdateien, die nicht UTF-8 sind,
+werden dann als ISO-8859-7 gelesen. Ein griechisches Wörterbuch gibt es
+nicht; griechische Wörter werden nicht markiert.
 
 @endnode
 

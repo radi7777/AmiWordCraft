@@ -1,5 +1,5 @@
 @database AmiWordCraft.guide
-@$VER: AmiWordCraft.guide 0.6.11 (27.12.2026)
+@$VER: AmiWordCraft.guide 0.6.12 (27.12.2026)
 @author radi777
 @(c) MIT licence
 @index Main
@@ -8,7 +8,7 @@
 
 @node Main "AmiWordCraft User Guide"
 
-                          @{b}AmiWordCraft 0.6.11@{ub}
+                          @{b}AmiWordCraft 0.6.12@{ub}
               A word processor for AmigaOS 3.2 in the spirit
                   of WordCraft: ribbon, styles, pages,
                        Word documents and PDF.
@@ -252,6 +252,15 @@ Ctrl+Z undoes, Ctrl+Y redoes, many steps back.
 
 Type into the search field at the top right, or use Ctrl+F (find) and
 Ctrl+H (replace). F3 jumps to the next match.
+
+@{b}Greek keyboard@{ub}
+
+With a Greek keymap (ISO-8859-7, for example ELOT928) you type Greek
+directly, including accents. AmiWordCraft recognises the keymap by
+itself, even if you switch it while the program is running. The Ctrl and
+Amiga shortcuts work on the same keys as with a Latin keyboard. Plain
+text files that are not UTF-8 are then read as ISO-8859-7. There is no
+Greek spelling dictionary; Greek words are not marked.
 
 @endnode
 
