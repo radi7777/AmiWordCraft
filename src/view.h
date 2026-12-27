@@ -7,7 +7,7 @@ extern Doc *D;
 extern LONG pagex, pagew, textx, textw, vtop, vbot, sbx, sbw, caretw, hl, scrolly, navw;
 
 enum { MV_LEFT, MV_RIGHT, MV_UP, MV_DOWN, MV_WORDLEFT, MV_WORDRIGHT, MV_HOME, MV_END,
-       MV_TOP, MV_BOTTOM, MV_PGUP, MV_PGDN };
+       MV_TOP, MV_BOTTOM, MV_PGUP, MV_PGDN, MV_PARAUP, MV_PARADOWN };
 
 void  view_setup(LONG top, LONG bot);
 void  view_resize(LONG bot);                   /* neue Fenstergroesse (Workbench-Fenster) */          /* Geometrie nach Ribbon/Statusleiste */

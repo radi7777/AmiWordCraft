@@ -134,3 +134,34 @@
 	Right Amiga + key: the shortcuts shown in the menus	Rechte Amiga-Taste + Taste: die Kürzel aus den Menüs
 	The user guide AmiWordCraft.guide was not found\nin the program drawer.	Die Anleitung AmiWordCraft.guide fehlt\nin der Programmschublade.
 	MultiView could not be started.	MultiView ließ sich nicht starten.
+	Update Style to Match Selection	Formatvorlage an Auswahl anpassen
+	Modify Style...	Formatvorlage ändern...
+	Modify Style	Formatvorlage ändern
+	Font:	Schriftart:
+	Size:	Größe:
+	Bold:	Fett:
+	Italic:	Kursiv:
+	Color:	Farbe:
+	Yes	Ja
+	No	Nein
+	This font is not installed.	Diese Schriftart ist nicht installiert.
+	Header rows: repeat on every page	Kopfzeilen: auf jeder Seite wiederholen
+	Header rows: off	Kopfzeilen: aus
+	Select the cells to merge first.	Bitte zuerst die Zellen markieren.
+	This name is already in use, or there are too many styles.	Der Name ist schon vergeben, oder es gibt zu viele Formatvorlagen.
+	New tab stop...	Neuer Tabstopp...
+	Clear all tab stops	Alle Tabstopps löschen
+	Continue Numbering	Nummerierung fortsetzen
+	List Format	Listenformat
+	Table Borders	Tabellenrahmen
+	Line Spacing Options...	Zeilenabstandsoptionen...
+	Shift+Return: line break	Umschalt+Return: Zeilenumbruch
+	Alt+Backspace / Alt+Del: delete a word	Alt+Rückschritt / Alt+Entf: Wort löschen
+	Ctrl+Alt+cursor up / down: previous, next paragraph	Strg+Alt+Cursor auf / ab: voriger, nächster Absatz
+	Ctrl+Alt+Shift+cursor up / down: move the paragraph	Strg+Alt+Umschalt+Cursor auf / ab: Absatz verschieben
+	F3: find next, F5: go to, F7: spelling	F3: weitersuchen, F5: Gehe zu, F7: Rechtschreibung
+	Heading 4	Überschrift 4
+	Heading 5	Überschrift 5
+	Heading 6	Überschrift 6
+	List Paragraph	Listenabsatz
+	Quote	Zitat

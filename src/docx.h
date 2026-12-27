@@ -18,6 +18,7 @@ typedef struct DocxPage {
     int     autohyph;                           /* settings.xml w:autoHyphenation */
     int     track;                              /* settings.xml w:trackRevisions */
     char   *prop[2];                            /* docProps/core.xml: Titel, Autor (malloc) */
+    StyDef  sty[ST_NUM];                        /* unsere Vorlagen aus styles.xml */
 } DocxPage;
 
 int      docx_sniff(const uint8_t *d, int32_t len);     /* ZIP mit word/document.xml? */

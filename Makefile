@@ -91,13 +91,15 @@ $(B)/fonts/%: assets/fonts/%
 check: all
 	@! m68k-amigaos-objdump -d $(B)/o040/*.o | grep -E "___(mul|add|div)[sd]f3|emutls" && echo "040: ok (keine Soft-Float)"
 	@# konstante Tabellen im Codeteil (z.B. scolors) zerlegt objdump als Befehle: ueberspringen
-	@m68k-amigaos-objdump -d $(SRCS:%=$(B)/o030/%.o) | awk -F'\t' '/^[0-9a-f]+ <.*>:$$/ {data = $$0 ~ /<_(scolors|fcolors|K|crc_table)>/} !data && $$3 ~ /^f(move|add|mul|div|sub|cmp|int|sqrt|b|s|tst|abs|neg)[a-z.]* / {print; n++} END {exit n > 0}' && echo "030: ok (keine FPU-Befehle)"
+	@m68k-amigaos-objdump -d $(SRCS:%=$(B)/o030/%.o) | awk -F'\t' '/^[0-9a-f]+ <.*>:$$/ {data = $$0 ~ /<_(scolors|fcolors|K|crc_table|i[ce]_[A-Za-z]+_[0-9])>/} !data && $$3 ~ /^f(move|add|mul|div|sub|cmp|int|sqrt|b|s|tst|abs|neg)[a-z.]* / {print; n++} END {exit n > 0}' && echo "030: ok (keine FPU-Befehle)"
+	@# libnix liest %d/%u/%x nur mit 16 Bit: immer %ld usw. mit (long)
+	@! grep -nE '"[^"]*%[-+0#]*[0-9*]*(\.[0-9*]+)?[duxX]' $(filter-out src/i18n_tab.h,$(wildcard src/*.c src/*.h)) && echo "printf: ok (kein %d ohne l)"
 
 # Uebersetzungen aus craft-i18n (Stand i18n.rev) neu erzeugen
 i18n:
 	tools/i18n.py
 
-$(B)/o040/ui.o $(B)/o030/ui.o: src/i18n_tab.h
+$(B)/o040/ui.o $(B)/o030/ui.o: src/i18n_tab.h src/icons_tab.h
 
 # Tests des Dokumentmodells: auf dem Mac (ASan/UBSan) und als Amiga-Programm
 DOCXC   = src/docx.c src/zip.c src/xml.c src/doc.c src/export.c

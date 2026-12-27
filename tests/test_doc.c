@@ -33,6 +33,198 @@ static void type(Doc *d, const char *s)
 static Pos P(int32_t p, int32_t o) { Pos x; x.p = p; x.o = o; return x; }
 static int FL(Doc *d, int p, int o) { return fmt_get(d->p[p]->a[o])->flags; }
 
+/* ---------- Funktionen aus dem Vergleich mit WordCraft ---------- */
+static const char *mark(Doc *d, int32_t i)
+{
+    static char o[80];
+    int32_t cnt[LI_LEVELS] = { 0 }, k;
+    for (k = 0; k <= i; k++)
+        para_count(d->p, k, cnt);
+    doc_marker(d->p, i, o);
+    return o;
+}
+
+static void new_features(void)
+{
+    Doc *d = doc_new();
+    TabSet ts = { 0 };
+    StyDef nd;
+    int st;
+    doc_sty_reset();
+
+    /* Tabstopps: sortiert, ersetzt, geloescht; Undo */
+    CHECK(doc_tabs_put(&ts, 2000, TA_RIGHT, TL_DOT));
+    CHECK(doc_tabs_put(&ts, 1000, TA_LEFT, TL_NONE));
+    CHECK(doc_tabs_put(&ts, 2000, TA_DEC, TL_NONE));
+    CHECK(ts.n == 2 && ts.t[0].pos == 1000 && ts.t[1].al == TA_DEC);
+    type(d, "eins|zwei|drei|vier");
+    doc_set_caret(d, P(1, 0), 0);
+    CHECK(doc_set_pf(d, PF_TABS, doc_tabs_id(&ts)));
+    CHECK(doc_tabs(d->p[1]->tabs)->n == 2 && d->p[0]->tabs == 0);
+    CHECK(doc_tabs_id(&ts) == d->p[1]->tabs);       /* gleicher Satz, gleiche Nummer */
+    doc_undo(d);
+    CHECK(d->p[1]->tabs == 0);
+    doc_redo(d);
+    CHECK(d->p[1]->tabs != 0);
+    doc_tabs_del(&ts, 1000);
+    CHECK(ts.n == 1 && doc_tabs(0)->n == 0);
+
+    /* Absaetze verschieben */
+    doc_set_caret(d, P(1, 2), 0);
+    CHECK(doc_move_paras(d, -1));
+    CHECK(!strcmp(str(d), "zwei|eins|drei|vier") && d->caret.p == 0 && d->caret.o == 2);
+    CHECK(!doc_move_paras(d, -1));
+    CHECK(doc_move_paras(d, 1) && doc_move_paras(d, 1));
+    CHECK(!strcmp(str(d), "eins|drei|zwei|vier"));
+    doc_undo(d);
+    CHECK(!strcmp(str(d), "eins|zwei|drei|vier"));
+
+    /* Listenformate, neu beginnen, fortsetzen */
+    doc_set_caret(d, P(0, 0), 0);
+    doc_set_caret(d, P(3, 4), 1);
+    CHECK(doc_set_listfmt(d, LI_NUMBER, NF_LALPHA | NF_PAREN));
+    CHECK(!strcmp(mark(d, 0), "a)") && !strcmp(mark(d, 3), "d)"));
+    doc_set_caret(d, P(2, 0), 0);
+    CHECK(doc_set_nstart(d, 2));
+    CHECK(!strcmp(mark(d, 2), "a)") && !strcmp(mark(d, 3), "b)") && !strcmp(mark(d, 1), "b)"));
+    doc_undo(d);
+    CHECK(!strcmp(mark(d, 2), "c)"));
+    CHECK(doc_set_listfmt(d, LI_NUMBER, NF_LEGAL));
+    CHECK(!strcmp(mark(d, 2), "3."));
+    doc_list_level(d, 1);
+    CHECK(!strcmp(mark(d, 2), "2.1.") && !strcmp(mark(d, 3), "3."));
+    doc_undo(d);
+    doc_undo(d);
+    doc_undo(d);
+    CHECK(d->p[0]->list == LI_NONE);
+
+    /* eigene Vorlage anlegen, aendern, loeschen, Undo */
+    nd = doc_sty[ST_NORMAL];
+    nd.pt = 20;
+    nd.align = AL_CENTER;
+    nd.name = doc_sname_id("Mein Stil");
+    doc_set_caret(d, P(1, 0), 0);
+    CHECK(doc_style_new(d, &nd));
+    CHECK(!doc_style_new(d, &nd));                  /* Name vergeben */
+    st = doc_style_find("MEIN stil");
+    CHECK(st >= ST_USER && d->p[1]->style == st && d->p[1]->align == AL_CENTER && doc_style_pt(st) == 20);
+    nd = doc_sty[st];
+    nd.align = AL_RIGHT;
+    nd.pt = 9;
+    CHECK(doc_style_set(d, st, &nd) && d->p[1]->align == AL_RIGHT);
+    doc_undo(d);
+    CHECK(d->p[1]->align == AL_CENTER && doc_style_pt(st) == 20);
+    CHECK(doc_style_delete(d, st));
+    CHECK(doc_style_find("Mein Stil") < 0 && d->p[1]->style == ST_NORMAL && d->p[1]->align == AL_LEFT);
+    doc_undo(d);
+    CHECK(doc_style_find("Mein Stil") == st && d->p[1]->style == st && d->p[1]->align == AL_CENTER);
+    CHECK(!doc_style_delete(d, ST_HEAD1));
+    /* Ausschnitt mit fremden Vorlagen: gleicher Name -> vorhandene, sonst neuer Platz */
+    {
+        StyDef *o = malloc(sizeof(StyDef) * ST_NUM);
+        Frag *f = frag_copy(d, P(1, 0), P(1, 4));
+        int i;
+        memcpy(o, doc_sty, sizeof(StyDef) * ST_NUM);
+        doc_sty_reset();
+        CHECK(doc_style_find("Mein Stil") < 0);
+        doc_sty_import(f, o);
+        CHECK(doc_style_find("Mein Stil") >= ST_USER && f->p[0]->style == doc_style_find("Mein Stil"));
+        i = doc_sty_gen;
+        doc_sty_import(f, doc_sty);
+        CHECK(doc_sty_gen == i);
+        frag_free(f);
+        free(o);
+    }
+    doc_free(d);
+    doc_sty_reset();
+
+    /* Zeilenumbruch im Absatz */
+    d = doc_new();
+    type(d, "ab");
+    doc_type(d, LBR);
+    type(d, "cd");
+    CHECK(d->n == 1 && d->p[0]->len == 5);
+    {
+        Frag *f = doc_all(d);
+        int32_t n;
+        uint8_t *b = frag_to_bytes(f, ENC_UTF8, &n);
+        CHECK(b && n >= 5 && !memcmp(b, "ab\ncd", 5));
+        free(b);
+        frag_free(f);
+    }
+    doc_free(d);
+
+    /* Tabellen: verbinden, teilen, Eigenschaften, Auswahl */
+    d = doc_new();
+    CHECK(doc_insert_table(d, 3, 3));
+    {
+        int32_t t0, t1, i, c0 = 0;
+        int nc = 0, w = 0;
+        CHECK(doc_table_bounds(d, d->caret.p, &t0, &t1) && t1 - t0 + 1 == 9);
+        w = d->p[t0]->cw + d->p[t0 + 1]->cw;
+        d->caret = d->anchor = P(t0, 0);
+        type(d, "x");
+        d->caret = d->anchor = P(t0 + 1, 0);
+        type(d, "y");
+        doc_set_caret(d, P(t0, 0), 0);
+        doc_set_caret(d, P(t0 + 1, 1), 1);
+        CHECK(doc_table_merge(d));                  /* nebeneinander */
+        CHECK(doc_table_bounds(d, t0, &t0, &t1));
+        for (i = t0; i <= t1; i++)
+            if (d->p[i]->row == 0 && (i == t0 || !same_cell(d->p[i], d->p[i - 1])))
+                nc++;
+        CHECK(nc == 2 && d->p[t0]->cw == w);
+        CHECK(!strncmp(str(d) + 0, "x|y", 3) || strstr(str(d), "x|y"));
+        doc_undo(d);
+        CHECK(doc_table_bounds(d, t0, &t0, &t1) && t1 - t0 + 1 == 9);
+        doc_set_caret(d, P(t0, 0), 0);
+        doc_set_caret(d, P(t0 + 3, 0), 1);
+        CHECK(doc_table_merge(d));                  /* untereinander */
+        doc_table_bounds(d, t0, &t0, &t1);
+        for (i = t0; i <= t1; i++)
+            if (d->p[i]->row == 1 && d->p[i]->col == 0)
+                c0 = i;
+        CHECK(d->p[c0]->tfl & TF_VM);
+        doc_set_caret(d, P(t0, 0), 0);
+        CHECK(doc_table_split(d, 2));               /* loest den Verbund */
+        doc_table_bounds(d, t0, &t0, &t1);
+        for (i = t0; i <= t1; i++)
+            CHECK(!(d->p[i]->tfl & TF_VM));
+        CHECK(doc_table_split(d, 2));
+        doc_table_bounds(d, t0, &t0, &t1);
+        for (nc = 0, i = t0; i <= t1; i++)
+            if (d->p[i]->row == 0 && (i == t0 || !same_cell(d->p[i], d->p[i - 1])))
+                nc++;
+        CHECK(nc == 4);
+        doc_undo(d);
+        CHECK(doc_table_prop(d, TP_BORDER, 0));
+        doc_table_bounds(d, t0, &t0, &t1);
+        CHECK(d->p[t0]->bdr == BD_BOX && d->p[t1]->bdr == BD_BOX);
+        doc_undo(d);
+        CHECK(d->p[t0]->bdr == 0);
+        CHECK(doc_table_prop(d, TP_VALIGN, TF_CENTER) && (d->p[t0]->tfl & TF_CENTER) && !(d->p[t1]->tfl & TF_CENTER));
+        CHECK(doc_table_prop(d, TP_HEIGHT, 900) && d->p[t0]->rht == 900 && d->p[t1]->rht == 0);
+        CHECK(doc_table_prop(d, TP_HEAD, 1) && (d->p[t0]->tfl & TF_HEAD) && !(d->p[t1]->tfl & TF_HEAD));
+        CHECK(doc_table_select(d, TS_ROW) && d->anchor.p == t0 && d->p[d->caret.p]->row == 0);
+        CHECK(doc_table_select(d, TS_TABLE) && d->anchor.p == t0 && d->caret.p == t1);
+    }
+    doc_free(d);
+
+    /* Eingabe "a) " beginnt eine Liste mit Buchstaben */
+    d = doc_new();
+    type(d, "a) ");
+    CHECK(doc_autolist(d) && d->p[0]->list == LI_NUMBER && d->p[0]->nfmt == (NF_LALPHA | NF_PAREN) && d->p[0]->len == 0);
+    doc_free(d);
+    /* nach Untertitel und Zitat weiter mit Standard */
+    d = doc_new();
+    type(d, "Zitat");
+    doc_set_style(d, ST_QUOTE);
+    doc_enter(d);
+    CHECK(d->p[0]->style == ST_QUOTE && d->p[1]->style == ST_NORMAL && d->p[1]->lind == 0 && d->p[1]->align == AL_LEFT);
+    doc_free(d);
+    doc_sty_reset();
+}
+
 int main(void)
 {
     Doc *d = doc_new();
@@ -646,6 +838,30 @@ int main(void)
         merge_free(&m);
         CHECK(!merge_parse(&m, "", 0));
     }
+    /* Formatvorlage aendern: gleichlautendes Direktformat faellt weg, Undo stellt beides her */
+    {
+        Doc *e = doc_new();
+        StyDef nd;
+        Fmt f;
+        uint16_t big;
+        type(e, "abc");
+        memset(&f, 0, sizeof(f));
+        f.size = 20;
+        big = fmt_id(&f);
+        e->p[0]->a[0] = e->p[0]->a[1] = big;
+        nd = doc_sty[ST_NORMAL];
+        nd.pt = 20;
+        CHECK(doc_style_set(e, ST_NORMAL, &nd));
+        CHECK(doc_style_pt(ST_NORMAL) == 20 && fmt_get(e->p[0]->a[0])->size == 0);
+        CHECK(!doc_style_set(e, ST_NORMAL, &nd));             /* nichts geaendert */
+        CHECK(doc_undo(e));
+        CHECK(doc_style_pt(ST_NORMAL) == 11 && e->p[0]->a[0] == big && e->p[0]->len == 3);
+        CHECK(doc_redo(e));
+        CHECK(doc_style_pt(ST_NORMAL) == 20 && fmt_get(e->p[0]->a[1])->size == 0);
+        doc_free(e);
+        doc_sty_reset();
+    }
+    new_features();
     printf("doc: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

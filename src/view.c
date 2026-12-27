@@ -52,7 +52,18 @@ static LONG nfc;
 static LONG memo_s = -1, memo_a = -1;
 static Font *memo_f;
 static LONG af_s = -1, af_a = -1;      /* adv(): Schrift des zuletzt gemessenen Formats */
+static int  sty_seen = -1;              /* doc_sty_gen, fuer den die Merker gelten */
 static Font *af_f;                      /* NULL: Format braucht den langsamen Weg */
+
+/* Formatvorlage geaendert: gemerkte Schriften gelten nicht mehr */
+static void sty_check(void)
+{
+    if (sty_seen != doc_sty_gen) {
+        sty_seen = doc_sty_gen;
+        memo_f = NULL;
+        af_a = -1;
+    }
+}
 
 static BOOL first_use(LONG i);
 
@@ -144,11 +155,14 @@ static Font *view_font_sc(LONG s, LONG a, BOOL sc)
     const Fmt *fm;
     LONG var, px;
     BOOL b, it;
+    const StyDef *sd;
+    sty_check();
     if (s == memo_s && a == memo_a && sc == memo_sc && memo_f)
         return memo_f;
     fm = fmt_get(a);
-    b = (fm->flags & A_BOLD) != 0;
-    it = (fm->flags & A_ITALIC) != 0;
+    sd = &doc_sty[s >= 0 && s < ST_NUM ? s : 0];
+    b = (fm->flags & A_BOLD) || (sd->fl & SF_BOLD);
+    it = (fm->flags & A_ITALIC) || (sd->fl & SF_ITALIC);
     var = it ? (b ? 3 : heading(s) ? 5 : 2) : b ? 1 : heading(s) ? 4 : 0;
     px = view_pt_px(fm->size ? fm->size : doc_style_pt(s));
     if (fm->flags & (A_SUB | A_SUP))            /* hoch/tief: zwei Drittel wie Word */
@@ -159,7 +173,8 @@ static Font *view_font_sc(LONG s, LONG a, BOOL sc)
     memo_s = s;
     memo_a = a;
     memo_sc = sc;
-    return memo_f = get_font(fm->face ? fontdb_for_face(fm->face) : 0, var, px);
+    return memo_f = get_font(fm->face ? fontdb_for_face(fm->face) : sd->face ? fontdb_for_face(sd->face) : 0,
+                             var, px);
 }
 
 /* Grundlinienversatz fuer hoch-/tiefgestellte Zeichen (px, negativ = nach oben) */
@@ -185,15 +200,18 @@ static BOOL dark_hilite(LONG a)
 static LONG scol(LONG s, LONG a)
 {
     const Fmt *fm = fmt_get(a);
+    const StyDef *sd = &doc_sty[s >= 0 && s < ST_NUM ? s : 0];
     if (fm->color)
         return GFX_RGB(fm->color & 0xFFFFFF);
+    if (sd->color)
+        return GFX_RGB(sd->color & 0xFFFFFF);
     if (dark_hilite(a))
         return C_PAPER;                     /* automatische Farbe auf dunklem Marker: weiss */
     return heading(s) ? C_HEADING : C_TEXT;
 }
 static LONG smid(LONG s, LONG a)
 {
-    return heading(s) || fmt_get(a)->color ? -1 : C_CHROME;
+    return heading(s) || fmt_get(a)->color || doc_sty[s >= 0 && s < ST_NUM ? s : 0].color ? -1 : C_CHROME;
 }
 static LONG nlh(void) { return view_font(ST_NORMAL, 0)->lineh; }
 /* Abstaende in Twips wie Schriftgroessen skalieren (20 Twips = 1 pt) */
@@ -201,10 +219,14 @@ static LONG sp_px(LONG t) { return (t * px11() + 110) / 220; }
 
 static LONG before(Para *p)
 {
+    if (p->cs & 1)
+        return 0;
     return sp_px(p->sb >= 0 ? p->sb : doc_style_sb(p->style));
 }
 static LONG after(Para *p)
 {
+    if (p->cs & 2)
+        return 0;
     return sp_px(p->sa >= 0 ? p->sa : doc_style_sa(p->style));
 }
 
@@ -224,14 +246,17 @@ static LONG cell_r64(Para *p) { return p->tbl ? tw64(p->cx + p->cw - CPAD) : tex
 static LONG pind(Para *p, LONG l)
 {
     LONG t = p->lind + (p->list ? 720 * p->level + 360 : l == 0 ? p->find : 0);
-    LONG x = cell_l64(p) + tw64(t > 0 ? t : 0), max = cell_r64(p) - (24 << 6);
+    LONG x = cell_l64(p) + tw64(t > 0 ? t : 0) + (l == 0 && p->list ? p->mko : 0), max = cell_r64(p) - (24 << 6);
     if (max < cell_l64(p)) max = cell_l64(p);
     return x < max ? x : max;
 }
-static LONG bullet_x(Para *p)
+/* Listenzeichen: haengt um -find (sonst 0,63 cm) vor dem Text */
+static LONG bullet_tw(const Para *p)
 {
-    return cell_l64(p) + tw64(p->lind + 720 * p->level);
+    LONG t = p->lind + 720 * p->level + 360 + (p->find < 0 ? p->find : -360);
+    return t > 0 ? t : 0;
 }
+static LONG bullet_x(Para *p) { return cell_l64(p) + tw64(bullet_tw(p)); }
 /* rechte Grenze der Zeilen (1/64 px relativ zu textx) */
 static LONG pright(Para *p)
 {
@@ -505,13 +530,70 @@ static LONG fn_area(LONG pg) { return pg >= 0 && pg < FNP && fnh[pg] ? fnh[pg] +
 static LONG cm_w(Font *f) { return f->ascent / 2 + 3; }
 static LONG cm_col(void) { return gfx_mode == GFX_RTG ? GFX_RGB(0xE8A317) : C_ACCENT; }
 
-static inline LONG adv(Para *p, LONG i, LONG x)
+/* Breite des Textes ab Zeichen i bis zum naechsten Tabulator/Umbruch; dec: nur bis zum
+   letzten Komma oder Punkt darin (Dezimaltabulator) */
+static LONG adv(Para *p, LONG i, LONG x);
+static LONG chunk_w(Para *p, LONG i, BOOL dec, LONG max)
+{
+    LONG k, w = 0, dw = -1;
+    for (k = i; k < p->len && p->t[k] != '\t' && p->t[k] != LBR && w < max; k++) {
+        if (dec && (p->t[k] == ',' || p->t[k] == '.') && k > i && p->t[k - 1] >= '0' && p->t[k - 1] <= '9')
+            dw = w;
+        w += adv(p, k, 0);
+    }
+    return dec && dw >= 0 ? dw : w;
+}
+
+/* Tabulator i an x: eigene Stopps, der haengende Einzug, dahinter das Raster zu 1,25 cm.
+   tab_ld: Fuellzeichen des benutzten Stopps */
+static LONG tab_ld;
+static LONG tab_adv(Para *p, LONG i, LONG x)
+{
+    LONG o = cell_l64(p), rx = x - o, tw = tabw64(), k, r = pright(p), hang = -1, w;
+    const TabSet *ts;
+    tab_ld = TL_NONE;
+    if (p->toc && p->toc != TOC_HEAD) {     /* Verzeichnis: letzter Tab rechtsbuendig bis zum Rand */
+        LONG rest = 0;
+        for (k = i + 1; k < p->len && p->t[k] != '\t'; k++)
+            rest += adv(p, k, 0);
+        tab_ld = TL_DOT;
+        if (k == p->len && r - x - rest > 0)
+            return r - x - rest;
+    }
+    if (p->list || p->find < 0) {
+        LONG t = p->lind + (p->list ? 720 * p->level + 360 : 0);
+        if (t > 0 && tw64(t) > rx)
+            hang = tw64(t);
+    }
+    ts = doc_tabs(p->tabs);
+    for (k = 0; k < ts->n; k++) {
+        LONG pos = tw64(ts->t[k].pos);
+        if (pos <= rx)
+            continue;
+        if (hang >= 0 && hang < pos)
+            break;
+        if (pos > r - o && ts->t[k].al != TA_LEFT)
+            pos = r - o;                    /* rechts vom Rand: bis an den Rand */
+        w = pos - rx;
+        if (ts->t[k].al != TA_LEFT)
+            w -= ts->t[k].al == TA_CENTER ? chunk_w(p, i + 1, FALSE, 2 * w) / 2 : chunk_w(p, i + 1, ts->t[k].al == TA_DEC, w);
+        tab_ld = ts->t[k].ld;
+        return w > 0 ? w : 0;
+    }
+    if (hang >= 0)
+        return hang - rx;
+    if (rx < 0)
+        rx = 0;
+    return (rx / tw + 1) * tw - rx;
+}
+
+static LONG adv(Para *p, LONG i, LONG x)
 {
     Glyph *g;
     wch c = p->t[i];
     /* schneller Weg: gewoehnliches Zeichen, Schrift je Format nur einmal suchen
        (der 68030 braucht sonst rund 25 us je Zeichen fuer die Aufrufkette) */
-    if (c < 0xE000 && c != '\t') {
+    if (c < 0xE000 && c != '\t' && c != LBR) {
         if (p->a[i] != af_a || p->style != af_s) {
             const Fmt *fm = fmt_get(p->a[i]);
             af_f = fm->fx & (FX_CAPS | FX_SMALL) ? NULL : view_font(p->style, p->a[i]);
@@ -534,19 +616,10 @@ static inline LONG adv(Para *p, LONG i, LONG x)
         return 0;
     if (IS_CM(p->t[i]))                 /* Kommentaranker: kleines Faehnchen, nicht gedruckt */
         return printing || pdf_on ? 0 : cm_w(cfont(p, i)) << 6;
-    if (p->t[i] == '\t') {
-        LONG tw = tabw64();
-        if (p->toc && p->toc != TOC_HEAD) {     /* Verzeichnis: letzter Tab rechtsbuendig bis zum Rand */
-            LONG k, rest = 0;
-            for (k = i + 1; k < p->len && p->t[k] != '\t'; k++) {
-                g = font_glyph(cfont(p, k), dch(p, k));
-                rest += g ? g->adv : 0;
-            }
-            if (k == p->len && pright(p) - x - rest > 0)
-                return pright(p) - x - rest;
-        }
-        return (x / tw + 1) * tw - x;
-    }
+    if (c == LBR)
+        return 0;
+    if (c == '\t')
+        return tab_adv(p, i, x);
     g = font_glyph(cfont(p, i), dch(p, i));
     return g ? g->adv : 0;
 }
@@ -601,10 +674,23 @@ static void line_metrics(Para *p, LONG l)
         if (f->ascent - v > asc) asc = f->ascent - v;
         if (f->lineh - f->ascent + v > desc) desc = f->lineh - f->ascent + v;
     }
-    p->la[l] = asc;
     desc += asc;
-    if (p->lsp > 100)
+    if (p->lex) {                       /* genau/mindestens: die Schrift steht unten in der Zeile */
+        LONG h = sp_px(p->lex > 0 ? p->lex : -p->lex);
+        if (h < 2)
+            h = 2;
+        if (p->lex > 0 ? !p->len || !IS_IMG(p->t[s < p->len ? s : 0]) : h > desc) {
+            asc += h - desc;
+            desc = h;
+        }
+    } else if (p->lsp > 100)
         desc = desc * p->lsp / 100;
+    else if (p->lsp && p->lsp < 100) {
+        LONG h = desc * p->lsp / 100;
+        asc += h - desc;
+        desc = h;
+    }
+    p->la[l] = asc;
     p->lh[l] = desc;
     if (desc > maxlh)
         maxlh = desc;
@@ -698,12 +784,21 @@ static LONG hy_fit(Hyph *h, Para *p, LONG ws, LONG x0, LONG w64)
 
 static void layout(Para *p)
 {
-    LONG w64 = pright(p), start = 0, nl = 0;
+    LONG w64 = pright(p), start = 0, nl = 0, hard;
     Hyph *h = D->autohyph && !ST_IS_HEAD(p->style) && p->style != ST_TITLE ? hy_get() : NULL;
+    sty_check();
+    p->mkv = 0;
     do {
         LONG x = pind(p, nl), j = start, brk = -1, xb = x, hyb = 0;
+        hard = 0;
         while (j < p->len) {
-            LONG a = adv(p, j, x);
+            LONG a;
+            if (p->t[j] == LBR) {       /* Umschalt+Return */
+                j++;
+                hard = 1;
+                break;
+            }
+            a = adv(p, j, x);
             if (p->t[j] == ' ' || p->t[j] == '\t') {
                 x += a;
                 brk = ++j;
@@ -731,27 +826,82 @@ static void layout(Para *p)
         p->lhy[nl] = (UBYTE)hyb;
         p->ls[nl++] = start;
         start = j;
-    } while (start < p->len);
+    } while (start < p->len || hard);   /* Umbruch am Ende: leere Zeile danach */
     p->nl = p->lnl = nl;
     p->ls[nl] = p->len;
     for (nl = 0; nl < p->lnl; nl++)
         line_metrics(p, nl);
 }
 
-/* Nummerierung: Zaehler je Ebene, eine normale Zeile beendet die Liste */
-static void count(Para *p, LONG *cnt)
+static LONG text_w64(Font *f, const char *s)
 {
-    LONG k;
+    LONG w = 0;
+    Glyph *g;
+    for (; *s; s++)
+        w += (g = font_glyph(f, (UBYTE)*s)) ? g->adv : 0;
+    return w;
+}
+
+/* Abstand zwischen Absaetzen derselben Vorlage entfaellt (KP_CTX) */
+static BOOL ctx_pair(const Para *a, const Para *b)
+{
+    return a->style == b->style && (a->tbl || b->tbl ? a->tbl && b->tbl && same_cell(a, b) : TRUE);
+}
+static void ctx_set(LONG i)
+{
+    Para *p = D->p[i];
+    p->cs &= 4;
+    if (!(p->keep & KP_CTX))
+        return;
+    if (i > 0 && ctx_pair(D->p[i - 1], p)) p->cs |= 1;
+    if (i + 1 < D->n && ctx_pair(p, D->p[i + 1])) p->cs |= 2;
+}
+
+/* Absatz i nummerieren; geaenderte Zeichen merken (numdirty), Text neu setzen, wenn ein
+   breites Zeichen ihn verschiebt */
+static LONG num_lv;                     /* Ebene, auf der sich in diesem Durchlauf eine Nummer geaendert hat */
+static void number(LONG i, int32_t *cnt)
+{
+    Para *p = D->p[i];
+    LONG on = p->num;
+    BOOL ch, legal = p->list == LI_NUMBER && (p->nfmt & NF_LEGAL);
+    para_count(D->p, i, cnt);
     if (!p->list) {
-        memset(cnt, 0, LI_LEVELS * sizeof(LONG));
-        p->num = 0;
+        num_lv = 99;
+        p->mko = 0;
         return;
     }
-    for (k = p->level + 1; k < LI_LEVELS; k++)
-        cnt[k] = 0;
-    if (p->list == LI_NUMBER)
-        cnt[p->level]++;
-    p->num = cnt[p->level];
+    ch = on != p->num;
+    if (ch && p->level < num_lv)
+        num_lv = p->level;
+    else if (!ch && p->level <= num_lv)
+        num_lv = 99;
+    if (legal && p->level > num_lv)     /* 1.2: auch wenn sich nur die 1 aendert */
+        ch = TRUE;
+    if (ch) {
+        if (nnumdirty < 16)
+            numdirty[nnumdirty++] = i;
+        else
+            fn_changed = TRUE;
+    }
+    if (p->list == LI_NUMBER && (ch || !p->mkv)) {
+        char s[64];
+        Font *f = view_font(p->style, p->len ? p->a[0] : 0);
+        LONG mo;
+        doc_marker(D->p, i, s);
+        mo = bullet_x(p) + text_w64(f, s) + f->px * 14 - cell_l64(p) - tw64(p->lind + 720 * p->level + 360);
+        if (mo < 0)
+            mo = 0;
+        if (mo != p->mko) {
+            LONG on2 = p->lnl;
+            p->mko = mo;
+            layout(p);
+            if (on2 != p->lnl || i > D->chg.p0 + D->chg.n_new)
+                fn_changed = TRUE;
+        }
+        p->mkv = 1;
+    } else if (p->list != LI_NUMBER)
+        p->mko = 0;
 }
 
 static LONG ctop_of(LONG pg) { return pg * pstride + tmargin; }
@@ -774,15 +924,113 @@ static void fn_old_cmp(void)
         fn_changed = TRUE;
 }
 
+/* so viele Zeilen (Hoehe) eines Absatzes bleiben am Seitenende mindestens zusammen */
+static LONG first_h(Para *p)
+{
+    LONG k, h = 0, n = p->lnl <= 3 || (p->keep & KP_LINES) ? p->lnl : 2;
+    for (k = 0; k < n; k++)
+        h += p->lh[k];
+    return h;
+}
+
+/* Hoehe ab Absatz i, die wegen "Nicht vom naechsten Absatz trennen" zusammenbleibt */
+static LONG chain_h(LONG i)
+{
+    LONG k, n = 0, h = 0;
+    for (;; i++) {
+        Para *p = D->p[i];
+        if (!p->nl)
+            layout(p);
+        if (p->tbl)
+            return h + nlh();
+        if (!keepnext(p) || i + 1 >= D->n || ++n > 8)
+            return h + first_h(p);
+        for (k = 0; k < p->lnl; k++)
+            h += p->lh[k];
+        ctx_set(i);
+        ctx_set(i + 1);
+        h += after(p) + (D->p[i + 1]->tbl ? 0 : before(D->p[i + 1]));
+    }
+}
+
+/* ---- Tabellen: senkrecht verbundene Zellen ---- */
+static BOOL row_vm(LONG s, LONG e)      /* Zeile s..e enthaelt Fortsetzungen? */
+{
+    for (; s <= e; s++)
+        if (D->p[s]->tfl & TF_VM)
+            return TRUE;
+    return FALSE;
+}
+/* erster Absatz der obersten Zelle des Verbunds */
+static LONG vm_origin(LONG i)
+{
+    while (i > 0 && (D->p[i]->tfl & TF_VM) && D->p[i]->tbl && D->p[i]->row > 0) {
+        LONG r = D->p[i]->row - 1, cx = D->p[i]->cx, k = i - 1, hit = -1;
+        for (; k >= 0 && D->p[k]->tbl && D->p[k]->row >= r; k--)
+            if (D->p[k]->row == r && D->p[k]->cx == cx)
+                hit = k;
+        if (hit < 0)
+            break;
+        i = hit;
+    }
+    return i;
+}
+/* Zeile, ab der gezeichnet/gesetzt werden muss, damit Verbuende vollstaendig sind */
+static LONG vm_row(LONG i)
+{
+    i = row_start(i);
+    while (i > 0 && D->p[i]->tbl && row_vm(i, row_end(i)) && D->p[i - 1]->tbl)
+        i = row_start(i - 1);
+    return i;
+}
+
+/* Kopfzeilen der Tabelle von Zeile i: erster Absatz in *s, letzter in *e, Rueckgabe ihre Hoehe.
+   0: keine, i gehoert selbst dazu, oder sie sind zu hoch bzw. ueber zwei Seiten verteilt */
+static LONG hdr_rows(LONG i, LONG *s, LONG *e)
+{
+    LONG a = row_start(i), b, h;
+    if (D->p[i]->tfl & TF_HEAD)
+        return 0;
+    while (a > 0 && D->p[a - 1]->tbl && D->p[a - 1]->row <= D->p[a]->row)
+        a--;
+    if (!(D->p[a]->tfl & TF_HEAD))
+        return 0;
+    for (b = row_end(a); b + 1 < i && D->p[b + 1]->tbl && (D->p[b + 1]->tfl & TF_HEAD); )
+        b = row_end(b + 1);
+    if (b >= i)
+        return 0;
+    h = D->p[b]->rtop + D->p[b]->rh - D->p[a]->rtop;
+    if (h <= 0 || h > (pageh - tmargin - bmargin) / 2 || D->p[a]->rtop / pstride != D->p[b]->rtop / pstride)
+        return 0;
+    *s = a;
+    *e = b;
+    return h;
+}
+/* steht ueber Zeile i (erste der Seite) eine Wiederholung der Kopfzeilen? */
+static LONG hdr_above(LONG i, LONG *s, LONG *e)
+{
+    Para *p = D->p[i];
+    LONG h, at = p->rtop % pstride - tmargin;
+    if (at <= 0 || i == 0 || !p->row || (p->tfl & TF_HEAD) || !D->p[i - 1]->tbl || !cell_first(i) ||
+        D->p[i - 1]->row == p->row || D->p[i - 1]->rtop / pstride == p->rtop / pstride)
+        return 0;
+    h = hdr_rows(i, s, e);
+    return h == at ? h : 0;
+}
+
 static LONG bottom(LONG pi);
 static LONG lnfirst[FNP];              /* Zeilennummern: fortlaufende Nummer der ersten Zeile je Seite */
 static void tops(LONG from)
 {
-    LONG i, l, y, pg = 0, s, cnt[LI_LEVELS], ln = 0, lastpg = -1;
+    LONG i, l, y, pg = 0, s, ln = 0, lastpg = -1, onp = npages;
+    int32_t cnt[LI_LEVELS];
     memset(cnt, 0, sizeof(cnt));
-    if (from > 0 && keepnext(D->p[from - 1]))
+    num_lv = 99;
+    while (from > 0 && keepnext(D->p[from - 1]))
         from--;
-    from = row_start(from);
+    from = vm_row(from);
+    if (from > 0)
+        ctx_set(from - 1);
     if (D->lnnum) {                     /* Zaehler aus dem letzten Absatz davor */
         for (s = from - 1; s >= 0 && (D->p[s]->tbl || !D->p[s]->lnl); s--)
             ;
@@ -795,7 +1043,7 @@ static void tops(LONG from)
     for (s = from; s > 0 && D->p[s - 1]->list; s--)
         ;
     for (; s < from; s++)
-        count(D->p[s], cnt);
+        para_count(D->p, s, cnt);
     if (from > 0)
         y = bottom(from - 1);
     else
@@ -820,24 +1068,48 @@ static void tops(LONG from)
     }
     for (i = from; i < D->n; i++) {
         Para *p = D->p[i];
-        LONG on = p->num;
+        BOOL forced = FALSE;
         if (!p->nl)
             layout(p);
+        ctx_set(i);
         if (p->tbl) {                   /* ganze Tabellenzeile: Zellen nebeneinander */
-            LONG e = row_end(i), k, rt, rb = 0, try;
+            LONG e = row_end(i), k, rt, rb = 0, try, minh = nlh();
+            BOOL own = row_vm(i, e);
+            for (k = i; k <= e; k++) {
+                Para *q = D->p[k];
+                if (!q->nl)
+                    layout(q);
+                ctx_set(k);
+                q->cs &= 3;
+                q->lnum = ln;                   /* Tabellen zaehlen nicht mit */
+                number(k, cnt);
+                if (q->rht && view_tw(q->rht) > minh)
+                    minh = view_tw(q->rht);
+            }
+            if (e + 1 < D->n && D->p[e + 1]->tbl && D->p[e + 1]->row == p->row + 1) {
+                LONG e2 = row_end(e + 1), m;
+                if (row_vm(e + 1, e2))
+                    for (m = e + 1; m <= e2; m++)
+                        if (D->p[m]->tfl & TF_VM)
+                            for (k = i; k <= e; k++)
+                                if (D->p[k]->cx == D->p[m]->cx)
+                                    D->p[k]->cs |= 4;
+            }
             pg = y / pstride;
             rt = y < ctop_of(pg) ? ctop_of(pg) : y;
-            if (p->pbb && i > 0 && rt > ctop_of(pg))
+            if (p->pbb && i > 0 && rt > ctop_of(pg)) {
+                LONG a, b;
                 rt = ctop_of(++pg);
+                if (p->row)
+                    rt += hdr_rows(i, &a, &b);
+            }
             for (try = 0; try < 2; try++) {
                 LONG cy = 0;
-                rb = rt + nlh();
+                rb = rt + minh;
                 for (k = i; k <= e; k++) {
                     Para *q = D->p[k];
-                    if (!q->nl)
-                        layout(q);
-                    if (k == i || !same_cell(D->p[k - 1], q))
-                        cy = rt + (q->row == 0 ? hl : 0) + 1;   /* oben Rahmen nur in Zeile 0 */
+                    if (k == i || !same_cell(D->p[k - 1], q))   /* oben Rahmen nur in Zeile 0 und am Seitenanfang */
+                        cy = rt + (q->row == 0 || rt == ctop_of(pg) ? hl : 0) + 1;
                     else
                         cy += before(q);
                     for (l = 0; l < q->lnl; l++) {
@@ -846,31 +1118,50 @@ static void tops(LONG from)
                     }
                     q->top = q->ly[0];
                     cy += after(q);
+                    q->vmh = cy + 1 + hl - rt;
+                    if ((q->cs & 4) && !(q->tfl & TF_VM))
+                        continue;               /* reicht in die Zeilen darunter */
+                    if (own && (q->tfl & TF_VM)) {
+                        LONG o;                 /* letzte Zeile des Verbunds: Rest seines Textes */
+                        if (q->cs & 4)
+                            continue;
+                        o = cell_last(vm_origin(k));
+                        cy = D->p[o]->rtop + D->p[o]->vmh - 1 - hl;
+                    }
                     if (cy + 1 + hl > rb)
                         rb = cy + 1 + hl;               /* unterer Rahmen liegt in der Zeile */
                 }
                 /* passt nicht mehr auf die Seite: ganze Zeile auf die naechste */
-                if (rb <= cbot_of(pg) || rt <= ctop_of(pg))
+                if (try || rb <= cbot_of(pg) || rt <= ctop_of(pg))
                     break;
                 rt = ctop_of(++pg);
+                if (p->row) {                   /* Platz fuer die wiederholten Kopfzeilen */
+                    LONG a, b;
+                    rt += hdr_rows(i, &a, &b);
+                }
             }
             for (k = i; k <= e; k++) {
-                Para *q = D->p[k];
-                LONG qn = q->num;
-                q->lnum = ln;                   /* Tabellen zaehlen nicht mit */
-                count(q, cnt);
-                if (qn != q->num && nnumdirty < 16)
-                    numdirty[nnumdirty++] = k;
-                q->rtop = rt;
-                q->rh = rb - rt;
+                D->p[k]->rtop = rt;
+                D->p[k]->rh = rb - rt;
+            }
+            for (k = i; k <= e; k++) {          /* senkrecht mittig/unten */
+                LONG o = own && (D->p[k]->tfl & TF_VM) ? vm_origin(k) : k, le = cell_last(o), d;
+                if (cell_first(k) && (D->p[o]->tfl & (TF_CENTER | TF_BOTTOM)) && !(D->p[k]->cs & 4) &&
+                    (d = rb - D->p[o]->rtop - D->p[le]->vmh) > 0) {
+                    if (D->p[o]->tfl & TF_CENTER)
+                        d /= 2;
+                    for (; o <= le; o++) {
+                        for (l = 0; l < D->p[o]->lnl; l++)
+                            D->p[o]->ly[l] += d;
+                        D->p[o]->top = D->p[o]->ly[0];
+                    }
+                }
             }
             y = rb;
             i = e;
             continue;
         }
-        count(p, cnt);
-        if (on != p->num && nnumdirty < 16)
-            numdirty[nnumdirty++] = i;
+        number(i, cnt);
         for (l = 0; l < p->lnl; l++) {
             LONG h = p->lh[l], yy, lf = doc_fn_count() ? fn_line_h(p, l) : 0;
             pg = y / pstride;
@@ -878,10 +1169,25 @@ static void tops(LONG from)
                 y = ctop_of(pg);
             yy = l == 0 && y != ctop_of(pg) ? y + before(p) : y;
             if ((yy + h > cbot_of(pg) - (lf ? fn_area(pg) + lf + (fn_area(pg) ? 0 : fn_sep()) : fn_area(pg)) ||
-                 (l == 0 && p->pbb && i > 0)) && yy > ctop_of(pg)) {
+                 (l == 0 && p->pbb && i > 0) || forced) && yy > ctop_of(pg)) {
+                if (l > 0 && !forced) {             /* keine einzelne Zeile oben oder unten (wie Word) */
+                    LONG m = l == p->lnl - 1 ? l - 1 : l, k;
+                    if (m == 1)
+                        m = 0;
+                    if (m < l && p->ly[m] > ctop_of(pg) && p->ly[m] / pstride == pg) {
+                        for (k = m; lf + fn_area(pg) && k < l; k++)
+                            if (pg < FNP)
+                                fnh[pg] -= fn_line_h(p, k);
+                        y = p->ly[m];
+                        l = m - 1;
+                        forced = TRUE;
+                        continue;
+                    }
+                }
+                forced = FALSE;
                 pg++;
                 yy = ctop_of(pg);
-            } else if (l == 0 && (p->keep & KP_LINES) && p->lnl > 1 && yy > ctop_of(pg)) {
+            } else if (l == 0 && (p->keep & KP_LINES) && !keepnext(p) && p->lnl > 1 && yy > ctop_of(pg)) {
                 LONG hs = 0, k;                     /* Zeilen nicht trennen: ganz auf die naechste Seite */
                 for (k = 0; k < p->lnl; k++)
                     hs += p->lh[k];
@@ -890,13 +1196,8 @@ static void tops(LONG from)
                     yy = ctop_of(pg);
                 }
             } else if (l == 0 && keepnext(p) && i + 1 < D->n && yy > ctop_of(pg)) {
-                Para *nx = D->p[i + 1];
-                LONG hs = 0, k;
-                for (k = 0; k < p->lnl; k++)
-                    hs += p->lh[k];
-                if (!nx->nl)
-                    layout(nx);
-                if (yy + hs <= cbot_of(pg) && yy + hs + after(p) + before(nx) + nx->lh[0] > cbot_of(pg)) {
+                LONG hs = chain_h(i);
+                if (yy + hs > cbot_of(pg) - fn_area(pg) && hs <= cbot_of(pg) - ctop_of(pg)) {
                     pg++;
                     yy = ctop_of(pg);
                 }
@@ -940,6 +1241,8 @@ static void tops(LONG from)
         en_sepy = -1;
     pg = (y - 1) / pstride;
     npages = pg + 1;
+    if (npages != onp && ((D->hf[0] && strstr(D->hf[0], "{PAGES}")) || (D->hf[1] && strstr(D->hf[1], "{PAGES}"))))
+        fn_changed = TRUE;              /* Seitenzahl gesamt steht auf jeder Seite */
     doc_h = npages * pstride;
 }
 
@@ -974,6 +1277,9 @@ typedef struct LG { LONG x0, sh, extra, rem, end; } LG;
 static void line_geom(Para *p, LONG l, LG *g)
 {
     LONG s = p->ls[l], e = p->ls[l + 1], i, ind = pind(p, l), x = ind, ns = 0, fr;
+    BOOL hard = e > s && p->t[e - 1] == LBR;
+    if (hard)
+        e--;
     while (e > s && p->t[e - 1] == ' ')
         e--;
     for (i = s; i < e; i++) {
@@ -993,7 +1299,7 @@ static void line_geom(Para *p, LONG l, LG *g)
     case AL_CENTER: g->sh = fr / 2; break;
     case AL_RIGHT:  g->sh = fr; break;
     case AL_JUSTIFY:
-        if (l < p->lnl - 1 && ns) {
+        if (l < p->lnl - 1 && ns && !hard) {
             g->extra = fr / ns;
             g->rem = fr % ns;
         }
@@ -1174,39 +1480,27 @@ void view_flush(void)
 }
 
 /* Aufzaehlungszeichen bzw. Nummer vor der ersten Zeile */
-static void draw_marker(Para *p, LONG base)
+static void draw_marker(LONG pi, LONG base)
 {
-    static const char *const roman[] = { "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x" };
+    static const UWORD bul[5] = { 0x2022, 'o', 0, 0x2013, 0xBB };
+    Para *p = D->p[pi];
     UWORD a0 = p->len ? p->a[0] : 0;
     Font *f = view_font(p->style, a0);
-    LONG x = textx + (bullet_x(p) >> 6), col = scol(p->style, a0), mid = smid(p->style, a0);
-    LONG lv = p->level % 3;
-    char nb[16];
+    LONG x = textx + (bullet_x(p) >> 6), col = scol(p->style, a0), mid = smid(p->style, a0), x64 = x << 6;
+    char nb[64];
+    const char *s = nb;
     if (p->list == LI_BULLET) {
-        LONG d = f->px / 4 + 1;
-        if (lv == 0)
-            font_char(f, x << 6, base, 0x2022, col, mid);
-        else if (lv == 1)
-            font_char(f, x << 6, base, 'o', col, mid);
+        LONG d = f->px / 4 + 1, k = NF_KIND(p->nfmt);
+        k = k >= 1 && k <= 5 ? k - 1 : p->level % 3;
+        if (bul[k])
+            font_char(f, x64, base, bul[k], col, mid);
         else
             gfx_fill(x + 1, base - f->ascent / 2 - d / 2 + 1, d, d, col);
         return;
     }
-    if (lv == 0)
-        sprintf(nb, "%ld.", (long)p->num);
-    else if (lv == 1) {             /* libnix: sprintf "%c" unzuverlaessig */
-        nb[0] = 'a' + (p->num > 0 ? (p->num - 1) % 26 : 0);
-        nb[1] = '.';
-        nb[2] = 0;
-    }
-    else
-        sprintf(nb, "%s.", p->num >= 1 && p->num <= 10 ? roman[p->num - 1] : "x");
-    {
-        const char *s = nb;
-        LONG x64 = x << 6;
-        while (*s)
-            x64 += font_char(f, x64, base, (UBYTE)*s++, col, mid);
-    }
+    doc_marker(D->p, pi, nb);
+    while (*s)
+        x64 += font_char(f, x64, base, (UBYTE)*s++, col, mid);
 }
 
 /* Papier: Seitenfarbe nur auf dem RTG-Bildschirm (Word druckt sie auch nicht) */
@@ -1236,7 +1530,7 @@ static LONG shd_col(const Para *p)
 static void draw_box(LONG pi, LONG l, LONG y, LONG lh)
 {
     Para *p = D->p[pi], *pv = pi > 0 ? D->p[pi - 1] : NULL, *nx = pi + 1 < D->n ? D->p[pi + 1] : NULL;
-    LONG li = p->lind + (p->find < 0 ? p->find : 0);
+    LONG li = p->list ? bullet_tw(p) : p->lind + (p->find < 0 ? p->find : 0);
     LONG x0 = textx + (tw64(li > 0 ? li : 0) >> 6) - BPAD, x1 = textx + (pright(p) >> 6) + BPAD;
     LONG lw = view_tw(10) > 1 ? view_tw(10) : 1, gy = y, y1 = y + lh;
     LONG c = C_TEXT;
@@ -1276,6 +1570,7 @@ static LONG lx(Para *p, LONG l, LONG off)
     off -= p->ls[l];
     return off >= 0 && off < LXS && off <= p->ls[l + 1] - p->ls[l] ? lxs[off] : char_x(p, l, off + p->ls[l]);
 }
+static BOOL hdr_copy;                   /* draw_hdr: Kopfzeile als Wiederholung, ohne Schreibmarke */
 static void draw_line(LONG pi, LONG l)
 {
     Para *p = D->p[pi];
@@ -1283,7 +1578,7 @@ static void draw_line(LONG pi, LONG l)
     BOOL eol = FALSE;
     Pos a, b;
     LG g;
-    if (l >= p->lnl)
+    if (l >= p->lnl || (p->tbl && (p->tfl & TF_VM)))
         return;
     lh = p->lh[l];
     y = sy(p->ly[l]);
@@ -1291,7 +1586,7 @@ static void draw_line(LONG pi, LONG l)
         return;
     page_clip();
     if (p->tbl) {                       /* nur das Zellinnere, Rahmen bleiben */
-        LONG x0 = textx + view_tw(p->cx) + 1, x1 = textx + view_tw(p->cx + p->cw);
+        LONG x0 = textx + view_tw(p->cx) + (printing || pdf_on ? hl : 1), x1 = textx + view_tw(p->cx + p->cw);
         gfx_fill(x0, y, x1 - x0, lh, shd_col(p));
     } else if (!printing && !pdf_on)    /* Druck/PDF: Seite ist schon weiss (und traegt das Wasserzeichen) */
         gfx_fill(textx - 4 - BPAD, y, textw + 8 + caretw + 2 * BPAD, lh, paper());
@@ -1334,6 +1629,10 @@ static void draw_line(LONG pi, LONG l)
     }
     dirty(y, y + lh);
     base = y + p->la[l];
+    if (p->lex > 0 || (p->lsp && p->lsp < 100)) {   /* enger als die Schrift: nichts in die Nachbarzeile */
+        LONG x0 = pagex > clx0 ? pagex : clx0, x1 = pagex + pagew + 2 < clx1 ? pagex + pagew + 2 : clx1;
+        gfx_clip(x0, y > vtop ? y : vtop, x1, y + lh < vbot ? y + lh : vbot);
+    }
     if (!printing && doc_has_sel(D)) {
         doc_sel(D, &a, &b);
         if (pi >= a.p && pi <= b.p) {
@@ -1374,7 +1673,7 @@ static void draw_line(LONG pi, LONG l)
     }
     /* 2. Listenzeichen */
     if (l == 0 && p->list)
-        draw_marker(p, base);
+        draw_marker(pi, base);
     /* 3. Text, Unter-/Durchstreichung */
     x = g.x0;
     {
@@ -1387,7 +1686,7 @@ static void draw_line(LONG pi, LONG l)
         BOOL sel = i >= s0 && i < s1;
         if (i - p->ls[l] < LXS)
             lxs[i - p->ls[l]] = x;      /* fuer Wellenlinie und Schreibmarke */
-        LONG w = step(p, i, x, &g, &k), fl, fx, col, bs, mid;
+        LONG w = step(p, i, x, &g, &k), fl, fx, col, bs, mid, ld = tab_ld;
         Font *f;
         if (at != r_a) {
             r_a = at;
@@ -1429,11 +1728,25 @@ static void draw_line(LONG pi, LONG l)
             x += w;
             continue;
         }
-        if (p->t[i] == '\t' && p->toc && p->toc != TOC_HEAD) {  /* Fuellpunkte bis zur Seitenzahl */
-            Glyph *dg = font_glyph(f, '.');
+        if (p->t[i] == LBR) {           /* Zeilenumbruch: Haken bei Formatierungszeichen */
+            if (view_show_marks && !printing && !pdf_on) {
+                LONG bx = textx + (x >> 6) + 1, bw = f->px / 2, by = base - f->ascent / 3;
+                gfx_fill(bx, by, bw, hl, C_UIDIM);
+                gfx_fill(bx + bw - 1, by - f->ascent / 3, 1, f->ascent / 3, C_UIDIM);
+                gfx_fill(bx + 1, by - hl, 1, 3 * hl, C_UIDIM);
+                gfx_fill(bx + 2, by - 2 * hl, 1, 5 * hl, C_UIDIM);
+            }
+            continue;
+        }
+        if (p->t[i] == '\t' && ld != TL_NONE) {     /* Fuellzeichen bis zum Tabstopp */
+            UWORD lc = ld == TL_DASH ? '-' : '.';
+            Glyph *dg = font_glyph(f, lc);
             LONG st = dg && dg->adv > 0 ? dg->adv * 2 : 256, dx;
-            for (dx = (x / st + 1) * st; dx + st <= x + w; dx += st)
-                font_char(f, (textx << 6) + dx, bs, '.', col, mid);
+            if (ld == TL_LINE)
+                gfx_fill(textx + (x >> 6), base + 1, ((x + w) >> 6) - (x >> 6), hl, col);
+            else
+                for (dx = (x / st + 1) * st; dx + st <= x + w; dx += st)
+                    font_char(f, (textx << 6) + dx, bs, lc, col, mid);
         }
         if (p->t[i] == 0xA0 && view_show_marks && !printing) {     /* geschuetztes Leerzeichen: ° */
             Glyph *mg = font_glyph(f, 0xB0);
@@ -1522,13 +1835,14 @@ static void draw_line(LONG pi, LONG l)
                 gfx_fill(px, wy + ((px - x0) >> 1 & 1) * hl, px + 2 <= x1 ? 2 : 1, hl, wc);
         }
     }
+    page_clip();
     /* Absatzmarke am Ende der letzten Zeile */
     if (view_show_marks && !printing && l == p->lnl - 1) {
         UWORD al = p->len ? p->a[p->len - 1] : 0;
         font_char(view_font(p->style, al), (textx << 6) + x, base, 0xB6, C_UIDIM, -1);
     }
     /* 4. Schreibmarke */
-    if (!printing && !doc_has_sel(D) && pi == D->caret.p && line_of(p, D->caret.o) == l)
+    if (!printing && !hdr_copy && !doc_has_sel(D) && pi == D->caret.p && line_of(p, D->caret.o) == l)
         gfx_fill(textx + ((lx(p, l, D->caret.o) + 32) >> 6), y, caretw, lh, C_TEXT);
 }
 
@@ -1668,19 +1982,27 @@ static void draw_hf(int which, LONG pg, LONG fy, LONG y0, LONG y1)
     Font *f = view_font(ST_NORMAL, 0);
     char col[3][400], raw[120];
     LONG i, c = printing ? C_TEXT : C_UIDIM;
-    BOOL tok = D->hf[which] && strstr(D->hf[which], "{PAGE}");
+    BOOL tok = (D->hf[0] && strstr(D->hf[0], "{PAGE}")) || (D->hf[1] && strstr(D->hf[1], "{PAGE}"));
     if (fy >= y1 || fy + f->lineh <= y0 || (pg == 0 && D->titlepg))
         return;
     for (i = 0; i < 3; i++) {           /* {PAGE} -> Seitenzahl (bzw. nichts, wenn aus) */
         char *o = col[i], *q;
         const char *s = raw;
         hf_col(D->hf[which], i, raw, sizeof(raw));
-        while ((q = strstr(s, "{PAGE}"))) {
-            memcpy(o, s, q - s);
-            o += q - s;
-            if (D->pagenum)
-                doc_page_str(D, pg + 1, o), o += strlen(o);
-            s = q + 6;
+        while ((q = strstr(s, "{PAGE"))) {
+            if (!strncmp(q, "{PAGE}", 6) || !strncmp(q, "{PAGES}", 7)) {
+                memcpy(o, s, q - s);
+                o += q - s;
+                if (q[5] == 'S')
+                    sprintf(o, "%ld", (long)npages), o += strlen(o);
+                else if (D->pagenum)
+                    doc_page_str(D, pg + 1, o), o += strlen(o);
+                s = q + (q[5] == 'S' ? 7 : 6);
+            } else {
+                memcpy(o, s, q + 5 - s);
+                o += q + 5 - s;
+                s = q + 5;
+            }
         }
         strcpy(o, s);
     }
@@ -1699,18 +2021,60 @@ static void draw_hf(int which, LONG pg, LONG fy, LONG y0, LONG y1)
 }
 
 /* Rahmen einer Tabellenzelle (Raster wie Words "Tabellenraster") */
-static void draw_cell(Para *p, LONG y0, LONG y1)
+static void draw_cell(LONG i, LONG y0, LONG y1)
 {
-    LONG x0 = textx + view_tw(p->cx), x1 = textx + view_tw(p->cx + p->cw);
+    Para *p = D->p[i];
+    LONG x0 = textx + view_tw(p->cx), x1 = textx + view_tw(p->cx + p->cw), k;
     LONG t = sy(p->rtop), b = sy(p->rtop + p->rh), col = printing ? C_TEXT : C_UIDIM;
+    LONG vw = printing || pdf_on ? hl : 1;      /* Druck/PDF: senkrecht so dick wie waagerecht */
+    BOOL vm = (p->tfl & TF_VM) != 0, ptp = p->row == 0 || p->rtop % pstride == tmargin;
     gfx_clip(pagex, y0 > vtop || printing ? y0 : vtop, pagex + pagew + 2, y1);
-    if (p->shd)                         /* Zellschattierung: ganze Zelle */
-        gfx_fill(x0 + 1, t, x1 - x0 - 1, b - t, shd_col(p));
-    if (p->row == 0)
-        gfx_fill(x0, t, x1 - x0 + 1, hl, col);
-    gfx_fill(x0, b - hl, x1 - x0 + 1, hl, col);
-    gfx_fill(x0, t, 1, b - t, col);
-    gfx_fill(x1, t, 1, b - t, col);
+    if (p->shd)                         /* Zellschattierung: ganze Zelle, bei Verbund alle Zeilen */
+        gfx_fill(x0 + vw, vm ? t - hl : t, x1 - x0 - vw, vm ? b - t + hl : b - t, shd_col(D->p[vm_origin(i)]));
+    for (k = 0; k < 4; k++) {           /* unsichtbare Linien: blass, wenn Formatierungszeichen an sind */
+        static const UBYTE bit[4] = { BD_TOP, BD_BOTTOM, BD_LEFT, BD_RIGHT };
+        LONG c = col;
+        if ((k == 0 && vm) || (k == 1 && (p->cs & 4)))
+            continue;
+        if (p->bdr & bit[k]) {
+            if (!view_show_marks || printing || pdf_on)
+                continue;
+            c = C_CHROME;
+            if (k == 0 && p->row > 0)
+                continue;
+        }
+        if (k == 0) gfx_fill(x0, ptp ? t : t - hl, x1 - x0 + vw, hl, c);
+        else if (k == 1) gfx_fill(x0, b - hl, x1 - x0 + vw, hl, c);
+        else gfx_fill(k == 2 ? x0 : x1, t, vw, b - t, c);
+    }
+}
+
+/* Kopfzeilen (Absaetze s..e) um d verschoben noch einmal zeichnen */
+static void draw_hdr(LONG s, LONG e, LONG d, LONG y0, LONG y1)
+{
+    LONG i, l;
+    hdr_copy = TRUE;
+    for (i = s; i <= e; i++) {
+        Para *p = D->p[i];
+        p->rtop += d;
+        for (l = 0; l < p->lnl; l++)
+            p->ly[l] += d;
+    }
+    for (i = s; i <= e; i++) {
+        Para *p = D->p[i];
+        if (cell_first(i))
+            draw_cell(i, y0, y1);
+        for (l = 0; l < p->lnl; l++)
+            if (sy(p->ly[l]) + p->lh[l] > y0 && sy(p->ly[l]) < y1)
+                draw_line(i, l);
+    }
+    for (i = s; i <= e; i++) {
+        Para *p = D->p[i];
+        p->rtop -= d;
+        for (l = 0; l < p->lnl; l++)
+            p->ly[l] -= d;
+    }
+    hdr_copy = FALSE;
 }
 
 /* Bildschirmbereich y0..y1 der Seitenspalte komplett neu */
@@ -1723,12 +2087,17 @@ static void draw_area(LONG y0, LONG y1)
         return;
     draw_pages(y0, y1);
     dirty(y0, y1);
-    for (i = row_start(find_para(y0 - sy(0))); i < D->n; i++) {
+    for (i = vm_row(find_para(y0 - sy(0))); i < D->n; i++) {
         Para *p = D->p[i];
+        if (p->tbl) {
+            LONG s, e, h = hdr_above(i, &s, &e);
+            if (h && sy(p->rtop - h) < y1 && sy(p->rtop) > y0)
+                draw_hdr(s, e, p->rtop - h - D->p[s]->rtop, y0, y1);
+        }
         if (sy(p->tbl ? p->rtop : p->ly[0]) >= y1)
             break;
         if (p->tbl && cell_first(i) && sy(p->rtop) < y1 && sy(p->rtop + p->rh) > y0)
-            draw_cell(p, y0, y1);
+            draw_cell(i, y0, y1);
         for (l = 0; l < p->lnl; l++) {
             LONG ly = sy(p->ly[l]);
             if (ly + p->lh[l] > y0 && ly < y1)
@@ -1956,6 +2325,7 @@ void view_caret_moved(Pos oc, Pos oa)
 
 static LONG ols[512];
 static WORD olh[512];
+static LONG oly[512];
 
 static void redraw_numbers(void)
 {
@@ -2000,17 +2370,21 @@ void view_changed(Pos oc, Pos oa)
     BOOL tb = tbl_near(&c);
     /* Absaetze ab p0 sind neu (ohne Lage): die Zeile davor ist unveraendert */
     LONG otop = c.p0 > 0 && c.p0 - 1 < D->n ? ptop(D->p[row_start(c.p0 - 1)]) : 0;
-    LONG kp = c.p0 > 0 && c.p0 <= D->n && keepnext(D->p[c.p0 - 1]) ? c.p0 - 1 : -1;
-    LONG kt = kp >= 0 ? D->p[kp]->top : 0;
+    LONG kp = c.p0 > 0 && c.p0 <= D->n && keepnext(D->p[c.p0 - 1]) ? c.p0 - 1 : -1, kt;
     BOOL fnc = doc_fn_count() && fn_renumber();
+    while (kp > 0 && keepnext(D->p[kp - 1]))
+        kp--;
+    kt = kp >= 0 ? D->p[kp]->top : 0;
     if (c.inplace) {
         Para *p = D->p[c.p0];
         LONG oldnl = p->lnl, ocl = oc.p == c.p0 && oldnl ? 0 : -1;
         if (oldnl && oldnl < 511) {
             BOOL same = TRUE;
             memcpy(ols, p->ls, (oldnl + 1) * sizeof(LONG));
-            for (l = 0; l < oldnl; l++)
+            for (l = 0; l < oldnl; l++) {
                 olh[l] = p->lh[l];
+                oly[l] = p->ly[l];
+            }
             if (ocl == 0)
                 for (ocl = oldnl - 1; ocl > 0 && oc.o < ols[ocl]; ocl--)
                     ;
@@ -2026,7 +2400,7 @@ void view_changed(Pos oc, Pos oa)
                     LONG a = ols[l] > c.pos ? ols[l] + c.delta : ols[l];
                     LONG b = ols[l + 1] > c.pos ? ols[l + 1] + c.delta : ols[l + 1];
                     if (a == p->ls[l] && b == p->ls[l + 1] && ols[l] <= c.pos && c.pos <= ols[l + 1] &&
-                        (l == ocl || ocl < 0) && (l == ncl || ncl == ocl) && !p->tbl && !p->toc &&
+                        (l == ocl || ocl < 0) && (l == ncl || ncl == ocl) && !p->tbl && !p->toc && !p->tabs &&
                         (p->align == AL_LEFT || (p->align == AL_JUSTIFY && l == p->lnl - 1))) {
                         /* Zeilenumbruch gleich, linksbuendig: nur ab dem Wort an der Aenderung */
                         LONG ws = c.pos < p->ls[l + 1] ? c.pos : p->ls[l + 1];
@@ -2037,6 +2411,8 @@ void view_changed(Pos oc, Pos oa)
                         l == ocl || l == ncl)
                         draw_line(c.p0, l);
                 }
+                if ((p->tfl & TF_HEAD) && p->tbl && sy((p->rtop / pstride + 1) * pstride) < vbot)
+                    draw_area(sy((p->rtop / pstride + 1) * pstride), vbot);     /* Wiederholung auf der Folgeseite */
                 goto done;
             }
             if (tb) {
@@ -2047,7 +2423,11 @@ void view_changed(Pos oc, Pos oa)
             tops(c.p0);
             shift_below(oldb, bottom(c.p0));
             l = ocl > 0 && ocl - 1 < p->lnl ? ocl - 1 : 0;
-            draw_area(sy(p->ly[l]), sy(bottom(c.p0)));
+            for (i = 0; i < l && i < oldnl && oly[i] == p->ly[i]; i++)
+                ;
+            if (i < l)                          /* Schusterjunge/Hurenkind: Zeilen davor sind mitgewandert */
+                l = i;
+            draw_area(sy(l < oldnl && oly[l] < p->ly[l] ? oly[l] : p->ly[l]), sy(bottom(c.p0)));
             redraw_numbers();
             goto done;
         }
@@ -2117,6 +2497,10 @@ Pos view_hit(LONG x, LONG y)
     p = D->p[r.p];
     if (p->tbl) {                       /* Zelle unter x, darin der Absatz unter y */
         LONG k = cell_at(row_start(r.p), row_end(r.p), x), e = cell_last(k);
+        if (D->p[k]->tfl & TF_VM) {
+            k = vm_origin(k);
+            e = cell_last(k);
+        }
         r.p = k;
         while (r.p < e && D->p[r.p + 1]->ly[0] <= cy)
             r.p++;
@@ -2127,6 +2511,10 @@ Pos view_hit(LONG x, LONG y)
     r.o = offset_at(p, l, x);
     return r;
 }
+
+/* verdeckte Zelle eines senkrechten Verbunds -> letzter Absatz der Zelle darueber */
+static LONG vm_vis(LONG i) { return D->p[i]->tbl && (D->p[i]->tfl & TF_VM) ? cell_last(vm_origin(i)) : i; }
+#define SPC(c) ((c) == ' ' || (c) == '\t' || (c) == LBR)
 
 static BOOL wordch(wch c)
 {
@@ -2196,21 +2584,41 @@ Pos view_move(LONG dir)
     switch (dir) {
     case MV_LEFT:
         if (c.o > 0) c.o--;
-        else if (c.p > 0) { c.p--; c.o = D->p[c.p]->len; }
+        else if (c.p > 0) { c.p--; goto skip_back; }
+        break;
+    skip_back:
+        while (c.p > 0 && D->p[c.p]->tbl && (D->p[c.p]->tfl & TF_VM))
+            c.p--;
+        c.o = D->p[c.p]->len;
         break;
     case MV_RIGHT:
         if (c.o < p->len) c.o++;
-        else if (c.p < D->n - 1) { c.p++; c.o = 0; }
+        else if (c.p < D->n - 1) { c.p++; goto skip_fwd; }
+        break;
+    skip_fwd:
+        while (c.p < D->n - 1 && D->p[c.p]->tbl && (D->p[c.p]->tfl & TF_VM))
+            c.p++;
+        c.o = 0;
         break;
     case MV_WORDLEFT:
-        if (c.o == 0 && c.p > 0) { c.p--; c.o = D->p[c.p]->len; break; }
-        while (c.o > 0 && p->t[c.o - 1] == ' ') c.o--;
-        while (c.o > 0 && p->t[c.o - 1] != ' ') c.o--;
+        if (c.o == 0 && c.p > 0) { c.p--; goto skip_back; }
+        while (c.o > 0 && SPC(p->t[c.o - 1])) c.o--;
+        while (c.o > 0 && !SPC(p->t[c.o - 1])) c.o--;
         break;
     case MV_WORDRIGHT:
-        if (c.o == p->len && c.p < D->n - 1) { c.p++; c.o = 0; break; }
-        while (c.o < p->len && p->t[c.o] != ' ') c.o++;
-        while (c.o < p->len && p->t[c.o] == ' ') c.o++;
+        if (c.o == p->len && c.p < D->n - 1) { c.p++; goto skip_fwd; }
+        while (c.o < p->len && !SPC(p->t[c.o])) c.o++;
+        while (c.o < p->len && SPC(p->t[c.o])) c.o++;
+        break;
+    case MV_PARAUP:                     /* Anfang dieses bzw. des vorigen Absatzes */
+        if (c.o == 0 && c.p > 0)
+            for (c.p--; c.p > 0 && D->p[c.p]->tbl && (D->p[c.p]->tfl & TF_VM); c.p--)
+                ;
+        c.o = 0;
+        break;
+    case MV_PARADOWN:
+        if (c.p < D->n - 1) { c.p++; goto skip_fwd; }
+        c.o = p->len;
         break;
     case MV_HOME:
         c.o = p->ls[l];
@@ -2248,7 +2656,7 @@ Pos view_move(LONG dir)
                         q = (p->tbl ? row_start(q) : q) - 1;
                         if (q < 0) { l = 0; break; }
                         if (D->p[q]->tbl)               /* Zeile darueber: Zelle unter x */
-                            q = cell_last(cell_at(row_start(q), row_end(q), goalx));
+                            q = vm_vis(cell_last(cell_at(row_start(q), row_end(q), goalx)));
                     }
                     p = D->p[c.p = q];
                     l = p->lnl - 1;
@@ -2260,8 +2668,14 @@ Pos view_move(LONG dir)
                 else {
                     q = (p->tbl ? row_end(q) : q) + 1;
                     if (q >= D->n) { l = p->lnl - 1; break; }
-                    if (D->p[q]->tbl)                   /* Zeile darunter: Zelle unter x */
-                        q = cell_at(q, row_end(q), goalx);
+                    while (D->p[q]->tbl) {              /* Zeile darunter: Zelle unter x */
+                        LONG k = cell_at(q, row_end(q), goalx);
+                        if (!(D->p[k]->tfl & TF_VM) || row_end(q) + 1 >= D->n) {
+                            q = vm_vis(k);
+                            break;
+                        }
+                        q = row_end(q) + 1;             /* Fortsetzung eines Verbunds: ueberspringen */
+                    }
                 }
                 p = D->p[c.p = q];
                 l = 0;

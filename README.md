@@ -20,13 +20,14 @@ Unpack it and drag the AmiWordCraft drawer where you like.
 ## What works
 
 - Typing, selection, clipboard, undo/redo
-- Character formats (font, bold, italic, underline, strikethrough, sub-/superscript, size, colour, highlight), clear formatting, change case, styles (Normal, No Spacing, Heading 1–3, Title), alignment, indents, spacing, line spacing, formatting marks
-- Fonts: Source Sans 3, Source Serif 4 and JetBrains Mono are included; TrueType/OpenType fonts in `FONTS:` are listed too
-- Bullets and numbering up to nine levels, tabs, page breaks, pages with margins and page numbers (A4 by default; other sizes and landscape come from opened documents)
+- Character formats (font, bold, italic, underline, strikethrough, sub-/superscript, size, colour, highlight), clear formatting, change case, styles (Normal, No Spacing, Heading 1–6, Title, Subtitle, Quote, List Paragraph and your own; create, modify, update to match selection), alignment, indents, spacing, line spacing (multiple, exact, at least), formatting marks
+- Fonts: Source Sans 3, Source Serif 4 and JetBrains Mono are included; TrueType/OpenType fonts in `FONTS:` or in the program's `fonts` drawer are listed too
+- Bullets and numbering up to nine levels with number formats, outline numbers and restart/continue, tab stops with leaders (ruler and dialog), line breaks, page breaks, pages with margins and page numbers (A4 by default; other sizes and landscape come from opened documents)
 - Spelling: errors are underlined while you type, F7 (Review > Spelling & Grammar) steps through them with suggestions, ignore and add to dictionary; choose the language in the Review tab or by clicking it in the status bar. English (SCOWL) and German (LibreOffice/igerman98, GNU GPL v2/v3, see `assets/dict/de/SOURCE.txt`) are included; if the German one is missing, it is downloaded on request and checked against its SHA-256
 - PDF export (File > Export): real text with embedded font subsets, pictures, tables; searchable and copyable
 - Pictures (PNG, JPEG, GIF, BMP, IFF ILBM) in line with text: Insert > Pictures, read and written in DOCX, exported to RTF; dithered on ECS
-- Tables: insert from a grid, Tab to the next cell, insert/delete rows and columns; read and written in DOCX, exported to Markdown, RTF and text
+- Tables: insert from a grid, Tab to the next cell, insert/delete rows and columns, merge and split cells, borders, vertical alignment, row height, repeated header rows; read and written in DOCX, exported to Markdown, RTF and text
+- Ribbon with the original WordCraft icons (20×20 anti-aliased on RTG, 16×16 in 4 colours on ECS; a tab that would not fit shows text only)
 - Zoom (30–400 %, page width, one page) from the View tab, the status bar or Ctrl+mouse wheel
 - Navigation pane with outline, find and replace (Ctrl+F, Ctrl+H)
 - Word documents (.docx) open and save; export to plain text, Markdown and RTF

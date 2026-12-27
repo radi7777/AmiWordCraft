@@ -2,9 +2,10 @@
  * fontdb.c - Schriftfamilien
  *
  * Mitgeliefert (PROGDIR:fonts): Source Sans 3 (Standard), Source Serif 4, JetBrains Mono -
- * dieselben Schriften wie WordCraft. Dazu alle TrueType-/OpenType-Dateien unter FONTS:
- * (bis drei Ebenen tief), gruppiert nach dem Familiennamen (name-ID 1) und den
- * Stilbits aus head/OS2. Gesucht wird erst, wenn eine Schrift gebraucht wird.
+ * dieselben Schriften wie WordCraft. Dazu alle TrueType-/OpenType-Dateien, die zusaetzlich
+ * in PROGDIR:fonts liegen, und alle unter FONTS: (jeweils bis drei Ebenen tief),
+ * gruppiert nach dem Familiennamen (name-ID 1) und den Stilbits aus head/OS2. Gesucht
+ * wird erst, wenn eine Schrift gebraucht wird.
  *
  * Schriften aus Word-Dateien, die es hier nicht gibt, werden wie bei WordCraft
  * ersetzt: Serifenschriften durch eine Serifenschrift, Festbreiten durch eine
@@ -191,7 +192,26 @@ static void probe(const char *path)
     Close(fh);
 }
 
-static void scan(const char *dir, LONG depth)
+/* Mitgelieferte Schriften: feste Familien (die Semibold-Datei nennt sich sonst eine eigene Familie) */
+static const struct { const char *n; const char *f[5]; } own_fonts[] = {
+    { "Source Sans 3", { "SourceSans3-Regular", "SourceSans3-Bold", "SourceSans3-It", NULL, "SourceSans3-Semibold" } },
+    { "Source Serif 4", { "SourceSerif4-Regular", "SourceSerif4-Bold", "SourceSerif4-It", "SourceSerif4-BoldIt", NULL } },
+    { "JetBrains Mono", { "JetBrainsMono-Regular", NULL, NULL, NULL, NULL } },
+};
+
+static BOOL bundled(const char *file)
+{
+    LONG i, k, n;
+    for (i = 0; i < 3; i++)
+        for (k = 0; k < 5; k++)
+            if (own_fonts[i].f[k] && (n = strlen(own_fonts[i].f[k])) &&
+                !strnicmp(file, own_fonts[i].f[k], n) && !stricmp(file + n, ".ttf"))
+                return TRUE;
+    return FALSE;
+}
+
+/* own: PROGDIR:fonts, dort den Glyphen-Cache (fonts/cache) und die mitgelieferten auslassen */
+static void scan(const char *dir, LONG depth, BOOL own)
 {
     BPTR lock = Lock((STRPTR)dir, ACCESS_READ);
     struct FileInfoBlock *fib;
@@ -207,10 +227,11 @@ static void scan(const char *dir, LONG depth)
                 if (!AddPart((STRPTR)path, (STRPTR)fib->fib_FileName, sizeof(path)))
                     continue;
                 if (fib->fib_DirEntryType > 0) {
-                    if (depth < 3)
-                        scan(path, depth + 1);
+                    if (depth < 3 && !(own && !depth && !stricmp(fib->fib_FileName, "cache")))
+                        scan(path, depth + 1, own);
                 } else if (n > 4 && (!stricmp(fib->fib_FileName + n - 4, ".ttf") ||
-                                     !stricmp(fib->fib_FileName + n - 4, ".otf")))
+                                     !stricmp(fib->fib_FileName + n - 4, ".otf")) &&
+                           !(own && !depth && bundled(fib->fib_FileName)))
                     probe(path);
             }
         FreeDosObject(DOS_FIB, fib);
@@ -220,11 +241,6 @@ static void scan(const char *dir, LONG depth)
 
 static void init(void)
 {
-    static const struct { const char *n; const char *f[5]; } own[] = {
-        { "Source Sans 3", { "SourceSans3-Regular", "SourceSans3-Bold", "SourceSans3-It", NULL, "SourceSans3-Semibold" } },
-        { "Source Serif 4", { "SourceSerif4-Regular", "SourceSerif4-Bold", "SourceSerif4-It", "SourceSerif4-BoldIt", NULL } },
-        { "JetBrains Mono", { "JetBrainsMono-Regular", NULL, NULL, NULL, NULL } },
-    };
     LONG i, k;
     char path[FNLEN];
     if (nfam >= 0)
@@ -233,12 +249,12 @@ static void init(void)
     if (!(fam = AllocVec(sizeof(Fam) * MAXFAM, MEMF_ANY | MEMF_CLEAR)))
         return;
     for (i = 0; i < 3; i++) {
-        Fam *f = add_fam(own[i].n);
+        Fam *f = add_fam(own_fonts[i].n);
         for (k = 0; k < 5; k++)
-            if (own[i].f[k]) {
+            if (own_fonts[i].f[k]) {
                 BPTR l;
                 strcpy(path, "PROGDIR:fonts/");
-                strcat(path, own[i].f[k]);
+                strcat(path, own_fonts[i].f[k]);
                 strcat(path, ".ttf");
                 if (k == 0 || (l = Lock((STRPTR)path, ACCESS_READ))) {
                     if (k)
@@ -247,7 +263,8 @@ static void init(void)
                 }
             }
     }
-    scan("FONTS:", 0);
+    scan("PROGDIR:fonts", 0, TRUE);    /* ohne die mitgelieferten, die sind schon da */
+    scan("FONTS:", 0, FALSE);
     /* Familien ohne normale Datei: erste vorhandene nehmen */
     for (i = 0; i < nfam; i++)
         if (!fam[i].file[0])

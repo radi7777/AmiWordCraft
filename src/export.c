@@ -53,20 +53,36 @@ static uint8_t *done(SB *s, int32_t *len)
     return (uint8_t *)s->b;
 }
 
-/* Listennummern wie in der Ansicht: Neubeginn nach Nicht-Listen-Absatz */
-static void count(const Para *p, int32_t *cnt, int32_t *num)
+/* Tabelle: Zelle i ist nach unten mit so vielen Zeilen verbunden (1 = allein) */
+static int row_span(Doc *d, int32_t i)
 {
-    int k;
-    if (!p->list) {
-        memset(cnt, 0, LI_LEVELS * sizeof(int32_t));
-        *num = 0;
-        return;
+    int n = 1, r = d->p[i]->row, cx = d->p[i]->cx;
+    for (i++; i < d->n && d->p[i]->tbl && d->p[i]->row >= r; i++)
+        if (d->p[i]->row == r + n && d->p[i]->cx == cx && (d->p[i]->tfl & TF_VM))
+            n++;
+        else if (d->p[i]->row > r + n)
+            break;
+    return n;
+}
+/* und ueber so viele Spalten breit: Zellgrenzen anderer Zeilen darin */
+static int col_span(Doc *d, int32_t i)
+{
+    int n = 1, k, m = 0, x0 = d->p[i]->cx, x1 = x0 + d->p[i]->cw, e[64];
+    int32_t j = i;
+    while (j > 0 && d->p[j - 1]->tbl && d->p[j - 1]->row <= d->p[j]->row)
+        j--;
+    for (; j < d->n && d->p[j]->tbl && (j <= i || d->p[j]->row >= d->p[j - 1]->row); j++) {
+        int x = d->p[j]->cx;
+        if (x <= x0 + 8 || x >= x1 - 8)
+            continue;
+        for (k = 0; k < m && (e[k] < x - 8 || e[k] > x + 8); k++)
+            ;
+        if (k == m && m < 64) {
+            e[m++] = x;
+            n++;
+        }
     }
-    for (k = p->level + 1; k < LI_LEVELS; k++)
-        cnt[k] = 0;
-    if (p->list == LI_NUMBER)
-        cnt[p->level]++;
-    *num = cnt[p->level];
+    return n;
 }
 
 /* Adresse ohne Leerzeichen/Klammern (Markdown) bzw. ohne RTF-Steuerzeichen */
@@ -75,7 +91,7 @@ static void sb_url(SB *s, const char *u, int rtf)
     char e[4];
     for (; u && *u; u++) {
         if (!rtf && (*u == ' ' || *u == '(' || *u == ')' || *u == '<' || *u == '>')) {
-            sprintf(e, "%%%02X", (unsigned)(unsigned char)*u);
+            sprintf(e, "%%%02lX", (unsigned long)(unsigned char)*u);    /* ohne l nur 16 Bit */
             sb_s(s, e);
         } else if (rtf && (*u == '\\' || *u == '{' || *u == '}' || *u == '"')) {
             if (*u != '"') {
@@ -120,7 +136,7 @@ static void md_marks(SB *s, int f, int open)
 uint8_t *export_md(Doc *d, int32_t *len)
 {
     SB s;
-    int32_t i, j, cnt[LI_LEVELS], num;
+    int32_t i, j, cnt[LI_LEVELS];
     int prev_list = 0, nfn = 0, fnl[FN_MAX];
     memset(&s, 0, sizeof(s));
     memset(cnt, 0, sizeof(cnt));
@@ -132,7 +148,7 @@ uint8_t *export_md(Doc *d, int32_t *len)
         int tstart = rstart && (i == 0 || !d->p[i - 1]->tbl || d->p[i - 1]->row > p->row);
         int cend = p->tbl && (i == d->n - 1 || !same_cell(p, d->p[i + 1]));
         int rend = p->tbl && (i == d->n - 1 || !d->p[i + 1]->tbl || d->p[i + 1]->row != p->row);
-        count(p, cnt, &num);
+        para_count(d->p, i, cnt);
         if (p->tbl) {                   /* Tabelle: | a | b |, nach Zeile 0 die Trennzeile */
             if (tstart && i > 0)
                 sb_s(&s, "\n");
@@ -142,12 +158,12 @@ uint8_t *export_md(Doc *d, int32_t *len)
             sb_s(&s, "\n");
         prev_list = p->list != LI_NONE;
         if (p->style == ST_TITLE || p->style == ST_HEAD1) sb_s(&s, "# ");
-        else if (p->style == ST_HEAD2) sb_s(&s, "## ");
-        else if (p->style == ST_HEAD3) sb_s(&s, "### ");
+        else if (ST_IS_HEAD(p->style)) sb_s(&s, &"###### "[ST_HEAD6 - p->style]);
+        else if (p->style == ST_QUOTE) sb_s(&s, "> ");
         if (p->list) {
             for (j = 0; j < p->level; j++) sb_s(&s, "   ");
             if (p->list == LI_BULLET) sb_s(&s, "- ");
-            else sb_i(&s, "%ld. ", (long)num);
+            else sb_i(&s, "%ld. ", (long)p->num);
         }
         }
         for (j = 0; j < p->len; j++) {
@@ -171,6 +187,12 @@ uint8_t *export_md(Doc *d, int32_t *len)
                 }
                 if ((lk = fmt_get(p->a[j])->link))
                     sb_s(&s, "[");
+            }
+            if (c == LBR) {                 /* Zeilenumbruch: zwei Leerzeichen am Zeilenende, in Tabellen <br> */
+                md_marks(&s, cur, 0);
+                cur = 0;
+                sb_s(&s, p->tbl ? "<br>" : "  \n");
+                continue;
             }
             if (c == ' ' || c == '\t') {
                 /* Leerzeichen: nur behalten, was das naechste Wort fortsetzt -
@@ -308,6 +330,8 @@ static void rtf_ch(SB *s, wch c)
         sb_s(s, b);
     } else if (c == '\t')
         sb_s(s, "\\tab ");
+    else if (c == LBR)
+        sb_s(s, "\\line ");
     else if (c < 0x80)
         sb_n(s, (const char *)&(char){ (char)c }, 1);
     else
@@ -317,7 +341,7 @@ static void rtf_ch(SB *s, wch c)
 uint8_t *export_rtf(Doc *d, int32_t *len)
 {
     SB s;
-    int32_t i, j, cnt[LI_LEVELS], num;
+    int32_t i, j, cnt[LI_LEVELS];
     static const int hcol = 0x0F4761;
     static uint8_t used[FACE_MAX];
     memset(&s, 0, sizeof(s));
@@ -329,6 +353,11 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
     for (i = 0; i < d->n; i++) {
         if (d->p[i]->shd)
             col_idx(d->p[i]->shd & 0xFFFFFF);
+        if (d->p[i]->style < ST_NUM) {
+            const StyDef *sd = &doc_sty[d->p[i]->style];
+            if (sd->color) col_idx(sd->color & 0xFFFFFF);
+            used[sd->face] = 1;
+        }
         for (j = 0; j < d->p[i]->len; j++) {
             const Fmt *f = fmt_get(d->p[i]->a[j]);
             if (f->color) col_idx(f->color & 0xFFFFFF);
@@ -367,23 +396,34 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
         int st = p->style, pt = doc_style_pt(st), head = ST_IS_HEAD(st);
         int sb = p->sb >= 0 ? p->sb : doc_style_sb(st), sa = p->sa >= 0 ? p->sa : doc_style_sa(st);
         int li = p->lind > 0 ? p->lind : 0, fi = p->find != -1 ? p->find : 0;
-        count(p, cnt, &num);
+        para_count(d->p, i, cnt);
         if (p->list) {
-            li = 720 * p->level + 360;
-            fi = -360;
+            li = p->lind + 720 * p->level + 360;
+            fi = p->find < 0 ? p->find : -360;
+            if (li < 0) li = 0;
         }
         if (p->tbl && (i == 0 || !d->p[i - 1]->tbl || d->p[i - 1]->row != p->row)) {
             int32_t k;                  /* Zeilendefinition: rechte Kanten der Zellen */
             sb_s(&s, "\\trowd\\trgaph108");
+            if (p->rht > 0) sb_i(&s, "\\trrh%ld", (long)p->rht);
+            if (p->tfl & TF_HEAD) sb_s(&s, "\\trhdr");
             for (k = i; k < d->n && d->p[k]->tbl && d->p[k]->row == p->row; k++)
                 if (k == i || !same_cell(d->p[k - 1], d->p[k])) {
                     static const char *const brd[4] = { "t", "l", "b", "r" };
+                    static const uint8_t bit[4] = { BD_TOP, BD_LEFT, BD_BOTTOM, BD_RIGHT };
                     int b;
+                    if (d->p[k]->tfl & TF_VM) sb_s(&s, "\\clvmrg");
+                    else if (row_span(d, k) > 1) sb_s(&s, "\\clvmgf");
+                    if (d->p[k]->tfl & TF_CENTER) sb_s(&s, "\\clvertalc");
+                    else if (d->p[k]->tfl & TF_BOTTOM) sb_s(&s, "\\clvertalb");
                     for (b = 0; b < 4; b++) {
+                        if (d->p[k]->bdr & bit[b])
+                            continue;
                         sb_s(&s, "\\clbrdr");
                         sb_s(&s, brd[b]);
                         sb_s(&s, "\\brdrs\\brdrw10");
                     }
+                    if (d->p[k]->shd) sb_i(&s, "\\clcbpat%ld", (long)col_idx(d->p[k]->shd & 0xFFFFFF));
                     sb_i(&s, "\\cellx%ld", (long)(d->p[k]->cx + d->p[k]->cw));
                 }
             sb_s(&s, "\r\n");
@@ -391,7 +431,9 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
         sb_s(&s, "\\pard\\plain");
         if (p->tbl) sb_s(&s, "\\intbl");
         if (p->pbb && i > 0) sb_s(&s, "\\pagebb");
-        if (head) sb_s(&s, "\\keepn");
+        if (head || (p->keep & KP_NEXT)) sb_s(&s, "\\keepn");
+        if (p->keep & KP_LINES) sb_s(&s, "\\keep");
+        if (p->keep & KP_CTX) sb_s(&s, "\\contextualspace");
         sb_s(&s, p->align == AL_CENTER ? "\\qc" : p->align == AL_RIGHT ? "\\qr" : p->align == AL_JUSTIFY ? "\\qj" : "\\ql");
         if (li) sb_i(&s, "\\li%ld", (long)li);
         if (p->rind > 0) sb_i(&s, "\\ri%ld", (long)p->rind);
@@ -405,24 +447,33 @@ uint8_t *export_rtf(Doc *d, int32_t *len)
         }
         sb_i(&s, "\\sb%ld", (long)sb);
         sb_i(&s, "\\sa%ld", (long)sa);
-        if (p->lsp) sb_i(&s, "\\sl%ld\\slmult1", p->lsp * 240L / 100);
-        sb_s(&s, st >= ST_TITLE ? "\\f1" : "\\f0");
-        if (head) sb_s(&s, "\\cf1");
+        if (p->lex) sb_i(&s, "\\sl%ld\\slmult0", -(long)p->lex);   /* RTF: negativ = genau */
+        else if (p->lsp) sb_i(&s, "\\sl%ld\\slmult1", p->lsp * 240L / 100);
+        for (j = 0; j < doc_tabs(p->tabs)->n; j++) {
+            static const char *const al[4] = { "", "\\tqc", "\\tqr", "\\tqdec" };
+            static const char *const ld[4] = { "", "\\tldot", "\\tlhyph", "\\tlul" };
+            const TabStop *t = &doc_tabs(p->tabs)->t[j];
+            sb_s(&s, al[t->al & 3]);
+            sb_s(&s, ld[t->ld & 3]);
+            sb_i(&s, "\\tx%ld", (long)t->pos);
+        }
+        {
+            const StyDef *sd = &doc_sty[st < ST_NUM ? st : 0];
+            if (sd->face && doc_face_name(sd->face)) sb_i(&s, "\\f%ld", (long)sd->face + 1);
+            else sb_s(&s, ST_IS_DISPLAY(st) ? "\\f1" : "\\f0");
+            if (sd->color) sb_i(&s, "\\cf%ld", (long)col_idx(sd->color & 0xFFFFFF));
+            else if (head) sb_s(&s, "\\cf1");
+            if (sd->fl & SF_BOLD) sb_s(&s, "\\b");
+            if (sd->fl & SF_ITALIC) sb_s(&s, "\\i");
+        }
         sb_i(&s, "\\fs%ld ", pt * 2L);
-        if (p->list == LI_BULLET)
-            sb_s(&s, p->level % 3 == 0 ? "\\u8226?\\tab " : p->level % 3 == 1 ? "o\\tab " : "\\u9642?\\tab ");
-        else if (p->list == LI_NUMBER) {
-            int k = p->level % 3;
-            if (k == 0) sb_i(&s, "%ld.\\tab ", (long)num);
-            else if (k == 1) {
-                char b[8];
-                sprintf(b, "%s.\\tab ", (char[]){ (char)('a' + (num - 1) % 26), 0 });
-                sb_s(&s, b);
-            } else {
-                static const char *const rom[10] = { "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x" };
-                sb_s(&s, num >= 1 && num <= 10 ? rom[num - 1] : "x");
-                sb_s(&s, ".\\tab ");
-            }
+        if (p->list) {
+            char mk[64];
+            const char *m = mk;
+            doc_marker(d->p, i, mk);
+            while (*m)
+                rtf_ch(&s, u8next(&m));
+            sb_s(&s, "\\tab ");
         }
         j = 0;
         while (j < p->len) {
@@ -479,6 +530,7 @@ static void html_esc(SB *s, wch c)
     else if (c == '"') sb_s(s, "&quot;");
     else if (c == 0xA0) sb_s(s, "&nbsp;");
     else if (c == '\t') sb_s(s, "&emsp;");
+    else if (c == LBR) sb_s(s, "<br>");
     else sb_utf8(s, c);
 }
 static void html_str(SB *s, const char *t)
@@ -546,7 +598,7 @@ static void html_close(SB *s, const Fmt *f)
 uint8_t *export_html(Doc *d, int32_t *len)
 {
     SB s;
-    int32_t i, j;
+    int32_t i, j, cnt[LI_LEVELS];
     int lt[LI_LEVELS + 1], lio[LI_LEVELS + 1], depth = 0, nfn = 0, fnl[FN_MAX];
     static const char *const al[4] = { "", "center", "right", "justify" };
     memset(&s, 0, sizeof(s));
@@ -562,10 +614,28 @@ uint8_t *export_html(Doc *d, int32_t *len)
     sb_s(&s, "<style>body{font-family:'Source Sans 3',Calibri,sans-serif;font-size:11pt;max-width:42em;"
              "margin:2em auto;line-height:1.3}p{margin:0 0 8pt}h1.title{font-size:28pt;font-weight:normal}"
              "table{border-collapse:collapse}td{border:1px solid #888;padding:2pt 6pt;vertical-align:top}"
-             "td p{margin:0}</style>\n</head><body>\n");
+             "td p{margin:0}\n");
+    memset(cnt, 0, sizeof(cnt));
+    for (i = ST_HEAD1; i < ST_NUM; i++) {   /* Vorlagen: h1..h6, die anderen als Klasse */
+        const StyDef *sd = &doc_sty[i];
+        if (i >= ST_USER && !sd->name)
+            continue;
+        if (ST_IS_HEAD(i)) sb_i(&s, "h%ld{", (long)(i - ST_HEAD1 + 1));
+        else sb_i(&s, "p.s%ld{", (long)i);
+        sb_i(&s, "font-size:%ldpt;", (long)doc_style_pt(i));
+        sb_i(&s, "margin:%ldpt 0 ", (long)doc_style_sb(i) / 20);
+        sb_i(&s, "%ldpt;", (long)doc_style_sa(i) / 20);
+        sb_s(&s, sd->fl & SF_BOLD ? "font-weight:bold;" : "font-weight:normal;");
+        if (sd->fl & SF_ITALIC) sb_s(&s, "font-style:italic;");
+        if (sd->color || ST_IS_HEAD(i)) sb_i(&s, "color:#%06lx;", (long)(sd->color ? sd->color & 0xFFFFFF : 0x0F4761));
+        sb_s(&s, "}\n");
+    }
+    sb_s(&s, "</style>\n</head><body>\n");
     for (i = 0; i < d->n; i++) {
         const Para *p = d->p[i];
+        static const char *const hn[6] = { "h1", "h2", "h3", "h4", "h5", "h6" };
         const char *tag = "p", *cls = "";
+        char cbuf[24];
         int want = p->list && !p->tbl ? p->level + 1 : 0;
         int cstart = p->tbl && (i == 0 || !same_cell(d->p[i - 1], p));
         int rstart = p->tbl && (i == 0 || !d->p[i - 1]->tbl || d->p[i - 1]->row != p->row);
@@ -573,6 +643,13 @@ uint8_t *export_html(Doc *d, int32_t *len)
         int cend = p->tbl && (i == d->n - 1 || !same_cell(p, d->p[i + 1]));
         int rend = p->tbl && (i == d->n - 1 || !d->p[i + 1]->tbl || d->p[i + 1]->row != p->row);
         int tend = rend && (i == d->n - 1 || !d->p[i + 1]->tbl || d->p[i + 1]->row < p->row);
+        para_count(d->p, i, cnt);
+        if (p->tbl && (p->tfl & TF_VM)) {   /* gehoert zur Zelle darueber (rowspan) */
+            if (rstart) sb_s(&s, "<tr>");
+            if (rend) sb_s(&s, "</tr>\n");
+            if (tend) sb_s(&s, "</table>\n");
+            continue;
+        }
         if (want > LI_LEVELS) want = LI_LEVELS;
         /* Listen: Ebenen oeffnen/schliessen, Art wechselt -> neue Liste */
         while (depth > want || (depth && depth == want && lt[depth] != p->list)) {
@@ -586,16 +663,48 @@ uint8_t *export_html(Doc *d, int32_t *len)
         while (depth < want) {
             depth++;
             lt[depth] = depth == want ? p->list : LI_BULLET;
-            sb_s(&s, lt[depth] == LI_NUMBER ? "<ol>\n" : "<ul>\n");
+            if (lt[depth] == LI_NUMBER) {
+                static const char *const ty[6] = { "", "", " type=\"a\"", " type=\"A\"", " type=\"i\"", " type=\"I\"" };
+                int k = NF_KIND(p->nfmt);
+                if (!k) k = (p->nfmt & NF_LEGAL) || p->level % 3 == 0 ? NF_DEC : p->level % 3 == 1 ? NF_LALPHA : NF_LROMAN;
+                sb_s(&s, "<ol");
+                if (k < 6) sb_s(&s, ty[k]);
+                if (p->num != 1) sb_i(&s, " start=\"%ld\"", (long)p->num);
+                sb_s(&s, ">\n");
+            } else
+                sb_s(&s, "<ul>\n");
         }
         if (tstart) sb_s(&s, "<table>\n");
         if (rstart) sb_s(&s, "<tr>");
-        if (cstart) sb_s(&s, "<td>");
+        if (cstart) {
+            static const char *const side[4] = { "top", "left", "bottom", "right" };
+            static const uint8_t bit[4] = { BD_TOP, BD_LEFT, BD_BOTTOM, BD_RIGHT };
+            int rs = row_span(d, i), cs = col_span(d, i), k;
+            sb_s(&s, "<td");
+            if (rs > 1) sb_i(&s, " rowspan=\"%ld\"", (long)rs);
+            if (cs > 1) sb_i(&s, " colspan=\"%ld\"", (long)cs);
+            if ((p->bdr & BD_BOX) || (p->tfl & (TF_CENTER | TF_BOTTOM)) || p->rht > 0) {
+                sb_s(&s, " style=\"");
+                for (k = 0; k < 4; k++)
+                    if (p->bdr & bit[k]) {
+                        sb_s(&s, "border-");
+                        sb_s(&s, side[k]);
+                        sb_s(&s, ":none;");
+                    }
+                if (p->tfl & (TF_CENTER | TF_BOTTOM))
+                    sb_s(&s, p->tfl & TF_CENTER ? "vertical-align:middle;" : "vertical-align:bottom;");
+                if (p->rht > 0) sb_i(&s, "height:%ldpt;", (long)p->rht / 20);
+                sb_s(&s, "\"");
+            }
+            sb_s(&s, ">");
+        }
         if (want) tag = "li";
         else if (p->style == ST_TITLE) tag = "h1", cls = " class=\"title\"";
-        else if (p->style == ST_HEAD1) tag = "h1";
-        else if (p->style == ST_HEAD2) tag = "h2";
-        else if (p->style == ST_HEAD3) tag = "h3";
+        else if (ST_IS_HEAD(p->style)) tag = hn[p->style - ST_HEAD1];
+        else if (p->style >= ST_SUBTITLE && p->style < ST_NUM) {
+            sprintf(cbuf, " class=\"s%ld\"", (long)p->style);
+            cls = cbuf;
+        }
         sb_s(&s, "<");
         sb_s(&s, tag);
         sb_s(&s, cls);

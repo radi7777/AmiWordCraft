@@ -354,6 +354,39 @@ int main(int argc, char **argv)
         doc_free(e);
     }
 
+    /* Formatvorlagen: geaenderte Werte kommen ueber styles.xml zurueck */
+    {
+        Doc *e = doc_new();
+        uint8_t *b;
+        Frag *g;
+        StyDef h1, nm;
+        type(e, "Titel");
+        e->p[0]->style = ST_HEAD1;
+        h1 = doc_sty[ST_HEAD1];
+        h1.pt = 20;
+        h1.fl = SF_BOLD | SF_ITALIC;
+        h1.color = 0x01AA1100;
+        h1.face = doc_face_id("Verdana");
+        h1.sb = 240;
+        h1.sa = 0;
+        CHECK(doc_style_set(e, ST_HEAD1, &h1));
+        nm = doc_sty[ST_NORMAL];
+        nm.fl = SF_BOLD;
+        CHECK(doc_style_set(e, ST_NORMAL, &nm));
+        b = docx_write(e, &len);
+        doc_sty_reset();
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && !memcmp(&pg.sty[ST_HEAD1], &h1, sizeof(StyDef)));
+        CHECK(g && pg.sty[ST_NORMAL].fl == SF_BOLD);
+        CHECK(g && pg.sty[ST_HEAD2].fl == 0 && pg.sty[ST_HEAD2].color == 0 && pg.sty[ST_HEAD2].pt == 13);  /* b w:val=0 */
+        CHECK(g && pg.sty[ST_NOSPACING].fl == 0);
+        CHECK(g && fmt_get(g->p[0]->a[0])->size == 0);     /* Groesse bleibt in der Vorlage */
+        frag_free(g);
+        free(b);
+        doc_free(e);
+        doc_sty_reset();
+    }
+
     /* automatische Silbentrennung in settings.xml */
     {
         Doc *e = doc_new();
@@ -555,6 +588,105 @@ int main(int argc, char **argv)
         frag_free(g);
         free(b);
         doc_free(e);
+    }
+
+    /* Tabstopps, Listenformate, eigene Vorlage, verbundene Zellen, Zeilenabstand, Felder: hin und zurueck */
+    {
+        Doc *e = doc_new();
+        uint8_t *b;
+        Frag *g;
+        TabSet ts = { 0 };
+        StyDef nd;
+        int32_t cnt[LI_LEVELS] = { 0 }, t0 = 0, t1 = 0, i;
+        char mk[64];
+        int st;
+        doc_sty_reset();
+        doc_tabs_put(&ts, 1500, TA_CENTER, TL_NONE);
+        doc_tabs_put(&ts, 6000, TA_RIGHT, TL_DOT);
+        doc_tabs_put(&ts, 7000, TA_DEC, TL_LINE);
+        type(e, "Tab\tstopp|a|b|c|neu|weiter|Stil|genau|mind|Gliederung|Unter|Zitat|Ende");
+        e->p[0]->tabs = doc_tabs_id(&ts);
+        for (i = 1; i <= 3; i++) e->p[i]->list = LI_NUMBER, e->p[i]->nfmt = NF_LALPHA | NF_PAREN;
+        e->p[4]->list = LI_NUMBER, e->p[4]->nfmt = NF_UROMAN, e->p[4]->nstart = 5;    /* IV. */
+        e->p[5]->list = LI_NUMBER, e->p[5]->nfmt = NF_UROMAN;
+        nd = doc_sty[ST_NORMAL];
+        nd.pt = 17;
+        nd.color = 0x01336699;
+        nd.fl = SF_ITALIC;
+        nd.align = AL_CENTER;
+        nd.lind = 300;
+        nd.name = doc_sname_id("Stil & \"Co\"");
+        e->caret = e->anchor;
+        e->caret.p = 6; e->caret.o = 0; e->anchor = e->caret;
+        CHECK(doc_style_new(e, &nd));
+        st = e->p[6]->style;
+        e->p[7]->lex = 280;
+        e->p[8]->lex = -500;
+        e->p[8]->keep |= KP_CTX;
+        e->p[9]->list = LI_NUMBER, e->p[9]->nfmt = NF_LEGAL;
+        e->p[10]->list = LI_NUMBER, e->p[10]->nfmt = NF_LEGAL, e->p[10]->level = 1;
+        e->caret.p = 11; e->anchor = e->caret;
+        doc_set_style(e, ST_QUOTE);
+        e->caret.p = 12; e->caret.o = 4; e->anchor = e->caret;
+        doc_type(e, LBR);
+        type(e, "Zeile");
+        doc_enter(e);
+        CHECK(doc_insert_table(e, 3, 3) && doc_table_bounds(e, e->caret.p, &t0, &t1));
+        e->anchor.p = t0; e->anchor.o = 0; e->caret.p = t0 + 1; e->caret.o = 0;
+        CHECK(doc_table_merge(e) && doc_table_bounds(e, t0, &t0, &t1));
+        for (i = t0; i <= t1 && !(e->p[i]->row == 1 && e->p[i]->col == 2); i++) ;
+        e->anchor.p = i; e->caret.p = i;
+        for (; i <= t1 && !(e->p[i]->row == 2 && e->p[i]->col == 2); i++) ;
+        e->caret.p = i;
+        CHECK(doc_table_merge(e));
+        doc_table_bounds(e, t0, &t0, &t1);
+        e->caret.p = e->anchor.p = t0; e->caret.o = e->anchor.o = 0;
+        doc_table_prop(e, TP_HEAD, 1);
+        doc_table_prop(e, TP_HEIGHT, 800);
+        doc_table_prop(e, TP_VALIGN, TF_BOTTOM);
+        doc_set_border(e, BD_TOP, 1);
+        doc_set_hf(e, 0, "\tSeite {PAGE} von {PAGES}\t");
+        e->pagenum = 1;
+        b = docx_write(e, &len);
+        CHECK(b != NULL);
+        if (b && getenv("DOCX_OUT2")) {
+            FILE *o = fopen(getenv("DOCX_OUT2"), "wb");
+            if (o) { fwrite(b, 1, len, o); fclose(o); }
+        }
+        g = b ? docx_read(b, len, &pg) : NULL;
+        CHECK(g && g->n == e->n && !pg.lossy);
+        if (g && g->n == e->n) {
+            for (i = 0; i < e->n; i++) {
+                const Para *x = e->p[i], *y = g->p[i];
+                if (x->len != y->len || x->list != y->list || x->level != y->level || x->lex != y->lex || x->tabs != y->tabs ||
+                    x->align != y->align || x->keep != y->keep || x->lind != y->lind || x->find != y->find ||
+                    x->tbl != y->tbl || x->row != y->row || x->bdr != y->bdr || x->rht != y->rht || x->tfl != y->tfl ||
+                    (x->tbl && x->cw != y->cw)) {
+                    printf("Absatz %d: len %d/%d list %d/%d lex %d/%d tabs %d/%d al %d/%d keep %d/%d lind %d/%d find %d/%d "
+                           "bdr %d/%d rht %d/%d tfl %d/%d cw %d/%d\n", (int)i, (int)x->len, (int)y->len, x->list, y->list,
+                           x->lex, y->lex, x->tabs, y->tabs, x->align, y->align, x->keep, y->keep, x->lind, y->lind,
+                           x->find, y->find, x->bdr, y->bdr, x->rht, y->rht, x->tfl, y->tfl, x->cw, y->cw);
+                    CHECK(!"Absatz gleich");
+                }
+            }
+            for (i = 0; i <= 10; i++) {
+                static const char *const want[11] = { "", "a)", "b)", "c)", "IV.", "V.", "", "", "", "1.", "1.1." };
+                para_count(g->p, i, cnt);
+                doc_marker(g->p, i, mk);
+                if (strcmp(mk, want[i])) printf("Zeichen %d: %s statt %s\n", (int)i, mk, want[i]);
+                CHECK(!strcmp(mk, want[i]));
+            }
+            CHECK(g->p[6]->style >= ST_USER && !strcmp(doc_sname(pg.sty[g->p[6]->style].name), "Stil & \"Co\""));
+            CHECK(pg.sty[g->p[6]->style].pt == 17 && pg.sty[g->p[6]->style].color == 0x01336699 &&
+                  pg.sty[g->p[6]->style].fl == SF_ITALIC && pg.sty[g->p[6]->style].align == AL_CENTER);
+            CHECK(g->p[11]->style == ST_QUOTE && g->p[12]->t[4] == LBR);
+            CHECK(pg.pagenum && pg.hf[0] && !strcmp(pg.hf[0], "\tSeite {PAGE} von {PAGES}\t") && !pg.hf[1]);
+        }
+        (void)st;
+        frag_free(g);
+        free(b);
+        doc_free(e);
+        doc_sty_reset();
     }
 
     /* kaputte Eingaben duerfen nicht abstuerzen */

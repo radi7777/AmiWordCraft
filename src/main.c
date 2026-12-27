@@ -30,7 +30,7 @@
 #include "tpl.h"
 #include "docx.h"
 
-const char vers[] = "$VER: AmiWordCraft " AWC_VER_STR " (22.12.2026)";
+const char vers[] = "$VER: AmiWordCraft " AWC_VER_STR " (27.12.2026)";
 
 extern struct Screen *gfx_screen(void);
 
@@ -84,7 +84,7 @@ static BOOL timed_key(struct IntuiMessage *m)
             static const char *const k[27] = { 0,
                 "select.all", "format.bold", "edit.copy", 0, "para.alignCenter", 0, 0, 0,
                 "format.italic", "para.justify", 0, "para.alignLeft", 0, "file.new", "file.open", 0,
-                "file.exit", "para.alignRight", "file.save", 0, "format.underline", "edit.paste", 0,
+                "file.exit", "para.alignRight", "file.save", "para.hangingIndent", "format.underline", "edit.paste", 0,
                 "edit.cut", "edit.redo", "edit.undo" };
             if (c == 14 && shift)
                 ui_run("para.normal");
@@ -116,9 +116,18 @@ static BOOL timed_key(struct IntuiMessage *m)
             return FALSE;
         }
         switch (c) {
-        case 8:   ui_key_edit(0); return TRUE;
-        case 127: ui_key_edit(1); return TRUE;
-        case 13:  ui_key_edit(2); return TRUE;
+        case 8:                             /* mit Alt: das ganze Wort */
+            if (alt) ui_run("text.deleteWordBack");
+            else ui_key_edit(0);
+            return TRUE;
+        case 127:
+            if (alt || ctrl) ui_run("text.deleteWordForward");
+            else ui_key_edit(1);
+            return TRUE;
+        case 13:
+            if (shift) ui_type(LBR);
+            else ui_key_edit(2);
+            return TRUE;
         case 27:
             if (ui_focus)                   /* Esc beendet den Fokusmodus */
                 ui_run("view.focus");
@@ -135,7 +144,18 @@ static BOOL timed_key(struct IntuiMessage *m)
     /* RAWKEY: Cursor, Rad, F-Tasten */
     if (c & IECODE_UP_PREFIX)
         return FALSE;
+    if (ctrl && alt && (c == 0x4C || c == 0x4D)) {      /* Absatz: springen, mit Umschalt verschieben */
+        if (shift)
+            ui_run(c == 0x4C ? "para.moveUp" : "para.moveDown");
+        else
+            ui_move(c == 0x4C ? MV_PARAUP : MV_PARADOWN, FALSE);
+        return TRUE;
+    }
     switch (c) {
+    case 0x48: ui_move(MV_PGUP, shift); return TRUE;    /* PC-Tastaturen: Bild auf/ab, Pos1, Ende */
+    case 0x49: ui_move(MV_PGDN, shift); return TRUE;
+    case 0x70: ui_move(ctrl ? MV_TOP : MV_HOME, shift); return TRUE;
+    case 0x71: ui_move(ctrl ? MV_BOTTOM : MV_END, shift); return TRUE;
     case 0x4F: ui_move(alt ? MV_HOME : ctrl ? MV_WORDLEFT : MV_LEFT, shift); return TRUE;
     case 0x4E: ui_move(alt ? MV_END : ctrl ? MV_WORDRIGHT : MV_RIGHT, shift); return TRUE;
     case 0x4C: ui_move(alt ? MV_TOP : ctrl ? MV_PGUP : MV_UP, shift); return TRUE;
@@ -151,6 +171,11 @@ static BOOL timed_key(struct IntuiMessage *m)
     case 0x52:                      /* Umschalt+F3: Gross/Klein wechseln */
         if (shift)
             ui_cycle_case();
+        else
+            ui_run("edit.findNext");        /* F3 wie in Word */
+        return FALSE;
+    case 0x54:                      /* F5: Gehe zu */
+        ui_run("edit.goto");
         return FALSE;
     case 0x56:                      /* F7: Rechtschreibung wie in Word */
         ui_run("review.spelling");
@@ -228,7 +253,7 @@ static void mouse_drag(void)
     if (drag == DR_THUMB)
         view_scroll_to(drag_s0 + view_thumb_drag(my - drag_y0));
     else if (drag == DR_RULER)
-        ui_ruler_drag(mx);
+        ui_ruler_drag(mx, my);
     else if (drag == DR_TEXT && clicks == 1) {
         LONG y = my;
         if (y < vtop) { view_scroll_by(y - vtop); y = vtop; }

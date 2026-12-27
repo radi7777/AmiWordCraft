@@ -1,13 +1,13 @@
 Short:        Word processor with ribbon, DOCX and PDF
 Author:       radi777
 Type:         text/edit
-Version:      0.6.8
+Version:      0.6.9
 Architecture: m68k-amigaos >= 3.2.0
 Distribution: Aminet
 Requires:     68030 (no FPU) with ECS, or 68040+/PiStorm with RTG
 Kurz:         Textverarbeitung mit Ribbon, DOCX, PDF
 
-AmiWordCraft 0.6.8 - Beta
+AmiWordCraft 0.6.9 - Beta
 =========================
 
 A word processor for AmigaOS 3.2, written natively in C, in the spirit
@@ -37,12 +37,16 @@ Features
 - Character formats: font, size, bold, italic, underline, strike,
   sub/superscript, colour, highlight, caps/small caps, clear formatting,
   change case, format painter
-- Styles (Normal, No Spacing, Heading 1-3, Title), alignment, indents,
-  spacing, line spacing, borders and shading, keep with next
-- Bullets and numbering (9 levels), tabs, page breaks, pages in A4,
-  Letter, A5 or Legal with margins, headers/footers, page numbers,
-  line numbers, watermark, cover page, page colour and borders
-- Tables (insert, rows/columns, cell shading, sort, convert to text)
+- Styles (Normal, No Spacing, Heading 1-6, Title, Subtitle, Quote and
+  your own) that you can create, modify or update to match the selection
+- Alignment, indents, spacing, line spacing, borders and shading, keep
+  with next, tab stops with leaders
+- Bullets and numbering (9 levels, number formats, outline numbers,
+  restart and continue), page breaks, pages in A4, Letter, A5 or Legal
+  with margins, headers/footers, page numbers, line numbers, watermark,
+  cover page, page colour and borders
+- Tables (insert, rows/columns, merge and split cells, borders, cell
+  shading, repeated header rows, sort, convert to text)
 - Pictures in line with text: PNG, JPEG, GIF, BMP and IFF ILBM
   (also HAM and EHB); dithered on ECS
 - Footnotes, endnotes, comments, bookmarks, hyperlinks, table of
@@ -53,7 +57,9 @@ Features
   subsets, searchable), HTML, RTF, Markdown and plain text
 - Printing through printer.device (any printer driver)
 - Fonts: Source Sans 3, Source Serif 4 and JetBrains Mono included;
-  TrueType/OpenType fonts in FONTS: are listed too
+  TrueType/OpenType fonts in FONTS: or in the program's fonts drawer
+  are listed too
+- Ribbon with icons on RTG and ECS (text only where space is short)
 - Zoom 30-400 %, navigation pane, find and replace
 - English and German user interface, user guide in AmigaGuide format
   in both languages (Help > User Guide)

@@ -383,6 +383,24 @@ void nav_find(void)
         nav_draw();
 }
 
+/* F3: naechster Treffer ab der Schreibmarke, ohne Suchbegriff das Suchfeld */
+void nav_next(void)
+{
+    LONG i;
+    if (!qn) {
+        nav_find();
+        return;
+    }
+    search();
+    for (i = 0; i < nres; i++)
+        if (pos_cmp(res[i], D->caret) >= 0)
+            break;
+    if (nres)
+        select_res(i < nres ? i : 0);
+    else
+        nav_draw();
+}
+
 /* Ctrl+H / Ersetzen: wie Suchen, mit Ersetzenfeld */
 void nav_replace(void)
 {

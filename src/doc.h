@@ -99,13 +99,60 @@ int        doc_img_add(uint8_t *data, int32_t len, int32_t w, int32_t h);  /* ue
 Img       *doc_img(int id);                                  /* NULL, wenn frei */
 void       doc_img_free_all(void);
 
+/* Zeilenumbruch im Absatz (Umschalt+Return, w:br) */
+#define LBR 11
+
 /* Listen */
 enum { LI_NONE, LI_BULLET, LI_NUMBER };
 #define LI_LEVELS 9
+/* Listenformat (Para.nfmt): 0 = nach der Ebene (1. a. i. bzw. Punkt, o, Quadrat).
+   Nummern: Art | Beiwerk; NF_LEGAL stellt die Nummern der oberen Ebenen davor (1.2.3) */
+enum { NF_AUTO, NF_DEC, NF_LALPHA, NF_UALPHA, NF_LROMAN, NF_UROMAN };
+enum { NF_DOT = 0, NF_PAREN = 0x10, NF_PAREN2 = 0x20, NF_PLAIN = 0x30, NF_LEGAL = 0x40 };
+enum { NB_DISC = 1, NB_CIRC, NB_SQUARE, NB_DASH, NB_RAQUO };
+#define NF_KIND(f) ((f) & 15)
+#define NF_SUF(f)  ((f) & 0x30)
+/* Para.nstart: 0 = weiterzaehlen (nach einem Absatz ohne Liste ab 1), NS_CONT = die letzte
+   Liste davor fortsetzen, sonst Nummer + 1 */
+#define NS_CONT 0xFFFF
+
+/* Tabstopps: ein Satz je Absatz als Index in eine globale Tabelle (0 = keine eigenen) */
+enum { TA_LEFT, TA_CENTER, TA_RIGHT, TA_DEC, TA_NUM };
+enum { TL_NONE, TL_DOT, TL_DASH, TL_LINE, TL_NUM };
+#define TABS_MAX 16
+typedef struct TabStop { int16_t pos; uint8_t al, ld; } TabStop;    /* Twips ab dem linken Textrand */
+typedef struct TabSet { int32_t n; TabStop t[TABS_MAX]; } TabSet;   /* aufsteigend */
+uint16_t      doc_tabs_id(const TabSet *t);     /* 0 bei leerem Satz oder voller Tabelle */
+const TabSet *doc_tabs(int id);                 /* nie NULL */
+int           doc_tabs_put(TabSet *t, int pos, int al, int ld);     /* einsortieren/ersetzen; 0: voll */
+void          doc_tabs_del(TabSet *t, int pos);
 
 /* Formatvorlagen (Namen wie in WordCraft) */
-enum { ST_NORMAL, ST_NOSPACING, ST_TITLE, ST_HEAD1, ST_HEAD2, ST_HEAD3, ST_NUM };
-#define ST_IS_HEAD(s) ((s) >= ST_HEAD1 && (s) <= ST_HEAD3)
+enum { ST_NORMAL, ST_NOSPACING, ST_TITLE, ST_HEAD1, ST_HEAD2, ST_HEAD3, ST_HEAD4, ST_HEAD5, ST_HEAD6,
+       ST_SUBTITLE, ST_QUOTE, ST_LISTPARA, ST_USER, ST_NUM = ST_USER + 24 };   /* ab ST_USER: eigene (StyDef.name) */
+#define ST_IS_HEAD(s) ((s) >= ST_HEAD1 && (s) <= ST_HEAD6)
+#define ST_IS_DISPLAY(s) ((s) >= ST_TITLE && (s) <= ST_HEAD6)      /* Titel und Ueberschriften */
+/* Werte einer Formatvorlage im offenen Dokument: Standard wie Word 2016, aus der DOCX
+   gelesen oder vom Benutzer geaendert. Direkte Zeichen-/Absatzformate gehen vor. */
+typedef struct StyDef {
+    uint8_t  pt;            /* Groesse in Punkt */
+    uint8_t  fl;            /* SF_BOLD, SF_ITALIC (Ueberschriften ohne SF_BOLD: halbfett) */
+    uint8_t  face;          /* doc_face_name, 0 = Standardschrift */
+    uint32_t color;         /* 0 = automatisch (Ueberschriften blau), sonst 0x01RRGGBB */
+    int16_t  sb, sa;        /* Abstand vor/nach in Twips */
+    /* Absatzformat: steht als Wert in jedem Absatz der Vorlage; wer davon abweicht, ist direkt formatiert */
+    uint8_t  align, lsp, keep;
+    int16_t  lex, lind, rind, find;
+    uint16_t tabs;
+    uint16_t name;          /* eigene Vorlage: doc_sname, 0 = Platz frei */
+} StyDef;
+uint16_t    doc_sname_id(const char *utf8);     /* 0 bei leerem Namen oder voller Tabelle */
+int         same_name(const char *a, const char *b);    /* gleich bis auf Gross/Klein */
+const char *doc_sname(int id);                  /* "" wenn unbekannt */
+const char *doc_sty_name(int st);               /* englischer Name der Vorlage; "" = Platz frei */
+enum { SF_BOLD = 1, SF_ITALIC = 2 };
+extern StyDef doc_sty[ST_NUM + 1];
+extern int    doc_sty_gen;  /* zaehlt jede Aenderung der Tabelle (Schrift-Caches der Ansicht) */
 /* Ausrichtung */
 enum { AL_LEFT, AL_CENTER, AL_RIGHT, AL_JUSTIFY };
 
@@ -121,6 +168,14 @@ typedef struct Para {
     int16_t  find;          /* Erstzeile relativ zu lind (negativ = haengend) */
     int16_t  sb, sa;        /* Abstand vor/nach, -1 = Vorlage */
     uint8_t  lsp;           /* Zeilenabstand in %, 0 = einfach */
+    int16_t  lex;           /* Zeilenhoehe in Twips: > 0 genau, < 0 mindestens, 0 = nach lsp */
+    uint16_t tabs;          /* eigene Tabstopps (doc_tabs) */
+    uint8_t  nfmt;          /* Listenformat NF_* bzw. NB_* */
+    uint16_t nstart;        /* Nummerierung: siehe NS_CONT */
+    uint8_t  cs;            /* Ansicht: Abstand davor (1) / danach (2) entfaellt (KP_CTX); Zelle darunter gehoert dazu (4) */
+    uint8_t  mkv;           /* Ansicht: mko geprueft */
+    int32_t  mko;           /* Ansicht: so weit (1/64 Pixel) schiebt ein breites Listenzeichen den Text */
+    int32_t  vmh;           /* Ansicht: Texthoehe einer nach unten verbundenen Zelle */
     uint8_t  pbb;           /* Seitenumbruch davor */
     uint8_t  keep;          /* KP_NEXT: mit naechstem zusammen, KP_LINES: Zeilen nicht trennen */
     uint8_t  toc;           /* Inhaltsverzeichnis: 1..3 Eintrag dieser Ebene, TOC_HEAD Ueberschrift */
@@ -129,9 +184,11 @@ typedef struct Para {
     /* Tabelle: der Absatz liegt in Zelle (row, col); tbl == 0: keine Tabelle.
        Zellen stehen zeilenweise hintereinander, eine Zelle = aufeinander folgende
        Absaetze mit gleichem (row, col). cx/cw: Lage der Zelle in Twips ab dem linken Rand */
-    uint8_t  tbl, col;
+    uint8_t  tbl, col;      /* in Tabellen: bdr = BD_* der unsichtbaren Zellrahmen */
     uint16_t row;
     int16_t  cx, cw;
+    int16_t  rht;           /* Mindesthoehe der Zeile in Twips */
+    uint8_t  tfl;           /* TF_* */
     /* Umbruch-Cache, gehoert der Ansicht (view.c); nl == 0: neu setzen */
     int32_t  *ls;           /* Zeilenanfaenge, ls[nl] = len */
     int32_t  *ly;           /* Oberkante je Zeile (Dokument-y, mit Seiten) */
@@ -161,6 +218,7 @@ typedef struct Undo {
     Para   **old;           /* n_old Absaetze */
     Pos      c_before, c_after;
     int      kind;
+    StyDef  *sty;           /* Vorlagen vor dem Schritt (doc_style_set), sonst NULL */
 } Undo;
 
 /* Was hat sich zuletzt geaendert? (fuer inkrementelles Neuzeichnen)
@@ -236,6 +294,14 @@ int   doc_set_face(Doc *d, int face);            /* 0 = Vorlage */
 int   doc_style_pt(int style);                   /* Standardgroesse der Vorlage */
 int   doc_style_sb(int style);                   /* Abstand vor/nach der Vorlage (Twips) */
 int   doc_style_sa(int style);
+void  doc_sty_defaults(StyDef *t);              /* ST_NUM Eintraege mit den Standardwerten */
+void  doc_sty_reset(void);                      /* neues Dokument */
+void  doc_sty_load(const StyDef *t);            /* Vorlagen eines geoeffneten Dokuments */
+int   doc_style_set(Doc *d, int st, const StyDef *nd);  /* aendern, ein Undo-Schritt */
+int   doc_style_new(Doc *d, const StyDef *nd);          /* anlegen und zuweisen; 0: kein Platz */
+int   doc_style_delete(Doc *d, int st);                 /* eigene Vorlage; ihre Absaetze werden Standard */
+int   doc_style_find(const char *utf8);                 /* Vorlage mit diesem Namen, -1 = keine */
+void  doc_sty_import(Frag *f, const StyDef *t);         /* Ausschnitt aus einem Dokument mit Vorlagen t */
 int   doc_grow(Doc *d, int dir);                 /* naechste Groesse aus der Liste */
 int   doc_set_color(Doc *d, uint32_t rgb);       /* 0 = automatisch */
 int   doc_set_hilite(Doc *d, int hl);            /* HL_*, 0 = keiner */
@@ -252,6 +318,8 @@ void  doc_set_prop(Doc *d, int which, const char *s);
 void  doc_set_wmark(Doc *d, const char *s);                       /* ""/NULL = weg */            /* ""/NULL = weg */               /* 0 Kopf, 1 Fuss; ""/NULL = weg */
 int   hf_col(const char *s, int col, char *out, int max);         /* Spalte 0..2 von s */
 #define TOC_HEAD 9
+enum { TF_CENTER = 1, TF_BOTTOM = 2, TF_HEAD = 4, TF_VM = 8 };   /* Zelle: senkrecht mittig/unten; Kopfzeile;
+                                                     mit der Zelle darueber verbunden */
 /* Serienbrief: Empfaengerliste (CSV/TSV, erste Zeile Feldnamen), Briefe mit «Feld» */
 #define MERGE_FIELDS 64
 #define MERGE_ROWS   5000
@@ -285,11 +353,17 @@ int   doc_paint_format(Doc *d, uint16_t attr, const Para *src);    /* Format ueb
 int   doc_set_list(Doc *d, int type);            /* umschalten fuer die Auswahl */
 int   doc_list_level(Doc *d, int delta);
 int   doc_autolist(Doc *d);                      /* nach Leerzeichen aufrufen */
+int   doc_set_listfmt(Doc *d, int type, int nfmt);   /* Format der ganzen Liste (bzw. Auswahl wird Liste) */
+int   doc_set_nstart(Doc *d, int nstart);        /* ab dem ersten markierten Absatz */
+void  para_count(Para *const *p, int32_t i, int32_t *cnt);  /* Nummer von p[i] nach p[i]->num; cnt[LI_LEVELS] */
+void  doc_marker(Para *const *p, int32_t i, char *out);     /* Listenzeichen (UTF-8, max. 64), braucht num */
+void  doc_num_str(int pf, long v, char *out);    /* Zahl als PF_*, max. 16 Zeichen */
+int   doc_move_paras(Doc *d, int dir);           /* markierte Absaetze mit dem Nachbarn tauschen */
 int   doc_set_style(Doc *d, int style);          /* Absaetze der Auswahl */
 int   doc_set_align(Doc *d, int align);
 /* Absatzeigenschaft fuer alle Absaetze der Auswahl setzen */
-enum { PF_LIND, PF_RIND, PF_FIND, PF_SB, PF_SA, PF_LSP, PF_PBB, PF_KEEP };
-enum { KP_NEXT = 1, KP_LINES = 2 };
+enum { PF_LIND, PF_RIND, PF_FIND, PF_SB, PF_SA, PF_LSP, PF_PBB, PF_KEEP, PF_LEX, PF_TABS };
+enum { KP_NEXT = 1, KP_LINES = 2, KP_CTX = 4 };     /* KP_CTX: kein Abstand zwischen Absaetzen derselben Vorlage */
 int   doc_set_pf(Doc *d, int field, int value);
 int   doc_indent(Doc *d, int delta_tw);
 int   doc_set_indents(Doc *d, int l, int f, int r);  /* ein Schritt (Lineal) */          /* Liste: Ebene, sonst Einzug links */
@@ -299,6 +373,12 @@ int   same_cell(const Para *a, const Para *b);  /* gleiche Zelle bzw. beide auss
 int   doc_table_bounds(Doc *d, int32_t p, int32_t *t0, int32_t *t1);  /* 0: keine Tabelle */
 int   doc_insert_table(Doc *d, int rows, int cols);
 enum { TB_ROW_ABOVE, TB_ROW_BELOW, TB_COL_LEFT, TB_COL_RIGHT, TB_DEL_ROW, TB_DEL_COL, TB_DEL_TABLE };
+int   doc_table_merge(Doc *d);                  /* markierte Zellen verbinden; 0: geht nicht */
+int   doc_table_split(Doc *d, int cols);        /* Zelle in cols Spalten teilen bzw. Verbund loesen */
+enum { TP_BORDER, TP_VALIGN, TP_HEIGHT, TP_HEAD };
+int   doc_table_prop(Doc *d, int what, int v);  /* Rahmen an/aus (Tabelle), Ausrichtung (Zellen), Hoehe/Kopf (Zeilen) */
+enum { TS_CELL, TS_ROW, TS_TABLE };
+int   doc_table_select(Doc *d, int what);
 int   doc_table_op(Doc *d, int op);
 int   doc_table_to_text(Doc *d);                /* Tabelle -> Absaetze mit Tabulatoren */
 int   doc_text_to_table(Doc *d);                /* markierte Absaetze -> Tabelle */

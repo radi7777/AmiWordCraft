@@ -1,5 +1,5 @@
 @database AmiWordCraft.guide
-@$VER: AmiWordCraft.guide 0.6.8 (22.12.2026)
+@$VER: AmiWordCraft.guide 0.6.9 (27.12.2026)
 @author radi777
 @(c) MIT licence
 @index Main
@@ -8,7 +8,7 @@
 
 @node Main "AmiWordCraft User Guide"
 
-                          @{b}AmiWordCraft 0.6.8@{ub}
+                          @{b}AmiWordCraft 0.6.9@{ub}
               A word processor for AmigaOS 3.2 in the spirit
                   of WordCraft: ribbon, styles, pages,
                        Word documents and PDF.
@@ -195,7 +195,7 @@ The Draw tab is not available in this version yet.
 @{b}Writing and editing@{ub}
 
 Just type. Lines wrap by themselves; press Return only to start a new
-paragraph.
+paragraph. Shift+Return starts a new line within the paragraph.
 
 @{b}Selecting@{ub}
 
@@ -212,8 +212,16 @@ paragraph.
   Ctrl+Up/Down         page up / page down
   Alt+Left/Right       start / end of the line
   Alt+Up/Down          start / end of the document
+  Ctrl+Alt+Up/Down     previous / next paragraph
+  Home, End, PgUp, PgDn  on PC keyboards
   Mouse wheel          scroll; with Ctrl: zoom
   Ctrl+G               go to a page
+
+@{b}Deleting and moving@{ub}
+
+Alt+Backspace and Alt+Del delete a whole word. Ctrl+Alt+Shift+Up/Down
+(or the Paragraph menu) moves the current paragraph, or the selected
+ones, up or down.
 
 @{b}Clipboard@{ub}
 
@@ -230,7 +238,7 @@ Ctrl+Z undoes, Ctrl+Y redoes, many steps back.
 @{b}Find and replace@{ub}
 
 Type into the search field at the top right, or use Ctrl+F (find) and
-Ctrl+H (replace).
+Ctrl+H (replace). F3 jumps to the next match.
 
 @endnode
 
@@ -248,27 +256,51 @@ Ctrl+H (replace).
   - clear all formatting
 
 Besides the included fonts, all TrueType and OpenType fonts in FONTS:
-are listed.
+are listed, and also those you copy into the program's fonts drawer.
 
 @{b}Paragraphs@{ub} (Home tab, Paragraph group, and the Layout tab)
 
   - align left, centre, right, justify (Ctrl+L, E, R, J)
   - indents left and right, space before and after
-  - line spacing
+  - hanging indent (Ctrl+T)
+  - line spacing: a multiple such as 1.15, an exact height such as
+    14 pt, or a minimum such as min. 14 pt
+  - tab stops, see @{"Lists and tabs" link Lists}
   - borders and shading
   - Line and Page Breaks: keep with next, keep lines together,
-    page break before
+    page break before, no space between paragraphs of the same style
   - Paragraph Settings opens all of it in one requester
 
 @{b}Styles@{ub} (Home tab, Styles group)
 
-Normal, No Spacing, Heading 1 to 3 and Title. A style sets font, size,
+Normal, No Spacing, Heading 1 to 6, Title, Subtitle, Quote and List
+Paragraph, plus the styles you create yourself. A style sets font, size,
 spacing and colour of the whole paragraph in one go, and headings
 appear in the @{"navigation pane" link View} and the
 @{"table of contents" link References}.
 
   Ctrl+1 / 2 / 3     Heading 1 / 2 / 3
   Ctrl+Shift+N       Normal
+
+You can change the styles too. The small arrow at the bottom right of
+the Styles group (also Paragraph > Styles in the menu) offers:
+
+  - Apply Styles: the list of all styles, also your own and those of
+    an opened document.
+  - Update Style to Match Selection: the style of the current paragraph
+    takes over the font, size, bold, italic, colour and spacing found
+    at the cursor. Format one paragraph the way you like it, then
+    update the style, and all paragraphs with this style follow.
+  - Modify Style...: font, size, bold, italic, colour (#RRGGBB or
+    "auto"), spacing before and after and line spacing, typed in a
+    requester.
+  - Create a Style: a new style with a name of your choice, made from
+    the formatting at the cursor.
+  - Delete Style: removes one of your own styles; its paragraphs
+    become Normal.
+
+Changed styles are saved in the DOCX file, and Undo takes a change
+back.
 
 @endnode
 
@@ -283,7 +315,26 @@ appear in the @{"navigation pane" link View} and the
 
 Press Return in an empty list item to end the list.
 
-Outside lists and tables, Tab inserts a tab character.
+The @{b}list format@{ub} (the third list button on the Home tab, or Paragraph >
+List Format) offers other bullets and numbers: 1. / 1) / (1) / a. / a) /
+A. / i. / I. and outline numbers 1. 1.1. 1.1.1. In the same place you
+can restart a list at 1, continue the previous list or set a number.
+
+Typing "1. ", "a) " or "* " at the start of a paragraph starts a list,
+too.
+
+@{b}Tab stops@{ub}
+
+Outside lists and tables, Tab inserts a tab character. Without tab
+stops of its own a paragraph uses one every 1.25 cm.
+
+  - Click into the ruler to set a tab stop.
+  - Drag it to move it, drag it off the ruler to remove it.
+  - Click on it to choose left, centre, right or decimal alignment
+    and a leader (dots, dashes or a line).
+
+Paragraph > Tabs lists the tab stops of the paragraph and takes exact
+positions.
 
 @endnode
 
@@ -301,7 +352,8 @@ Outside lists and tables, Tab inserts a tab character.
 @{b}Insert tab@{ub}
 
   Blank Page, Page Break, Cover Page
-  Header, Footer          click into the header or footer to edit it
+  Header, Footer          left, centre and right part; {PAGE} stands for
+                          the page number, {PAGES} for their total
   Page Number             at the top or bottom of the page
   Format Page Numbers     1, 2, 3 / i, ii, iii / I, II, III / a, b, c /
                           A, B, C, and the number to start at
@@ -330,6 +382,17 @@ the Table menu offers:
 
   - Insert Above / Below / Left / Right
   - Delete Rows, Delete Columns, Delete Table
+  - Select Cell, Row or Table
+  - Merge Cells joins the selected cells, side by side or on top of
+    each other; Split Cells takes them apart again or divides a cell
+    into columns
+  - Table Borders: all borders or none. Format > Borders changes the
+    lines of the selected cells. With formatting marks on (Ctrl+*),
+    hidden borders are shown in a pale colour.
+  - Vertical Alignment: top, center or bottom of the cell
+  - Table Row Height: the minimum height; 0 for automatic
+  - Repeat Header Rows: the rows down to the cursor are repeated on
+    every page the table continues on
   - Distribute Columns (all columns the same width)
   - cell shading
   - Convert to Text, and Convert Text to Table (for text separated by
@@ -545,6 +608,11 @@ AmiWordCraft understands two kinds of shortcuts.
   Ctrl+1 / 2 / 3        heading 1 to 3
   Ctrl+Shift+N          normal style
   Ctrl+Shift+L          bullets
+  Ctrl+T                hanging indent
+  Shift+Return          line break
+  Alt+Backspace / Del   delete a word
+  Ctrl+Alt+Up / Down    previous, next paragraph; with Shift: move it
+  F3, F5                find next, go to
   Ctrl+F / H            find, replace
   Ctrl+G                go to
   Ctrl+K                hyperlink

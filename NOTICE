@@ -10,6 +10,8 @@ upstream.rev. AmiWordCraft is not affiliated with the ArtCraft team.
 Third-party components:
 - Program icons (dist/*.info): the WordCraft app icon (assets/app-icon, WordCraft
   contributors, MIT OR Apache-2.0), converted with tools/icon2raw.py and tools/mkicon.c
+- Ribbon icons (src/icons_tab.h): the WordCraft UI icons (crates/ui-egui/icons, WordCraft
+  contributors, MIT OR Apache-2.0), converted with tools/mkicons.py
 - stb_truetype (Sean Barrett) - Public Domain / MIT (third_party/stb)
 - Source Sans 3 and Source Serif 4 (Adobe) - SIL Open Font License 1.1
   (assets/fonts/OFL-SourceSans3.txt, OFL-SourceSerif4.txt)

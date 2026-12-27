@@ -157,12 +157,13 @@ void ui_fonts_flush(void)
 
 /* ---------- Knoepfe ---------- */
 typedef struct Btn { WORD x, y, w, h; const char *cmd; } Btn;
-static Btn btn[48];
+#define MAXBTN 192                  /* Reiter Start hat ueber 60 Knoepfe; was nicht passt, ist nicht klickbar */
+static Btn btn[MAXBTN];
 static LONG nbtn;
 
 static void add_btn(LONG x, LONG y, LONG w, LONG h, const char *cmd)
 {
-    if (nbtn < 48) {
+    if (nbtn < MAXBTN) {
         btn[nbtn].x = x; btn[nbtn].y = y; btn[nbtn].w = w; btn[nbtn].h = h;
         btn[nbtn].cmd = cmd;
         nbtn++;
@@ -220,7 +221,7 @@ static void cur_state(State *s)
         s->attr = fmt_get(at)->flags & all;
         s->size = char_pt(p->style, at);
         s->color = fmt_get(at)->color;
-        s->face = fmt_get(at)->face;
+        s->face = fmt_get(at)->face ? fmt_get(at)->face : doc_sty[p->style < ST_NUM ? p->style : 0].face;
         return;
     }
     doc_sel(D, &a, &b);
@@ -234,6 +235,8 @@ static void cur_state(State *s)
             la = D->p[i]->a[j];
             pt = char_pt(D->p[i]->style, la);
             fa = fmt_get(la)->face;
+            if (!fa)
+                fa = doc_sty[D->p[i]->style < ST_NUM ? D->p[i]->style : 0].face;
             all &= fmt_get(la)->flags;
             sz = sz < 0 || sz == pt ? pt : 0;
             fc = fc < 0 || fc == fa ? fa : 255;
@@ -310,13 +313,91 @@ static void radd(LONG x, LONG y, LONG w, LONG h, const char *cmd)
         add_btn(x, y, w, h, cmd);
 }
 
+/* ---------- Symbole (icons_tab.h, erzeugt von tools/mkicons.py) ---------- */
+#include "icons_tab.h"
+enum { NICONS = sizeof(icons) / sizeof(icons[0]) };
+static BOOL ic_meas;                    /* nur messen: alles mitzaehlen */
+static BOOL ic_on;                      /* Symbol links neben dem Text: nur wenn der Reiter damit ganz passt */
+#define IC_W ((LONG)(gfx_mode == GFX_ECS ? IC_PX_ECS : IC_PX))
+
+static LONG icon_of(const char *cmd)
+{
+    LONG i;
+    for (i = 0; cmd && i < (LONG)(sizeof(icon_cmd) / sizeof(icon_cmd[0])); i++)
+        if (!strcmp(icon_cmd[i].cmd, cmd))
+            return icon_cmd[i].ic;
+    return -1;
+}
+
+static void draw_icon(LONG ic, LONG x, LONG y, BOOL dis)
+{
+    static Glyph *cache[NICONS][4];     /* je Farbebene eine Glyphe, beim ersten Zeichnen ausgepackt */
+    const IconDef *d = &icons[ic];
+    LONG k, i;
+    if (!rd)
+        return;
+    if (gfx_mode == GFX_ECS) {
+        for (k = 0; k < 2; k++) {
+            ULONG m[IC_PX_ECS + 1];
+            Glyph g;
+            if (!d->e[k])
+                continue;
+            for (i = 0; i < IC_PX_ECS; i++)
+                m[i] = (ULONG)d->e[k][i] << 16;
+            m[IC_PX_ECS] = 0;
+            memset(&g, 0, sizeof(g));
+            g.w = g.h = IC_PX_ECS;
+            g.m_full = g.m_mid = g.m_mono = m;
+            gfx_glyph(x, y, &g, dis ? C_UIDIM : k ? C_ACCENT : C_UITEXT, -1);
+        }
+        rmark(x, x + IC_PX_ECS);
+        return;
+    }
+    for (k = 0; k < 4; k++) {
+        Glyph *g = cache[ic][k];
+        if (!d->l[k])
+            continue;
+        if (!g) {
+            g = malloc(sizeof(*g) + IC_PX * IC_PX);
+            if (!g)
+                return;
+            memset(g, 0, sizeof(*g));
+            g->w = g->h = IC_PX;
+            g->cov = (UBYTE *)(g + 1);
+            for (i = 0; i < IC_PX * IC_PX; i++)
+                g->cov[i] = (i & 1 ? d->l[k][i >> 1] & 15 : d->l[k][i >> 1] >> 4) * 17;
+            cache[ic][k] = g;
+        }
+        gfx_glyph(x, y, g, dis ? C_UIDIM : k == 0 ? C_UITEXT : k == 1 ? C_ACCENT : GFX_RGB(d->fix[k - 2]), -1);
+    }
+    rmark(x, x + IC_PX);
+}
+
+/* Grosser Knopf ueber beide Zeilen: Symbol, darunter der Name */
+static LONG big_btn(LONG x, LONG r1, LONG r2, const char *s, const char *cmd, BOOL on, BOOL dis)
+{
+    LONG tw = font_textw(fui, s), w = (tw > IC_W ? tw : IC_W) + 8, h = r2 - r1 + fui->lineh + 2, ic = icon_of(cmd);
+    if (on)
+        rfill(x, r1, w, h, C_BTNON);
+    rtext(fui, x + (w - tw) / 2, r2 + 1, s, dis ? C_UIDIM : C_UITEXT, on ? C_CHROME : -1);
+    if (ic >= 0)
+        draw_icon(ic, x + (w - IC_W) / 2, r1 + (r2 - r1 - IC_W + 1) / 2, dis);
+    if (!dis)
+        radd(x, r1, w, h, cmd);
+    return x + w;
+}
+
 /* Textknopf; on = aktiv hinterlegt */
 static LONG text_btn(Font *f, LONG x, LONG y, const char *s, const char *cmd, BOOL on, BOOL dis)
 {
     LONG w = font_textw(f, s) + 8, h = fui->lineh + 2;
+    LONG ic = ic_on && s[0] && s[1] ? icon_of(cmd) : -1, iw = ic >= 0 ? IC_W + 3 : 0;
+    w += iw;
     if (on)
         rfill(x, y, w, h, C_BTNON);
-    rtext(f, x + 4, y + 1, s, dis ? C_UIDIM : C_UITEXT, on ? C_CHROME : -1);
+    if (ic >= 0)
+        draw_icon(ic, x + 3, y + (h - IC_W) / 2, dis);
+    rtext(f, x + 4 + iw, y + 1, s, dis ? C_UIDIM : C_UITEXT, on ? C_CHROME : -1);
     if (cmd && !dis)
         radd(x, y, w, h, cmd);
     return x + w;
@@ -392,7 +473,7 @@ void ui_title(void)
 
 static LONG size_x, size_y, color_x, color_y, font_x, font_y;     /* Klapplisten-Anker */
 static const char *ui_arg = "";      /* Teil nach "?" im Befehl */
-static LONG hil_x, case_x, case_y, style_x, style_y, zoom_x, zoom_y;
+static LONG hil_x, case_x, case_y, style_x, style_y, zoom_x, zoom_y, stmenu_x;
 static LONG zs_minus, zs_pct, zs_plus, zs_end;      /* Zoom in der Statusleiste */
 static LONG st_lang0, st_lang1;                     /* Sprache in der Statusleiste */
 static LONG st_wc0, st_wc1;                         /* Woerter: oeffnet "Woerter zaehlen" */
@@ -401,7 +482,7 @@ static LONG sym_bx, sym_by;                         /* Symbol-Klappliste unter d
 static LONG lang_x, lang_y;                         /* Klappliste "Sprache" im Ribbon */
 static const char *const proof_name[PL_NUM] = { "Deutsch (Deutschland)", "English (United States)" };
 static UBYTE last_hilite = HL_YELLOW;     /* Textmarker-Knopf: zuletzt gewaehlt */
-static LONG keep_x;
+static LONG keep_x, list_x;
 static LONG margins_x, linesp_x, linesp_y, bdr_x, shd_x, lnum_x, pgf_x, wm_x, mf_x, bm_x, hyph_x, acc_x, rej_x;
 static MergeData mm;                    /* Empfaengerliste des Serienbriefs */
 static ULONG last_shd = 0x01D9D9D9;
@@ -426,7 +507,9 @@ static void grp_end(LONG *x, const char *name)
 /* Laenge in Twips als cm ("1,27 cm") bzw. Punkte ("6 pt") */
 static void fmt_len(char *b, LONG tw, BOOL pt)
 {
-    if (pt)
+    if (pt && tw % 20)
+        sprintf(b, lang_de ? "%ld,%ld Pt." : "%ld.%ld pt", (long)(tw / 20), (long)(tw % 20) / 2);
+    else if (pt)
         sprintf(b, lang_de ? "%ld Pt." : "%ld pt", (long)(tw / 20));
     else {
         LONG h = (tw * 100 + (tw < 0 ? -283 : 283)) / 567;
@@ -481,54 +564,23 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
            ECS in einer Tabelle: statt des Symbols "Loeschen", damit alles auf den Schirm passt */
         {
             BOOL ecs_del = gfx_mode == GFX_ECS && st->intbl;
-            gw = text_btn(fui, x, r2, T("Table"), "insert.table", FALSE, FALSE);
             if (ecs_del) {
+                gw = text_btn(fui, x, r2, T("Table"), "insert.table", FALSE, FALSE);
                 i = del_btn(x, r1);
                 if (i > gw) gw = i;
-            } else {
-                LONG k, gxx = x + 4;
-                for (k = 0; k < 4; k++) {
-                    rfill(gxx, r1 + 1 + k * 4, 19, 1, C_UITEXT);
-                    rfill(gxx + k * 6, r1 + 1, 1, 13, C_UITEXT);
-                }
-                rfill(gxx, r1 + 1, 19, 4, C_ACCENT);
-                radd(x, r1, gw - x, r2 - r1, "insert.table");
-            }
+            } else
+                gw = big_btn(x, r1, r2, T("Table"), "insert.table", FALSE, FALSE);
             table_x = x;
             table_y = r2 + fui->lineh + 2;
             x = gw;
         }
         grp_end(&x, N_("Tables"));
-        /* Bilder: kleines Landschaftssymbol, darunter der Name */
-        {
-            LONG gxx = x + 6;
-            gw = text_btn(fui, x, r2, T("Pictures"), "insert.picture", FALSE, FALSE);
-            rfill(gxx, r1 + 1, 18, 13, C_UITEXT);
-            rfill(gxx + 1, r1 + 2, 16, 11, C_FIELD);
-            rfill(gxx + 3, r1 + 4, 3, 3, C_ACCENT);
-            for (i = 0; i < 6; i++)             /* Berg */
-                rfill(gxx + 6 + i, r1 + 12 - i, 11 - 2 * i > 0 ? 11 - 2 * i : 1, 1, C_UITEXT);
-            radd(x, r1, gw - x, r2 - r1, "insert.picture");
-            x = gw;
-        }
+        x = big_btn(x, r1, r2, T("Pictures"), "insert.picture", FALSE, FALSE);
         grp_end(&x, N_("Illustrations"));
-        {                                   /* Link: kleines Kettensymbol, darunter der Name */
-            LONG gxx = x + 4;
-            gw = text_btn(fui, x, r2, T("Link"), "insert.link", st->inlink, FALSE);
-            rfill(gxx, r1 + 5, 8, 1, C_ACCENT);
-            rfill(gxx, r1 + 9, 8, 1, C_ACCENT);
-            rfill(gxx, r1 + 5, 1, 5, C_ACCENT);
-            rfill(gxx + 6, r1 + 7, 8, 1, C_UITEXT);
-            rfill(gxx + 6, r1 + 11, 8, 1, C_UITEXT);
-            rfill(gxx + 13, r1 + 7, 1, 5, C_UITEXT);
-            radd(x, r1, gw - x, r2 - r1, "insert.link");
-            x = gw;
-        }
-        if (gfx_mode == GFX_RTG) {
-            bm_x = x;
-            x = text_btn(fui, x, r2, T("Bookmark"), "insert.bookmark", FALSE, FALSE);
-        } else
-            bm_x = x;
+        x = big_btn(x, r1, r2, T("Link"), "insert.link", st->inlink, FALSE);
+        bm_x = x;
+        if (gfx_mode == GFX_RTG)
+            x = big_btn(x, r1, r2, T("Bookmark"), "insert.bookmark", FALSE, FALSE);
         grp_end(&x, N_("Links"));
         w = text_btn(fui, x, r1, T("Header"), "insert.header", st->hf[0], FALSE);
         w = text_btn(fui, w + 4, r1, T("Footer"), "insert.footer", st->hf[1], FALSE);
@@ -540,13 +592,11 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             pgf_x = x;
         x = w > gw ? w : gw;
         grp_end(&x, N_("Header & Footer"));
-        x = text_btn(fui, x, r1, T("Date & Time"), "insert.dateTime", FALSE, FALSE);
+        x = big_btn(x, r1, r2, T("Date & Time"), "insert.dateTime", FALSE, FALSE);
         grp_end(&x, N_("Text"));
         sym_bx = x;
         sym_by = r2 + fui->lineh + 2;
-        w = text_btn(fui, x, r1, "\xCE\xA9", "insert.symbol?r", FALSE, FALSE);    /* Omega als Symbol */
-        gw = text_btn(fui, x, r2, T("Symbol"), "insert.symbol?r", FALSE, FALSE);
-        x = w > gw ? w : gw;
+        x = big_btn(x, r1, r2, T("Symbol"), "insert.symbol?r", FALSE, FALSE);
         grp_end(&x, N_("Symbols"));
         if (st->intbl) {
             w = text_btn(fui, x, r1, T("Insert Above"), "table.insertAbove", FALSE, FALSE);
@@ -560,6 +610,13 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
                 w = text_btn(fui, x + 8, r1, T("Distribute Columns"), "table.distributeColumns", FALSE, FALSE);
                 gw = text_btn(fui, x + 8, r2, T("Convert to Text"), "table.toText", FALSE, FALSE);
                 x = w > gw ? w : gw;
+                gw = font_textw(fui, T("Merge Cells")) > font_textw(fui, T("Split Cells")) ? font_textw(fui, T("Merge Cells"))
+                                                                                          : font_textw(fui, T("Split Cells"));
+                if (ic_meas || x + gw + (ic_on ? IC_W + 3 : 0) + 40 < SW) {
+                    w = text_btn(fui, x + 8, r1, T("Merge Cells"), "table.merge", FALSE, FALSE);
+                    gw = text_btn(fui, x + 8, r2, T("Split Cells"), "table.split", FALSE, FALSE);
+                    x = w > gw ? w : gw;
+                }
             }
             grp_end(&x, N_("Rows & Columns"));
         }
@@ -602,14 +659,8 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         grp_end(&x, N_("Paragraph"));
         break;
     case TAB_DESIGN:
-        {                                   /* Wasserzeichen: blasses "ABC" ueber dem Namen */
-            LONG wx0 = x;
-            gw = text_btn(fui, x, r2, T("Watermark"), "design.watermark", D->wmark != NULL, FALSE);
-            rtext(fui, x + (gw - x - font_textw(fui, "ABC")) / 2, r1 + 1, "ABC", C_UIDIM, -1);
-            radd(wx0, r1, gw - wx0, r2 - r1, "design.watermark");
-            wm_x = x;
-            x = gw + 8;
-        }
+        wm_x = x;
+        x = big_btn(x, r1, r2, T("Watermark"), "design.watermark", D->wmark != NULL, FALSE) + 8;
         {                                   /* Seitenfarbe: Farbfeld, Seitenrahmen: Kasten */
             LONG s = fui->lineh - 4;
             w = text_btn(fui, x + s + 8, r1, T("Page Color"), "design.pageColor", FALSE, FALSE);
@@ -629,40 +680,17 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         grp_end(&x, N_("Page Background"));
         break;
     case TAB_REFS:
-        {                                   /* Verzeichnis-Symbol: Zeilen mit Punkten */
-            LONG gxx = x + 4, k;
-            gw = text_btn(fui, x, r2, T("Table of Contents"), "references.toc", st->intoc, FALSE);
-            for (k = 0; k < 4; k++) {
-                rfill(gxx + (k ? 3 : 0), r1 + 1 + k * 4, k ? 8 : 12, 1, k ? C_UITEXT : C_ACCENT);
-                rfill(gxx + 14, r1 + 1 + k * 4, 2, 1, C_UITEXT);
-            }
-            radd(x, r1, gw - x, r2 - r1, "references.toc");
-            x = gw;
-        }
+        x = big_btn(x, r1, r2, T("Table of Contents"), "references.toc", st->intoc, FALSE);
         x = text_btn(fui, x + 4, r1, T("Update Table"), "references.updateToc", FALSE, !st->hastoc);
         grp_end(&x, N_("Table of Contents"));
-        {                                   /* Fussnote: "ab" mit hochgestellter 1 */
-            LONG fx0 = x;
-            w = text_btn(fui, x, r2, T("Insert Footnote"), "references.footnote", FALSE, FALSE);
-            rtext(fui, x + 4, r1 + 1, "ab", C_UITEXT, -1);
-            rtext(fui, x + 4 + font_textw(fui, "ab") + 1, r1 - 3, "1", C_ACCENT, -1);
-            radd(fx0, r1, font_textw(fui, "ab1") + 12, r2 - r1, "references.footnote");   /* nur das Symbol */
-            gw = text_btn(fui, x + font_textw(fui, "ab1") + 16, r1, T("Insert Endnote"), "references.endnote", FALSE, FALSE);
-            w = text_btn(fui, w + 4, r2, T("Next Footnote"), "references.nextFootnote", FALSE, FALSE);
-            x = w > gw ? w : gw;
-        }
+        x = big_btn(x, r1, r2, T("Insert Footnote"), "references.footnote", FALSE, FALSE) + 4;
+        w = text_btn(fui, x, r1, T("Insert Endnote"), "references.endnote", FALSE, FALSE);
+        gw = text_btn(fui, x, r2, T("Next Footnote"), "references.nextFootnote", FALSE, FALSE);
+        x = w > gw ? w : gw;
         grp_end(&x, N_("Footnotes"));
         break;
     case TAB_REVIEW:
-        /* Rechtschreibung: ABC mit Haken als Symbol */
-        w = text_btn(fui, x, r2, T("Spelling & Grammar"), "review.spelling", FALSE, FALSE);
-        font_text(fuib, x + 4, r1, "ABC", C_UITEXT, -1);
-        rfill(x + 6 + font_textw(fuib, "ABC"), r1 + fui->lineh - 4, 2, 2, C_ACCENT);
-        rfill(x + 8 + font_textw(fuib, "ABC"), r1 + fui->lineh - 2, 2, 2, C_ACCENT);
-        for (i = 0; i < 5; i++)
-            rfill(x + 10 + font_textw(fuib, "ABC") + i * 2, r1 + fui->lineh - 4 - i * 2, 2, 2, C_ACCENT);
-        radd(x, r1, w - x, r2 - r1, "review.spelling");
-        x = w;
+        x = big_btn(x, r1, r2, T("Spelling & Grammar"), "review.spelling", FALSE, FALSE);
         w = text_btn(fui, x + 2, r1, T("AutoCorrect"), "review.autoCorrect", doc_autocorr != 0, FALSE);
         x = text_btn(fui, x + 2, r2, T("Word Count"), "review.wordCount", FALSE, FALSE);
         if (w > x) x = w;
@@ -679,13 +707,8 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             gw = text_btn(fui, gw + 2, r2, "<", "review.previousComment", FALSE, FALSE);
             gw = text_btn(fui, gw + 2, r2, ">", "review.nextComment", FALSE, FALSE);
             x = w > gw ? w : gw;
-        } else {                            /* Kommentare: Sprechblase als Symbol */
-            LONG s = fui->lineh - 4, cx = x;
-            gw = text_btn(fui, x, r2, T("New Comment"), "review.newComment", FALSE, FALSE);
-            rfill(x + (gw - x - s) / 2, r1 + 2, s, s * 2 / 3, C_ACCENT);
-            rfill(x + (gw - x - s) / 2 + 2, r1 + 2 + s * 2 / 3, 3, 3, C_ACCENT);
-            radd(cx, r1, gw - cx, r2 - r1, "review.newComment");
-            x = gw + 4;
+        } else {
+            x = big_btn(x, r1, r2, T("New Comment"), "review.newComment", FALSE, FALSE) + 4;
             w = text_btn(fui, x, r1, T("Delete"), "review.deleteComment", FALSE, FALSE);
             gw = text_btn(fui, x, r2, T("Previous"), "review.previousComment", FALSE, FALSE);
             x = w > gw ? w : gw;
@@ -693,7 +716,7 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
         }
         grp_end(&x, N_("Comments"));
         if (gfx_mode == GFX_RTG) {          /* Nachverfolgung (ECS: Menue) */
-            x = text_btn(fui, x, r1, T("Track Changes"), "review.trackChanges", D->track != 0, FALSE);
+            x = big_btn(x, r1, r2, T("Track Changes"), "review.trackChanges", D->track != 0, FALSE);
             grp_end(&x, N_("Tracking"));
             acc_x = x;
             w = text_btn(fui, x, r1, T("Accept"), "review.accept", FALSE, FALSE);
@@ -708,20 +731,17 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
     case TAB_MAIL:
         {                                   /* Serienbrief: Liste, Feld, Fertigstellen */
             char rb[48];
-            w = text_btn(fui, x, r1, T("Select Recipients"), "mailings.recipients", FALSE, FALSE);
+            x = big_btn(x, r1, r2, T("Select Recipients"), "mailings.recipients", FALSE, FALSE);
             if (mm.nr > 0) {
                 sprintf(rb, "%s: %ld", T("Recipients"), (long)mm.nr);
-                rtext(fui, x + 6, r2 + 1, rb, C_UIDIM, -1);
-                gw = x + 12 + font_textw(fui, rb);
-            } else
-                gw = x;
-            x = w > gw ? w : gw;
+                x = rtext(fui, x + 6, r2 + 1, rb, C_UIDIM, -1) + 4;
+            }
         }
         grp_end(&x, N_("Start Mail Merge"));
         mf_x = x;
-        x = text_btn(fui, x, r1, T("Insert Merge Field"), "mailings.insertField", FALSE, mm.nf == 0);
+        x = big_btn(x, r1, r2, T("Insert Merge Field"), "mailings.insertField", FALSE, mm.nf == 0);
         grp_end(&x, N_("Write & Insert Fields"));
-        x = text_btn(fui, x, r1, T("Finish & Merge"), "mailings.finish", FALSE, mm.nr == 0);
+        x = big_btn(x, r1, r2, T("Finish & Merge"), "mailings.finish", FALSE, mm.nr == 0);
         grp_end(&x, N_("Finish"));
         break;
     case TAB_VIEW:
@@ -771,6 +791,15 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
 #define RB_ALL 0xFF
 static LONG gxs[6];
 
+/* Name einer Formatvorlage in der Sprache der Oberflaeche */
+static const char *style_name(LONG st)
+{
+    static const char *const nm[ST_USER] = { N_("Normal"), N_("No Spacing"), N_("Title"),
+        N_("Heading 1"), N_("Heading 2"), N_("Heading 3"), N_("Heading 4"), N_("Heading 5"), N_("Heading 6"),
+        N_("Subtitle"), N_("Quote"), N_("List Paragraph") };
+    return st < ST_USER ? T(nm[st]) : doc_sty_name(st);
+}
+
 static void draw_ribbon_(LONG mask);
 static void draw_ribbon(LONG mask)
 {
@@ -790,6 +819,7 @@ static void draw_ribbon_(LONG mask)
     static const char *const acmd[4] = { "para.alignLeft", "para.alignCenter", "para.alignRight", "para.justify" };
     LONG u = fui->lineh, x, i, gx, r1, r2, rl, w, gw, gi, rl_end, tgap;
     BOOL ecs = gfx_mode == GFX_ECS;
+    LONG resv = ecs ? 60 : 90, icw = 0;  /* Platz fuer die Gruppe Bearbeitung */
     State st;
     char nb[8];
 
@@ -843,7 +873,7 @@ static void draw_ribbon_(LONG mask)
 #define GROUP_BEGIN() do { \
         rd = rfull || (mask & (1 << gi)); \
         if (!rfull && rd && gxs[gi + 1] > gxs[gi]) \
-            rfill(gxs[gi], r1 - 1, gxs[gi + 1] - 2 * gapx - gxs[gi], rl - r1 + 1, C_CHROME); \
+            rfill(gxs[gi] - 3, r1 - 1, gxs[gi + 1] - 2 * gapx - gxs[gi] + 3, rl - r1 + 1, C_CHROME); /* Knoepfe ragen 3 vor */ \
         gxs[gi] = x; } while (0)
 #define GROUP_END(name) do { \
         const char *gn_ = T(name); LONG lw_ = font_textw(fui, gn_); \
@@ -854,12 +884,33 @@ static void draw_ribbon_(LONG mask)
         gx = x += gapx; gi++; gxs[gi] = x; } while (0)
 
     if (cur_tab != TAB_HOME) {
+        /* erst mit Symbolen messen (leerer Ausschnitt): passt der Reiter nicht, nur Text */
+        static LONG key = -1;
+        static BOOL fits;
+        LONG k = SW << 7 | cur_tab << 3 | (mm.nr > 0) << 2 | (st.intbl != 0) << 1 | (lang_de != 0);
+        if (k != key) {
+            LONG nb0 = nbtn;
+            key = k;
+            ic_on = ic_meas = TRUE;
+            gfx_clip(0, 0, 0, 0);
+            draw_other_tab(&st, x, r1, r2, rl);
+            gfx_noclip();
+            nbtn = nb0;
+            ic_meas = FALSE;
+            fits = grp_x - (ecs ? 6 : 10) <= SW;
+        }
+        ic_on = fits;
         draw_other_tab(&st, x, r1, r2, rl);
         goto out;
     }
+    ic_on = !ecs && SW >= 1100;
+    if (ic_on) {
+        icw = IC_W + 3;
+        resv += 2 * icw;
+    }
     /* Zwischenablage */
     GROUP_BEGIN();
-    w = text_btn(fui, x, r1 + u / 2, T("Paste"), "edit.paste", FALSE, FALSE);
+    w = big_btn(x, r1, r2, T("Paste"), "edit.paste", FALSE, FALSE);
     gw = text_btn(fui, w + 2, r1, T("Cut"), "edit.cut", FALSE, !doc_has_sel(D));
     i = text_btn(fui, w + 2, r2, T("Copy"), "edit.copy", FALSE, !doc_has_sel(D));
     x = gw > i ? gw : i;
@@ -902,12 +953,12 @@ static void draw_ribbon_(LONG mask)
     case_x = i + 2;
     case_y = r1 + u + 2;
     if (!ecs) {                         /* ECS: zu schmal, Menue und Umschalt+F3 reichen */
-        gi = text_btn(fui, i + 2, r1, "Aa", "format.changeCase", FALSE, FALSE);
-        rfill(gi, r1 + u / 2, 5, 1, C_UITEXT);
-        rfill(gi + 1, r1 + u / 2 + 1, 3, 1, C_UITEXT);
-        rfill(gi + 2, r1 + u / 2 + 2, 1, 1, C_UITEXT);
-        radd(gi, r1, 8, u + 2, "format.changeCase");
-        i = clear_btn(gi + 10, r1);
+        LONG ax = text_btn(fui, i + 2, r1, "Aa", "format.changeCase", FALSE, FALSE);   /* nicht gi: zaehlt die Gruppen */
+        rfill(ax, r1 + u / 2, 5, 1, C_UITEXT);
+        rfill(ax + 1, r1 + u / 2 + 1, 3, 1, C_UITEXT);
+        rfill(ax + 2, r1 + u / 2 + 2, 1, 1, C_UITEXT);
+        radd(ax, r1, 8, u + 2, "format.changeCase");
+        i = clear_btn(ax + 10, r1);
     }
     rl_end = i;
     size_x = x + w + 4;
@@ -971,6 +1022,17 @@ static void draw_ribbon_(LONG mask)
             for (k = 1; k <= 2; k++)
                 rfill(ex + 3 - k, ay + u - 5 - k, 2 * k + 1, 1, C_ACCENT);
             radd(bx - 3, r1 - 1, ex - bx + 10, u + 2, "para.sort");
+            /* Listenbibliothek: gestufte Zeilen mit Pfeil */
+            bx = ex + 14;
+            for (k = 0; k < 3; k++) {
+                rfill(bx + k * 3, r1 + 3 + k * 5, 2, 2, C_ACCENT);
+                rfill(bx + k * 3 + 4, r1 + 3 + k * 5, 11 - k * 3, 1, C_UITEXT);
+            }
+            rfill(bx + 18, r1 + u / 2, 5, 1, C_UITEXT);
+            rfill(bx + 19, r1 + u / 2 + 1, 3, 1, C_UITEXT);
+            rfill(bx + 20, r1 + u / 2 + 2, 1, 1, C_UITEXT);
+            radd(bx - 3, r1 - 1, 28, u + 2, "para.multilevel");
+            list_x = bx - 3;
         }
     }
     for (i = 0; i < 4; i++) {
@@ -1031,7 +1093,7 @@ static void draw_ribbon_(LONG mask)
             LONG bx = x + i * (bw + 4);
             const char *n = T(gal[i].n);
             Font *pf = ST_IS_HEAD(gal[i].st) ? fuib : fui;
-            if (bx + bw > SW - 6 * gapx - (ecs ? 60 : 90))
+            if (bx + bw > SW - 6 * gapx - resv)
                 break;
             if (rd) {
                 rfill(bx, r1, bw, bh, C_FIELD);
@@ -1051,13 +1113,10 @@ static void draw_ribbon_(LONG mask)
             radd(bx, r1, bw, bh, gal[i].cmd);
         }
         if (i == 0) {                   /* kein Feld passt: Klappliste mit der aktuellen Vorlage */
-            LONG k, fw = SW - 6 * gapx - (ecs ? 60 : 90) - x;
-            const char *n = "";
+            LONG fw = SW - 6 * gapx - resv - x;
+            const char *n = style_name(st.style);
             if (fw > 90) fw = 90;
             if (fw < 50) fw = 50;
-            for (k = 0; k < (LONG)(sizeof(gal) / sizeof(gal[0])); k++)
-                if (gal[k].st == st.style)
-                    n = T(gal[k].n);
             rfill(x, r1, fw, u + 2, C_FIELD);
             if (rd) {
                 gfx_clip(x, r1, x + fw - 10, r1 + u + 2);
@@ -1072,18 +1131,29 @@ static void draw_ribbon_(LONG mask)
             style_y = r1 + u + 2;
             i = 1;
             bw = fw;
-        }
+        } else
+            style_y = 0;                    /* cmd_stylepick: am Pfeil der Gruppe */
         x += i * (bw + 4) - 4;
+    }
+    {                                   /* Pfeil rechts unten wie Words Startfeld: Vorlage aendern */
+        LONG lw = font_textw(fui, T("Styles"));
+        if (x - gx < lw + 18)
+            x = gx + lw + 18;
+        rfill(x - 8, rl + u / 2 - 2, 5, 1, C_UITEXT);
+        rfill(x - 7, rl + u / 2 - 1, 3, 1, C_UITEXT);
+        rfill(x - 6, rl + u / 2, 1, 1, C_UITEXT);
+        radd(x - 14, rl - 1, 16, u + 2, "para.styleMenu");
+        stmenu_x = x - 14;
     }
     GROUP_END(N_("Styles"));
 
     /* Bearbeitung */
     GROUP_BEGIN();
     gw = font_textw(fui, T("Find")) > font_textw(fui, T("Select All")) ? font_textw(fui, T("Find")) : font_textw(fui, T("Select All"));
-    if (x + gw + 16 < SW) {             /* nur wenn die Gruppe ganz passt (ECS, deutsch) */
-        LONG x2 = x + font_textw(fui, T("Find")) + 28;
+    if (x + gw + icw + 16 < SW) {             /* nur wenn die Gruppe ganz passt (ECS, deutsch) */
+        LONG x2 = x + font_textw(fui, T("Find")) + 28 + icw;
         gw = text_btn(fui, x, r1, T("Find"), "nav.find", FALSE, FALSE);
-        if (x2 + font_textw(fui, T("Replace")) + 16 < SW)
+        if (x2 + font_textw(fui, T("Replace")) + icw + 16 < SW)
             gw = text_btn(fui, x2, r1, T("Replace"), "nav.replace", FALSE, FALSE);
         i = text_btn(fui, x, r2, T("Select All"), "select.all", FALSE, FALSE);
         x = gw > i ? gw : i;
@@ -1102,7 +1172,13 @@ out:
  * Marken: Erstzeile (Dreieck oben), haengend (Dreieck unten), Kasten (beides),
  * rechter Einzug (Dreieck unten rechts). */
 static LONG rul_l, rul_f, rul_r;        /* angezeigte Einzuege in Twips */
-static LONG rul_drag;                   /* 0 keine, 1 Erstzeile, 2 haengend, 3 Kasten, 4 rechts */
+static LONG rul_drag;                   /* 0 keine, 1 Erstzeile, 2 haengend, 3 Kasten, 4 rechts, 5 Tabstopp */
+static LONG rul_t;                      /* gezeigter Tabstopp-Satz (doc_tabs) */
+static TabSet rul_ts;                   /* beim Ziehen: die uebrigen Stopps */
+static TabStop rul_cur;                 /* der gezogene; pos < 0: vom Lineal gezogen = loeschen */
+static LONG rul_px;                     /* Mausposition beim Anfassen */
+static BOOL rul_moved, rul_new;
+static UBYTE tab_al;                    /* Ausrichtung neuer Stopps: die zuletzt gewaehlte */
 
 static void eff_indents(LONG *l, LONG *f, LONG *r)
 {
@@ -1117,6 +1193,17 @@ static void tri(LONG x, LONG y, BOOL down)
     LONG i;
     for (i = 0; i < 4; i++)
         gfx_fill(x - (down ? 4 - i : i), y + i, down ? 9 - 2 * i : 1 + 2 * i, 1, C_UIDIM);
+}
+
+/* Tabstopp-Marke 7x6: L, umgedrehtes T, gespiegeltes L, T mit Punkt */
+static void tab_mark(LONG x, LONG y, LONG al, LONG c)
+{
+    LONG l = al == TA_LEFT ? 0 : al == TA_RIGHT ? -5 : -3, w = al == TA_LEFT || al == TA_RIGHT ? 6 : 7;
+    gfx_fill(x, y, al == TA_LEFT || al == TA_RIGHT ? 2 : 1, 6, c);
+    if (al == TA_RIGHT) l++;
+    gfx_fill(x + l, y + 5, w, hl > 1 ? 2 : 1, c);
+    if (al == TA_DEC)
+        gfx_fill(x + 2, y + 1, 2, 2, c);
 }
 
 static void draw_ruler(void)
@@ -1148,6 +1235,13 @@ static void draw_ruler(void)
     tri(xl, y + rh - 8, FALSE);
     gfx_fill(xl - 4, y + rh - 4, 9, 3, C_UIDIM);
     tri(xr, y + rh - 8, FALSE);
+    if (!D->p[D->caret.p]->tbl) {       /* Tabstopps des Absatzes */
+        const TabSet *ts = rul_drag == 5 ? &rul_ts : doc_tabs(rul_t);
+        for (i = 0; i < ts->n; i++)
+            tab_mark(textx + view_tw(ts->t[i].pos), y + rh - 8, ts->t[i].al, C_UITEXT);
+        if (rul_drag == 5 && rul_cur.pos >= 0)
+            tab_mark(textx + view_tw(rul_cur.pos), y + rh - 8, rul_cur.al, C_ACCENT);
+    }
     gfx_noclip();
 }
 
@@ -1155,9 +1249,10 @@ static void ruler_update(BOOL force)
 {
     LONG l, f, r;
     eff_indents(&l, &f, &r);
-    if (!force && l == rul_l && f == rul_f && r == rul_r)
+    if (!force && l == rul_l && f == rul_f && r == rul_r && D->p[D->caret.p]->tabs == rul_t)
         return;
     rul_l = l; rul_f = f; rul_r = r;
+    rul_t = D->p[D->caret.p]->tabs;
     if (ui_focus || !ui_show_ruler)
         return;
     draw_ruler();
@@ -1165,15 +1260,51 @@ static void ruler_update(BOOL force)
 }
 
 /* Lineal-Ziehen: TRUE, wenn eine Marke getroffen wurde */
+static BOOL ruler_indent(LONG x, LONG y, LONG rh, LONG xl, LONG xf, LONG xr);
 BOOL ui_ruler_down(LONG x, LONG y)
 {
     LONG rh = fui->lineh, xl = textx + view_tw(rul_l), xf = textx + view_tw(rul_l + rul_f);
     LONG xr = textx + textw - view_tw(rul_r);
     if (ui_focus || !ui_show_ruler)
         return FALSE;
-    if (y < y_ruler || y >= y_ruler + rh || D->p[D->caret.p]->list)
+    if (y < y_ruler || y >= y_ruler + rh)
         return FALSE;
     rul_drag = 0;
+    if (!D->p[D->caret.p]->list && ruler_indent(x, y, rh, xl, xf, xr))
+        return TRUE;
+    if (D->p[D->caret.p]->tbl || x < textx || x >= textx + textw)
+        return FALSE;
+    /* Tabstopp anfassen oder einen neuen setzen */
+    {
+        LONG i;
+        rul_ts = *doc_tabs(D->p[D->caret.p]->tabs);
+        rul_new = TRUE;
+        for (i = 0; i < rul_ts.n; i++) {
+            LONG tx = textx + view_tw(rul_ts.t[i].pos);
+            if (x >= tx - 5 && x <= tx + 5) {
+                rul_cur = rul_ts.t[i];
+                doc_tabs_del(&rul_ts, rul_cur.pos);
+                rul_new = FALSE;
+                break;
+            }
+        }
+        if (rul_new) {
+            if (rul_ts.n >= TABS_MAX)
+                return FALSE;
+            rul_cur.al = tab_al;
+            rul_cur.ld = TL_NONE;
+        }
+        rul_px = x;
+        rul_moved = FALSE;
+        rul_drag = 5;
+        if (rul_new)
+            ui_ruler_drag(x, y);
+    }
+    return TRUE;
+}
+
+static BOOL ruler_indent(LONG x, LONG y, LONG rh, LONG xl, LONG xf, LONG xr)
+{
     if (x >= xf - 5 && x <= xf + 5 && y < y_ruler + rh / 2)
         rul_drag = 1;
     else if (x >= xl - 5 && x <= xl + 5)
@@ -1183,7 +1314,7 @@ BOOL ui_ruler_down(LONG x, LONG y)
     return rul_drag != 0;
 }
 
-void ui_ruler_drag(LONG x)
+void ui_ruler_drag(LONG x, LONG y)
 {
     LONG tw = view_px2tw(x - textx), full = D->pg_w - D->m_l - D->m_r, ol = rul_l;
     tw = (tw + (tw < 0 ? -71 : 71)) / 142 * 142;          /* auf 0,25 cm rasten */
@@ -1192,6 +1323,15 @@ void ui_ruler_drag(LONG x)
     case 2: rul_l = tw; rul_f = ol + rul_f - tw; break;
     case 3: rul_l = tw; break;
     case 4: rul_r = full - tw; break;
+    case 5:
+        if (!rul_new && !rul_moved && x > rul_px - 3 && x < rul_px + 3 && y >= y_ruler && y < y_ruler + fui->lineh)
+            return;                         /* nur angeklickt */
+        rul_moved = TRUE;
+        if (y > y_ruler + 3 * fui->lineh || y < y_ruler - 2 * fui->lineh)
+            rul_cur.pos = -1;               /* weggezogen */
+        else
+            rul_cur.pos = tw < 142 ? 142 : tw > full ? full : tw;
+        break;
     default: return;
     }
     if (rul_l < 0) { rul_f += rul_l; rul_l = 0; }
@@ -1203,12 +1343,27 @@ void ui_ruler_drag(LONG x)
 }
 
 static void after_edit(Pos oc, Pos oa, BOOL ok);
+static void tab_edit(LONG pos);
 void ui_ruler_up(void)
 {
     Pos oc = D->caret, oa = D->anchor;
     Para *p = D->p[D->caret.p];
     if (!rul_drag)
         return;
+    if (rul_drag == 5) {
+        BOOL ok = FALSE;
+        rul_drag = 0;
+        if (!rul_moved) {                   /* angeklickt: Eigenschaften des Stopps */
+            draw_ruler();
+            tab_edit(rul_cur.pos);
+            return;
+        }
+        if (rul_cur.pos < 0 || doc_tabs_put(&rul_ts, rul_cur.pos, rul_cur.al, rul_cur.ld))
+            ok = doc_set_pf(D, PF_TABS, doc_tabs_id(&rul_ts));
+        after_edit(oc, oa, ok);
+        ruler_update(TRUE);
+        return;
+    }
     rul_drag = 0;
     if (rul_l != p->lind || rul_f != p->find || rul_r != p->rind)
         after_edit(oc, oa, doc_set_indents(D, rul_l, rul_f, rul_r));
@@ -1309,6 +1464,7 @@ void ui_draw_all(void)
     draw_title();
     draw_ribbon(RB_ALL);
     eff_indents(&rul_l, &rul_f, &rul_r);
+    rul_t = D->p[D->caret.p]->tabs;
     draw_ruler();
     gfx_flush(0, 0, SW, vtop);
     view_draw_all();
@@ -1504,6 +1660,22 @@ static int al_j(Doc *d)        { return doc_set_align(d, AL_JUSTIFY); }
 static Frag *iclip;
 static UBYTE *iclip_txt;
 static LONG iclip_len;
+static StyDef *iclip_sty;               /* Vorlagen beim Kopieren, sobald ein anderes Dokument offen ist */
+
+/* vor dem Wechsel des Dokuments: die Vorlagen der Kopie aufheben */
+static void iclip_keep(void)
+{
+    if (iclip && !iclip_sty && (iclip_sty = malloc(sizeof(StyDef) * ST_NUM)))
+        memcpy(iclip_sty, doc_sty, sizeof(StyDef) * ST_NUM);
+}
+static void iclip_restyle(void)
+{
+    if (iclip && iclip_sty) {
+        doc_sty_import(iclip, iclip_sty);
+        free(iclip_sty);
+        iclip_sty = NULL;
+    }
+}
 
 static void copy_sel(void)
 {
@@ -1513,6 +1685,8 @@ static void copy_sel(void)
     doc_sel(D, &a, &b);
     frag_free(iclip);
     free(iclip_txt);
+    free(iclip_sty);
+    iclip_sty = NULL;
     iclip = frag_copy(D, a, b);
     iclip_txt = iclip ? frag_to_bytes(iclip, ENC_LATIN1, (int32_t *)&iclip_len) : NULL;
     if (iclip_txt)
@@ -1536,6 +1710,8 @@ static void cmd_paste(void)
         f = frag_from_bytes(s, len, ENC_AUTO, NULL);
     else if (iclip)
         f = iclip, own = TRUE;
+    if (own)
+        iclip_restyle();
     if (f)
         after_edit(oc, oa, doc_insert_frag(D, f));
     if (!own)
@@ -1653,11 +1829,12 @@ BOOL ui_form(const char *title, LONG n, const char *const *label, char (*val)[25
 static void hf_edit(int which)
 {
     static const char *const lab[3] = { N_("Left"), N_("Center"), N_("Right") };
-    char v[3][256], *s;
+    char v[3][256], *s, title[120];
     LONG i;
     for (i = 0; i < 3; i++)
         hf_col(D->hf[which], i, v[i], sizeof(v[i]));
-    if (!ui_form(T(which ? "Edit Footer" : "Edit Header"), 3, lab, v))
+    sprintf(title, "%s  ({PAGE}, {PAGES})", T(which ? "Edit Footer" : "Edit Header"));
+    if (!ui_form(title, 3, lab, v))
         return;
     for (i = 0; i < 3; i++) {             /* Tabs gehoeren uns */
         char *q;
@@ -1980,7 +2157,8 @@ static void cmd_comment_prev(void) { step_is = is_cm_ch; comment_step(-1); }
 static void cmd_note_next(void) { step_is = is_note_ch; comment_step(1); }
 
 /* ---------- Textmarken ---------- */
-static const char *ptxt[12];
+#define PTXT_MAX 64
+static const char *ptxt[PTXT_MAX];
 static LONG popup_text(LONG x, LONG y, LONG n, LONG cur);
 static BOOL bm_same(const char *a, const char *b)  /* wie Word: ohne Gross/klein */
 {
@@ -2123,11 +2301,17 @@ static Para *para_utf8(const char *s, UWORD at, LONG extra)
     LONG n = 0;
     while (*s && n < 300 - extra - 1) {
         b[n] = utf8_next(&s);
-        if (b[n] == '\t') b[n] = ' ';
+        if (b[n] == '\t' || b[n] == LBR) b[n] = ' ';
         a[n] = at;
         n++;
     }
     return para_new(b, a, n, ST_NORMAL);
+}
+
+/* Ebene im Inhaltsverzeichnis (wie Word: Ueberschrift 1 bis 3), 0 = kein Eintrag */
+static LONG toc_level(const Para *h)
+{
+    return h->style >= ST_HEAD1 && h->style <= ST_HEAD3 && !h->toc && h->len ? h->style - ST_HEAD1 + 1 : 0;
 }
 
 /* Ueberschrift 1-3 -> Eintraege "Text<Tab>Seite" (Seiten aus dem aktuellen Umbruch) */
@@ -2139,7 +2323,7 @@ static Frag *toc_build(void)
     if (!f)
         return NULL;
     for (i = 0; i < D->n; i++)
-        if (ST_IS_HEAD(D->p[i]->style) && !D->p[i]->toc && D->p[i]->len)
+        if (toc_level(D->p[i]))
             nh++;
     if (!(f->p = calloc(nh + 2, sizeof(Para *)))) {
         free(f);
@@ -2158,9 +2342,8 @@ static Frag *toc_build(void)
         Para *h = D->p[i], *e;
         char u[300], pg[20];
         LONG lv;
-        if (!ST_IS_HEAD(h->style) || h->toc || !h->len)
+        if (!(lv = toc_level(h)))
             continue;
-        lv = h->style - ST_HEAD1 + 1;
         w2u(u, 280, h->t, h->len);
         pg[0] = '\t';
         doc_page_str(D, view_para_page(i), pg + 1);
@@ -2258,9 +2441,9 @@ static BOOL toc_jump(LONG pi)
     for (i = 0; i < D->n; i++) {
         Para *h = D->p[i];
         LONG k;
-        if (!ST_IS_HEAD(h->style) || h->toc || h->len != n)
+        if (!toc_level(h) || h->len != n)
             continue;
-        for (k = 0; k < n && (h->t[k] == p->t[k] || (h->t[k] == '\t' && p->t[k] == ' ')); k++)
+        for (k = 0; k < n && (h->t[k] == p->t[k] || ((h->t[k] == '\t' || h->t[k] == LBR) && p->t[k] == ' ')); k++)
             ;
         if (k == n) {
             Pos a = { i, 0 };
@@ -2623,7 +2806,6 @@ static void cmd_colorpick(void)
 }
 
 /* einfache Textliste als Klappliste */
-static const char *ptxt[12];
 static void text_item(LONG i, LONG x, LONG y, LONG w, LONG h, BOOL hot)
 {
     font_text(fui, x + 6, y + 2, ptxt[i], hot ? C_SELTEXT : C_UITEXT, hot ? -1 : C_CHROME);
@@ -2874,25 +3056,160 @@ static void cmd_tabledel(void)
         table_op(r == 0 ? TB_DEL_COL : r == 1 ? TB_DEL_ROW : TB_DEL_TABLE);
 }
 
+/* aus dem Menue: Klapplisten oben im Dokument */
+static LONG menu_px(void) { return SW / 3; }
+static LONG menu_py(void) { return vtop + 16; }
+
+static LONG tp_what, tp_val;
+static int f_tblprop(Doc *d)  { return doc_table_prop(d, tp_what, tp_val); }
+static int f_tblmerge(Doc *d) { return doc_table_merge(d); }
+static int f_tblsplit(Doc *d) { return doc_table_split(d, tp_val); }
+static void tbl_edit(int (*fn)(Doc *))
+{
+    BOOL was = D->modified;
+    Pos oc = D->caret, oa = D->anchor;
+    if (!D->p[D->caret.p]->tbl)
+        return;
+    if (!fn(D)) {
+        DisplayBeep(NULL);
+        return;
+    }
+    after_edit(oc, oa, TRUE);
+    if (was != D->modified)
+        ui_title();
+    view_draw_all();                    /* Verbund und Rahmen reichen ueber die Zeile hinaus */
+    view_flush();
+}
+static void table_prop(LONG what, LONG v)
+{
+    tp_what = what;
+    tp_val = v;
+    tbl_edit(f_tblprop);
+}
+static void cmd_tbl_merge(void)
+{
+    if (!D->p[D->caret.p]->tbl)
+        return;
+    if (!doc_has_sel(D)) {
+        sys_ask(T("Select the cells to merge first."), "OK", NULL, NULL);
+        return;
+    }
+    tbl_edit(f_tblmerge);
+}
+static void cmd_tbl_split(void)
+{
+    static const char *const lab[1] = { N_("Number of columns:") };
+    char val[1][256];
+    LONG i, r;
+    Para *p = D->p[D->caret.p];
+    if (!p->tbl)
+        return;
+    r = p->row;
+    for (i = D->caret.p; i < D->n && D->p[i]->tbl && D->p[i]->row <= r + 1; i++)
+        if (D->p[i]->row == r + 1 && D->p[i]->cx == p->cx && (D->p[i]->tfl & TF_VM))
+            break;                          /* nach unten verbunden: nur loesen */
+    tp_val = 2;
+    if (!(i < D->n && D->p[i]->tbl && D->p[i]->row == r + 1)) {
+        strcpy(val[0], "2");
+        if (!ui_form(T("Split Cells"), 1, lab, val))
+            return;
+        tp_val = atol(val[0]);
+    }
+    tbl_edit(f_tblsplit);
+}
+static void cmd_tbl_borders(void)
+{
+    LONG r;
+    if (!D->p[D->caret.p]->tbl)
+        return;
+    ptxt[0] = T("All Borders");
+    ptxt[1] = T("No Border");
+    if ((r = popup_text(menu_px(), menu_py(), 2, -1)) >= 0)
+        table_prop(TP_BORDER, r == 0);
+}
+static void cmd_tbl_align(void)
+{
+    static const UBYTE v[3] = { 0, TF_CENTER, TF_BOTTOM };
+    LONG r, f = D->p[D->caret.p]->tfl;
+    if (!D->p[D->caret.p]->tbl)
+        return;
+    ptxt[0] = T("Top");
+    ptxt[1] = T("Center");
+    ptxt[2] = T("Bottom");
+    r = popup_text(menu_px(), menu_py(), 3, f & TF_CENTER ? 1 : f & TF_BOTTOM ? 2 : 0);
+    if (r >= 0)
+        table_prop(TP_VALIGN, v[r]);
+}
+static BOOL parse_dec(const char *s, LONG scale, LONG *out);
+static void cmd_tbl_height(void)
+{
+    static const char *const lab[1] = { N_("Height:") };
+    char val[1][256];
+    LONG v;
+    if (!D->p[D->caret.p]->tbl)
+        return;
+    fmt_len(val[0], D->p[D->caret.p]->rht, FALSE);
+    if (!ui_form(T("Table Row Height"), 1, lab, val))
+        return;
+    if (!val[0][0])
+        v = 0;
+    else if (!parse_dec(val[0], 567, &v) || v < 0 || v > 14000) {
+        DisplayBeep(NULL);
+        return;
+    }
+    table_prop(TP_HEIGHT, v);
+}
+static void cmd_tbl_header(void)
+{
+    if (D->p[D->caret.p]->tbl) {
+        BOOL on = !(D->p[D->caret.p]->tfl & TF_HEAD);
+        table_prop(TP_HEAD, on);
+        ui_status_msg(on ? T("Header rows: repeat on every page") : T("Header rows: off"));
+    }
+}
+static void table_sel(LONG what)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    if (doc_table_select(D, what)) {
+        Pos na = D->anchor, nc = D->caret;
+        D->caret = oc;
+        D->anchor = oa;
+        ui_set_sel(na, nc);
+    }
+}
+static void cmd_selcell(void)  { table_sel(TS_CELL); }
+static void cmd_selrow(void)   { table_sel(TS_ROW); }
+static void cmd_seltable(void) { table_sel(TS_TABLE); }
+
 /* Formatvorlage aus der Klappliste (schmales Menueband) */
+static LONG pick_style;
+static int f_style(Doc *d) { return doc_set_style(d, pick_style); }
 static void cmd_stylepick(void)
 {
-    static const UBYTE sts[6] = { ST_NORMAL, ST_NOSPACING, ST_HEAD1, ST_HEAD2, ST_HEAD3, ST_TITLE };
-    static const char *const cmds[6] = { "para.normal", "para.noSpacing", "para.heading1", "para.heading2",
-                                         "para.heading3", "para.title" };
-    LONG k, cur = -1, r;
-    ptxt[0] = T("Normal");
-    ptxt[1] = T("No Spacing");
-    ptxt[2] = T("Heading 1");
-    ptxt[3] = T("Heading 2");
-    ptxt[4] = T("Heading 3");
-    ptxt[5] = T("Title");
-    for (k = 0; k < 6; k++)
-        if (sts[k] == D->p[D->caret.p]->style)
-            cur = k;
-    r = popup_text(style_x, style_y, 6, cur);
-    if (r >= 0)
-        ui_run(cmds[r]);
+    static const UBYTE ord[ST_USER] = { ST_NORMAL, ST_NOSPACING, ST_HEAD1, ST_HEAD2, ST_HEAD3, ST_HEAD4, ST_HEAD5,
+                                        ST_HEAD6, ST_TITLE, ST_SUBTITLE, ST_QUOTE, ST_LISTPARA };
+    UBYTE sts[ST_NUM];
+    LONG k, n = 0, cur = -1, r;
+    for (k = 0; k < ST_NUM; k++) {
+        LONG st = k < ST_USER ? ord[k] : k;
+        if (st >= ST_USER && !doc_sty_name(st)[0])
+            continue;                       /* freier Platz */
+        if (st == D->p[D->caret.p]->style)
+            cur = n;
+        ptxt[n] = style_name(st);
+        sts[n++] = st;
+    }
+    r = style_y && cur_tab == TAB_HOME ? popup_text(style_x, style_y, n, cur)
+                                       : popup_text(stmenu_x ? stmenu_x : menu_px(), y_rib1 - 4, n, cur);
+    if (r >= 0) {
+        pick_style = sts[r];
+        edit(f_style);
+    }
+}
+static void cmd_style_id(void)              /* para.style?n */
+{
+    pick_style = atol(ui_arg);
+    edit(f_style);
 }
 
 /* Gross-/Kleinschreibung wie Word */
@@ -3661,6 +3978,52 @@ static BOOL parse_dec(const char *s, LONG scale, LONG *out)
     return TRUE;
 }
 
+/* Zeilenabstand als Text: Vielfaches ("1,15"), genau ("14 pt") oder mindestens ("min. 14 pt") */
+static void fmt_lsp(char *b, LONG lsp, LONG lex)
+{
+    if (lex) {
+        b[0] = 0;
+        if (lex < 0)
+            strcpy(b, "min. ");
+        fmt_len(b + strlen(b), lex < 0 ? -lex : lex, TRUE);
+        return;
+    }
+    if (!lsp) lsp = 100;
+    sprintf(b, "%ld%s%02ld", (long)(lsp / 100), lang_de ? "," : ".", (long)(lsp % 100));
+}
+static BOOL parse_lsp(const char *s, LONG *lsp, LONG *lex)
+{
+    BOOL least = FALSE, pt = FALSE;
+    const char *q;
+    LONG v;
+    while (*s == ' ') s++;
+    if (*s == 'm' || *s == 'M' || *s == 'a' || *s == 'A' || *s == '>')
+        least = TRUE;
+    while (*s && !(*s >= '0' && *s <= '9')) s++;
+    for (q = s; *q; q++)
+        if (*q == 'p' || *q == 'P')
+            pt = TRUE;
+    if (!parse_dec(s, least || pt ? 20 : 100, &v))
+        return FALSE;
+    *lsp = *lex = 0;
+    if (least || pt) {
+        if (v < 14 || v > 31680)
+            return FALSE;
+        *lex = least ? -v : v;
+    } else
+        *lsp = v == 100 ? 0 : v < 50 ? 50 : v > 255 ? 255 : v;
+    return TRUE;
+}
+
+/* mehrere Absatzwerte aus einem Dialog: ein Undo-Schritt */
+static BOOL pf_done;
+static void pf_set(BOOL ok)
+{
+    if (ok && pf_done)
+        doc_undo_squash(D);
+    pf_done |= ok;
+}
+
 /* Absatzformat: Einzuege (cm), Abstaende (pt), Zeilenabstand (Vielfaches) */
 static void cmd_paradlg(void)
 {
@@ -3668,8 +4031,8 @@ static void cmd_paradlg(void)
     char val[6][256];
     Para *p = D->p[D->caret.p];
     Pos oc = D->caret, oa = D->anchor;
-    LONG v[6], k, lsp;
-    BOOL ok = TRUE;
+    LONG v[6], k, lsp, lex, sb = p->sb >= 0 ? p->sb : doc_style_sb(p->style), sa = p->sa >= 0 ? p->sa : doc_style_sa(p->style);
+    BOOL sel = doc_has_sel(D);
     lab[0] = T("Left:"); lab[1] = T("Right:"); lab[2] = T("First line:");
     lab[3] = T("Before:"); lab[4] = T("After:"); lab[5] = T("Line spacing:");
     fmt_len(val[0], p->lind > 0 ? p->lind : 0, FALSE);
@@ -3677,12 +4040,11 @@ static void cmd_paradlg(void)
     fmt_len(val[2], p->find, FALSE);
     fmt_len(val[3], p->sb >= 0 ? p->sb : doc_style_sb(p->style), TRUE);
     fmt_len(val[4], p->sa >= 0 ? p->sa : doc_style_sa(p->style), TRUE);
-    lsp = p->lsp ? p->lsp : 100;
-    sprintf(val[5], "%ld%s%02ld", (long)(lsp / 100), lang_de ? "," : ".", (long)(lsp % 100));
+    fmt_lsp(val[5], p->lsp, p->lex);
     if (!ui_form(T("Paragraph Settings"), 6, lab, val))
         return;
     for (k = 0; k < 6; k++)
-        if (!parse_dec(val[k], k < 3 ? 567 : k < 5 ? 20 : 100, &v[k])) {
+        if (k < 5 ? !parse_dec(val[k], k < 3 ? 567 : 20, &v[k]) : !parse_lsp(val[k], &lsp, &lex)) {
             DisplayBeep(NULL);
             return;
         }
@@ -3696,38 +4058,404 @@ static void cmd_paradlg(void)
     if (v[4] < 0) v[4] = 0;
     if (v[3] > 31680) v[3] = 31680;         /* 1584 pt wie Word */
     if (v[4] > 31680) v[4] = 31680;
-    if (v[5] < 50) v[5] = 50;
-    if (v[5] > 255) v[5] = 255;
-    ok = doc_set_indents(D, v[0], v[2], v[1]);
-    ok |= doc_set_pf(D, PF_SB, v[3]);
-    ok |= doc_set_pf(D, PF_SA, v[4]);
-    ok |= doc_set_pf(D, PF_LSP, v[5] == 100 ? 0 : v[5]);
-    after_edit(oc, oa, ok);
+    doc_break_undo(D);
+    pf_done = FALSE;
+    pf_set(doc_set_indents(D, v[0], v[2], v[1]));
+    if (v[3] != sb || sel)
+        pf_set(doc_set_pf(D, PF_SB, v[3]));
+    if (v[4] != sa || sel)
+        pf_set(doc_set_pf(D, PF_SA, v[4]));
+    pf_set(lex ? doc_set_pf(D, PF_LEX, lex) : doc_set_pf(D, PF_LSP, lsp));
+    after_edit(oc, oa, pf_done);
 }
+
+/* ---------- Formatvorlagen aendern ---------- */
+/* Vorlage des (ersten markierten) Absatzes an das Format dort anpassen, wie Words
+   "... aktualisieren, um der Auswahl zu entsprechen" */
+static LONG style_capture(StyDef *t)      /* liefert die Vorlage dort */
+{
+    Pos a, b;
+    Para *p;
+    StyDef nd;
+    const Fmt *f;
+    doc_sel(D, &a, &b);
+    p = D->p[a.p];
+    f = fmt_get(doc_has_sel(D) && a.o < p->len ? p->a[a.o] : doc_attr_at_caret(D));
+    nd = doc_sty[p->style < ST_NUM ? p->style : 0];
+    if (f->size) nd.pt = f->size;
+    if (f->face) nd.face = f->face;
+    if (f->color) nd.color = f->color;
+    if (f->flags & A_BOLD) nd.fl |= SF_BOLD;
+    if (f->flags & A_ITALIC) nd.fl |= SF_ITALIC;
+    if (p->sb >= 0) nd.sb = p->sb;
+    if (p->sa >= 0) nd.sa = p->sa;
+    nd.align = p->align;
+    nd.lsp = p->lsp;
+    nd.lex = p->lex;
+    nd.keep = p->keep;
+    nd.tabs = p->tabs;
+    nd.rind = p->rind;
+    if (!p->list) {                     /* Listeneinzuege kommen aus der Ebene */
+        nd.lind = p->lind;
+        nd.find = p->find;
+    }
+    *t = nd;
+    return p->style < ST_NUM ? p->style : 0;
+}
+static void cmd_style_update(void)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    StyDef nd;
+    LONG st = style_capture(&nd);
+    after_edit(oc, oa, doc_style_set(D, st, &nd));
+}
+
+static BOOL yes_word(const char *s)
+{
+    while (*s == ' ') s++;
+    return *s == 'j' || *s == 'J' || *s == 'y' || *s == 'Y' || *s == '1' || *s == 'x' || *s == 'X';
+}
+
+static void trim(char *s)
+{
+    LONG n = strlen(s), i = 0;
+    while (n > 0 && s[n - 1] == ' ') s[--n] = 0;
+    while (s[i] == ' ') i++;
+    if (i) memmove(s, s + i, n - i + 1);
+}
+
+/* Vorlage des Absatzes mit der Schreibmarke: Schrift, Groesse, Fett, Kursiv, Farbe, Abstaende */
+static void cmd_style_modify(void)
+{
+    static const char *lab[8];
+    char val[8][256], title[200];
+    Pos oc = D->caret, oa = D->anchor;
+    LONG st = D->p[D->caret.p]->style < ST_NUM ? D->p[D->caret.p]->style : 0, v, sb, sa, f, lsp, lex;
+    StyDef nd = doc_sty[st];
+    char *c;
+    lab[0] = T("Font:"); lab[1] = T("Size:"); lab[2] = T("Bold:"); lab[3] = T("Italic:");
+    lab[4] = T("Color:"); lab[5] = T("Before:"); lab[6] = T("After:");
+    lab[7] = T("Line spacing:");
+    fmt_lsp(val[7], nd.lsp, nd.lex);
+    strncpy(val[0], nd.face && doc_face_name(nd.face) ? doc_face_name(nd.face) : fontdb_name(0), 255);
+    val[0][255] = 0;
+    sprintf(val[1], "%ld", (long)nd.pt);
+    strcpy(val[2], nd.fl & SF_BOLD ? T("Yes") : T("No"));
+    strcpy(val[3], nd.fl & SF_ITALIC ? T("Yes") : T("No"));
+    if (nd.color)
+        sprintf(val[4], "#%06lX", (long)(nd.color & 0xFFFFFF));
+    else
+        strcpy(val[4], T("Automatic"));
+    fmt_len(val[5], nd.sb, TRUE);
+    fmt_len(val[6], nd.sa, TRUE);
+    sprintf(title, "%s: %.100s", T("Modify Style"), style_name(st));
+    if (!ui_form(title, 8, lab, val))
+        return;
+    /* Schrift: leer oder Standardschrift = aus der Vorlage */
+    trim(val[0]);
+    if (!val[0][0] || !stricmp(val[0], fontdb_name(0)))
+        nd.face = 0;
+    else if ((f = fontdb_find(val[0])) < 0) {
+        sys_ask(T("This font is not installed."), "OK", NULL, NULL);
+        return;
+    } else if (!(nd.face = doc_face_id(fontdb_name(f)))) {
+        DisplayBeep(NULL);
+        return;
+    }
+    if (!parse_dec(val[1], 1, &v) || v < 1 || v > 255 || !parse_dec(val[5], 20, &sb) || !parse_dec(val[6], 20, &sa) ||
+        !parse_lsp(val[7], &lsp, &lex)) {
+        DisplayBeep(NULL);
+        return;
+    }
+    nd.pt = v;
+    nd.fl = (yes_word(val[2]) ? SF_BOLD : 0) | (yes_word(val[3]) ? SF_ITALIC : 0);
+    /* Farbe: #RRGGBB oder RRGGBB, sonst automatisch */
+    trim(val[4]);
+    c = val[4][0] == '#' ? val[4] + 1 : val[4];
+    if (strlen(c) == 6 && strspn(c, "0123456789abcdefABCDEF") == 6)
+        nd.color = 0x01000000 | (strtoul(c, NULL, 16) & 0xFFFFFF);
+    else if (!val[4][0] || !stricmp(val[4], T("Automatic")) || !strnicmp(val[4], "auto", 4))
+        nd.color = 0;
+    else {
+        DisplayBeep(NULL);
+        return;
+    }
+    nd.sb = sb < 0 ? 0 : sb > 31680 ? 31680 : sb;
+    nd.sa = sa < 0 ? 0 : sa > 31680 ? 31680 : sa;
+    nd.lsp = lsp;
+    nd.lex = lex;
+    after_edit(oc, oa, doc_style_set(D, st, &nd));
+}
+
+/* neue Vorlage aus dem Format an der Schreibmarke, gleich zugewiesen */
+static void cmd_style_create(void)
+{
+    static const char *const lab[1] = { N_("Name:") };
+    char val[1][256];
+    Pos oc = D->caret, oa = D->anchor;
+    StyDef nd;
+    LONG st;
+    BOOL ok;
+    val[0][0] = 0;
+    if (!ui_form(T("Create a Style"), 1, lab, val))
+        return;
+    trim(val[0]);
+    if (!val[0][0])
+        return;
+    for (st = 0; st < ST_USER; st++)        /* auch der deutsche Name einer eingebauten ist vergeben */
+        if (same_name(style_name(st), val[0]))
+            break;
+    style_capture(&nd);
+    ok = st == ST_USER && (nd.name = doc_sname_id(val[0])) && doc_style_new(D, &nd);
+    if (!ok) {
+        sys_ask(T("This name is already in use, or there are too many styles."), "OK", NULL, NULL);
+        return;
+    }
+    after_edit(oc, oa, TRUE);
+    ui_title();
+}
+static void cmd_style_delete(void)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    LONG st = D->p[D->caret.p]->style;
+    if (st >= ST_USER)
+        after_edit(oc, oa, doc_style_delete(D, st));
+}
+
+/* Pfeil der Gruppe Formatvorlagen */
+static void cmd_stylemenu(void)
+{
+    LONG r, n = 4;
+    ptxt[0] = T("Apply Styles");
+    ptxt[1] = T("Update Style to Match Selection");
+    ptxt[2] = T("Modify Style...");
+    ptxt[3] = T("Create a Style");
+    if (D->p[D->caret.p]->style >= ST_USER)
+        ptxt[n++] = T("Delete Style");
+    r = popup_text(stmenu_x, y_rib1 - 4, n, -1);
+    switch (r) {
+    case 0: cmd_stylepick(); break;
+    case 1: cmd_style_update(); break;
+    case 2: cmd_style_modify(); break;
+    case 3: cmd_style_create(); break;
+    case 4: cmd_style_delete(); break;
+    }
+}
+
+/* ---------- Tabstopps ---------- */
+static const char *const tab_als[TA_NUM] = { N_("Left"), N_("Center"), N_("Right"), N_("Decimal") };
+static const char *const tab_lds[TL_NUM] = { "", ".....", "-----", "_____" };
+
+static void tabs_set(const TabSet *ts)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    after_edit(oc, oa, doc_set_pf(D, PF_TABS, doc_tabs_id(ts)));
+}
+
+/* Ausrichtung und Fuellzeichen eines Stopps, oder ihn loeschen */
+static void tab_edit(LONG pos)
+{
+    static char it[TL_NUM][64];
+    TabSet ts = *doc_tabs(D->p[D->caret.p]->tabs);
+    TabStop *s = NULL;
+    LONG i, r, n = 0;
+    for (i = 0; i < ts.n; i++)
+        if (ts.t[i].pos == pos)
+            s = &ts.t[i];
+    if (!s)
+        return;
+    for (i = 0; i < TA_NUM; i++)
+        ptxt[n++] = T(tab_als[i]);
+    for (i = 0; i < TL_NUM; i++) {
+        sprintf(it[i], "%s: %s", T("Leader"), i ? tab_lds[i] : T("None"));
+        ptxt[n++] = it[i];
+    }
+    ptxt[n++] = T("Clear");
+    r = popup_text(textx + view_tw(pos), ui_show_ruler ? y_ruler + fui->lineh + 2 : menu_py(), n, s->al);
+    if (r < 0)
+        return;
+    if (r < TA_NUM)
+        s->al = tab_al = r;
+    else if (r < TA_NUM + TL_NUM)
+        s->ld = r - TA_NUM;
+    else
+        doc_tabs_del(&ts, pos);
+    tabs_set(&ts);
+}
+
+/* Format > Tabstopps: Liste, neuer Stopp, alle loeschen */
+static void cmd_tabs(void)
+{
+    static char it[TABS_MAX][48];
+    static const char *const lab[1] = { N_("Position:") };
+    char val[1][256];
+    TabSet ts = *doc_tabs(D->p[D->caret.p]->tabs);
+    LONG i, r, v, n = 0;
+    for (i = 0; i < ts.n; i++) {
+        fmt_len(it[i], ts.t[i].pos, FALSE);
+        strcat(it[i], "  ");
+        strcat(it[i], T(tab_als[ts.t[i].al]));
+        strcat(it[i], " ");
+        strcat(it[i], tab_lds[ts.t[i].ld]);
+        ptxt[n++] = it[i];
+    }
+    if (ts.n < TABS_MAX)
+        ptxt[n++] = T("New tab stop...");
+    if (ts.n)
+        ptxt[n++] = T("Clear all tab stops");
+    r = ts.n ? popup_text(menu_px(), menu_py(), n, -1) : 0;     /* noch keine: gleich das Eingabefeld */
+    if (r < 0)
+        return;
+    if (r < ts.n) {
+        tab_edit(ts.t[r].pos);
+        return;
+    }
+    if (ts.n && r == n - 1) {
+        ts.n = 0;
+        tabs_set(&ts);
+        return;
+    }
+    val[0][0] = 0;
+    if (!ui_form(T("Tabs"), 1, lab, val))
+        return;
+    if (!parse_dec(val[0], 567, &v) || v < 1 || v > 31680 || !doc_tabs_put(&ts, v, tab_al, TL_NONE)) {
+        DisplayBeep(NULL);
+        return;
+    }
+    tabs_set(&ts);
+    tab_edit(v);
+}
+
+/* ---------- Listenformate ---------- */
+static LONG lf_type, lf_fmt;
+static int f_listfmt(Doc *d) { return doc_set_listfmt(d, lf_type, lf_fmt); }
+static int f_nstart(Doc *d)  { return doc_set_nstart(d, lf_fmt); }
+static void cmd_restart(void)
+{
+    lf_fmt = 2;                             /* Nummer + 1 */
+    edit(f_nstart);
+}
+static void cmd_numcont(void)
+{
+    lf_fmt = NS_CONT;
+    edit(f_nstart);
+}
+static void cmd_numvalue(void)
+{
+    static const char *const lab[1] = { N_("Start at:") };
+    char val[1][256];
+    LONG v;
+    if (D->p[D->caret.p]->list != LI_NUMBER)
+        return;
+    sprintf(val[0], "%ld", (long)D->p[D->caret.p]->num);
+    if (!ui_form(T("Set Numbering Value"), 1, lab, val))
+        return;
+    if (!parse_dec(val[0], 1, &v) || v < 0 || v > 32000) {
+        DisplayBeep(NULL);
+        return;
+    }
+    lf_fmt = v + 1;
+    edit(f_nstart);
+}
+static void cmd_listlib(void)
+{
+    static const struct { UBYTE type, fmt; const char *n; } lf[] = {
+        { LI_BULLET, NB_DISC, "\xE2\x80\xA2" }, { LI_BULLET, NB_CIRC, "o" }, { LI_BULLET, NB_SQUARE, "\xE2\x96\xAA" },
+        { LI_BULLET, NB_DASH, "\xE2\x80\x93" }, { LI_BULLET, NB_RAQUO, "\xC2\xBB" },
+        { LI_NUMBER, NF_DEC, "1.  2.  3." }, { LI_NUMBER, NF_DEC | NF_PAREN, "1)  2)  3)" },
+        { LI_NUMBER, NF_DEC | NF_PAREN2, "(1)  (2)  (3)" },
+        { LI_NUMBER, NF_LALPHA, "a.  b.  c." }, { LI_NUMBER, NF_LALPHA | NF_PAREN, "a)  b)  c)" },
+        { LI_NUMBER, NF_UALPHA, "A.  B.  C." }, { LI_NUMBER, NF_LROMAN, "i.  ii.  iii." },
+        { LI_NUMBER, NF_UROMAN, "I.  II.  III." }, { LI_NUMBER, 0, "1.  a.  i." }, { LI_NUMBER, NF_LEGAL, "1.  1.1.  1.1.1." },
+    };
+    enum { NLF = sizeof(lf) / sizeof(lf[0]) };
+    Para *p = D->p[D->caret.p];
+    LONG i, r, n = 0, cur = -1;
+    for (i = 0; i < NLF; i++) {
+        if (p->list == lf[i].type && p->nfmt == lf[i].fmt)
+            cur = i;
+        ptxt[n++] = lf[i].n;
+    }
+    if (p->list == LI_NUMBER) {
+        ptxt[n++] = T("Restart at 1");
+        ptxt[n++] = T("Continue Numbering");
+        ptxt[n++] = T("Set Numbering Value");
+    }
+    if (ui_arg[0] == 'm' || !list_x || cur_tab != TAB_HOME)
+        r = popup_text(menu_px(), menu_py(), n, cur);
+    else
+        r = popup_text(list_x, linesp_y, n, cur);
+    if (r < 0)
+        return;
+    if (r < NLF) {
+        lf_type = lf[r].type;
+        lf_fmt = lf[r].fmt;
+        edit(f_listfmt);
+    } else if (r == NLF)
+        cmd_restart();
+    else if (r == NLF + 1)
+        cmd_numcont();
+    else
+        cmd_numvalue();
+}
+
+/* ---------- Absaetze verschieben, haengender Einzug, Woerter loeschen ---------- */
+static int f_pup(Doc *d)   { return doc_move_paras(d, -1); }
+static int f_pdown(Doc *d) { return doc_move_paras(d, 1); }
+static void cmd_paraup(void)   { edit(f_pup); }
+static void cmd_paradown(void) { edit(f_pdown); }
+static void cmd_hanging(void)
+{
+    Pos oc = D->caret, oa = D->anchor;
+    Para *p = D->p[D->caret.p];
+    if (!p->list)
+        after_edit(oc, oa, p->find < 0 ? doc_set_indents(D, p->lind + p->find > 0 ? p->lind + p->find : 0, 0, p->rind)
+                                       : doc_set_indents(D, p->lind + 720, -720, p->rind));
+}
+static void cmd_linebreak(void) { ui_type(LBR); }
+static void cmd_emdash(void)    { ui_type(0x2014); }
+static void del_word(LONG dir)
+{
+    if (!doc_has_sel(D)) {
+        Pos n = view_move(dir);
+        if (pos_cmp(n, D->caret) == 0)
+            return;
+        if (n.p != D->caret.p) {            /* Absatzgrenze: nur die Marke */
+            ui_key_edit(dir == MV_WORDLEFT ? 0 : 1);
+            return;
+        }
+        ui_set_sel(D->caret, n);
+    }
+    edit(doc_delete_sel);
+}
+static void cmd_delwordl(void) { del_word(MV_WORDLEFT); }
+static void cmd_delwordr(void) { del_word(MV_WORDRIGHT); }
 
 /* Zeilen- und Seitenumbruch: Schalter fuer die markierten Absaetze */
 static void cmd_keep(void)
 {
-    static const char *const nm[3] = { N_("Keep with Next"), N_("Keep Lines Together"), N_("Page Break Before") };
-    static char item[3][96];
+    static const char *const nm[4] = { N_("Keep with Next"), N_("Keep Lines Together"), N_("Page Break Before"),
+                                       N_("Don't add space between paragraphs of the same style") };
+    static char item[4][120];
     Para *p = D->p[D->caret.p];
     Pos oc = D->caret, oa = D->anchor;
-    BOOL on[3];
+    BOOL on[4];
     LONG r, i;
     on[0] = (p->keep & KP_NEXT) != 0;
     on[1] = (p->keep & KP_LINES) != 0;
     on[2] = p->pbb != 0;
-    for (i = 0; i < 3; i++) {               /* Haken als Zeichen davor */
+    on[3] = (p->keep & KP_CTX) != 0;
+    for (i = 0; i < 4; i++) {               /* Haken als Zeichen davor */
         sprintf(item[i], "%s  %s", on[i] ? "\xE2\x9C\x93" : "  ", T(nm[i]));
         ptxt[i] = item[i];
     }
-    r = popup_text(keep_x, y_rib1 - 4, 3, -1);
+    r = popup_text(keep_x, y_rib1 - 4, 4, -1);
     if (r < 0)
         return;
     if (r == 2)
         after_edit(oc, oa, doc_set_pf(D, PF_PBB, !on[2]));
     else
-        after_edit(oc, oa, doc_set_pf(D, PF_KEEP, p->keep ^ (r == 0 ? KP_NEXT : KP_LINES)));
+        after_edit(oc, oa, doc_set_pf(D, PF_KEEP, p->keep ^ (r == 0 ? KP_NEXT : r == 1 ? KP_LINES : KP_CTX)));
 }
 
 static void cmd_linesp(void)
@@ -3740,8 +4468,19 @@ static void cmd_linesp(void)
     for (i = 0; i < 5; i++)
         if (l[i] == (D->p[D->caret.p]->lsp ? D->p[D->caret.p]->lsp : 100))
             cur = i;
-    r = popup_text(linesp_x, linesp_y, 5, cur);
-    if (r >= 0)
+    if (D->p[D->caret.p]->lex)
+        cur = -1;                           /* genau/mindestens */
+    ptxt[5] = T("Line Spacing Options...");
+    ptxt[6] = T("Add Space Before Paragraph");
+    ptxt[7] = T("Remove Space After Paragraph");
+    r = popup_text(linesp_x, linesp_y, 8, cur);
+    if (r == 5)
+        cmd_paradlg();
+    else if (r == 6)
+        after_edit(oc, oa, doc_set_pf(D, PF_SB, 240));
+    else if (r == 7)
+        after_edit(oc, oa, doc_set_pf(D, PF_SA, 0));
+    else if (r >= 0)
         after_edit(oc, oa, doc_set_pf(D, PF_LSP, l[r] == 100 ? 0 : l[r]));
 }
 
@@ -4284,6 +5023,8 @@ static void load_into(const char *path)
         }
         doc_replace_all(D, f);
         frag_free(f);
+        iclip_keep();
+        doc_sty_load(pg.sty);
         D->enc = ENC_UTF8;
         D->pg_w = pg.pg_w; D->pg_h = pg.pg_h;
         D->m_t = pg.m_t; D->m_b = pg.m_b; D->m_l = pg.m_l; D->m_r = pg.m_r;
@@ -4318,6 +5059,8 @@ static void load_into(const char *path)
         sys_ask(T("The file could not be opened."), "OK", NULL, NULL);
         return;
     }
+    iclip_keep();
+    doc_sty_reset();                    /* Text hat keine Vorlagen */
     if (f) {
         doc_replace_all(D, f);
         frag_free(f);
@@ -4369,8 +5112,10 @@ static void cmd_insert_file(void)
         return;
     if (docx_sniff(s, len)) {
         DocxPage pg;
-        if ((f = docx_read(s, len, &pg)))
+        if ((f = docx_read(s, len, &pg))) {
+            doc_sty_import(f, pg.sty);
             docx_page_free(&pg);
+        }
     } else if (len)
         f = frag_from_bytes(s, len, ENC_AUTO, NULL);
     free(s);
@@ -4549,6 +5294,8 @@ void ui_new_from(LONG kind)
         tpl_letter(n, lang_de);
     doc_free(D);
     D = n;
+    iclip_keep();
+    doc_sty_reset();
     ui_file[0] = 0;
     lossy = FALSE;
     scrolly = 0;
@@ -4564,6 +5311,8 @@ static void cmd_new(void)
         return;
     doc_free(D);
     D = n;
+    iclip_keep();
+    doc_sty_reset();
     ui_file[0] = 0;
     lossy = FALSE;
     scrolly = 0;
@@ -4676,11 +5425,15 @@ static void cmd_help(void)
         N_("Ctrl+1 / 2 / 3: heading 1 to 3, Ctrl+Shift+N: normal"),
         N_("Ctrl+< / >: smaller, larger font"), N_("Ctrl+F / H: find, replace"),
         N_("Ctrl+*: formatting marks"), N_("Tab / Shift+Tab: list level"),
+        N_("Shift+Return: line break"), N_("Alt+Backspace / Alt+Del: delete a word"),
+        N_("Ctrl+Alt+cursor up / down: previous, next paragraph"),
+        N_("Ctrl+Alt+Shift+cursor up / down: move the paragraph"),
+        N_("F3: find next, F5: go to, F7: spelling"),
         N_("Double click on a note or comment: edit it"),
         N_("Right mouse button: menus"), N_("Ctrl+Q: quit"),
         N_("Right Amiga + key: the shortcuts shown in the menus"),
     };
-    char b[1024];
+    char b[1800];
     LONG i;
     strcpy(b, T("Keyboard Shortcuts"));
     strcat(b, "\n\n");
@@ -4755,6 +5508,17 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "table.toText", cmd_tbl_totext }, { "table.fromText", cmd_tbl_fromtext }, { "table.distributeColumns", cmd_tbl_distribute },
     { "format.changeCase", cmd_case }, { "para.stylePicker", cmd_stylepick }, { "para.heading3", cmd_h3 }, { "view.formattingMarks", cmd_marks },
     { "para.normal", cmd_normal }, { "para.noSpacing", cmd_nosp },
+    { "para.styleUpdate", cmd_style_update }, { "para.styleModify", cmd_style_modify },
+    { "para.styleMenu", cmd_stylemenu }, { "styles.create", cmd_style_create }, { "styles.delete", cmd_style_delete },
+    { "para.style", cmd_style_id }, { "para.tabs", cmd_tabs }, { "para.multilevel", cmd_listlib },
+    { "para.restartNumbering", cmd_restart }, { "para.continueNumbering", cmd_numcont },
+    { "para.setNumberingValue", cmd_numvalue }, { "para.moveUp", cmd_paraup }, { "para.moveDown", cmd_paradown },
+    { "para.hangingIndent", cmd_hanging }, { "text.lineBreak", cmd_linebreak }, { "text.emDash", cmd_emdash },
+    { "text.deleteWordBack", cmd_delwordl }, { "text.deleteWordForward", cmd_delwordr },
+    { "table.merge", cmd_tbl_merge }, { "table.split", cmd_tbl_split }, { "table.borders", cmd_tbl_borders },
+    { "table.cellAlign", cmd_tbl_align }, { "table.rowHeight", cmd_tbl_height },
+    { "table.repeatHeader", cmd_tbl_header }, { "table.selectCell", cmd_selcell },
+    { "table.selectRow", cmd_selrow }, { "table.selectTable", cmd_seltable },
     { "para.heading1", cmd_h1 }, { "para.heading2", cmd_h2 }, { "para.title", cmd_title },
     { "para.alignLeft", cmd_al }, { "para.alignCenter", cmd_ac },
     { "para.alignRight", cmd_ar }, { "para.justify", cmd_aj },
@@ -4778,7 +5542,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "para.dialog", cmd_paradlg }, { "para.keep", cmd_keep },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
     { "view.ruler", cmd_ruler }, { "view.screenMode", cmd_screenmode }, { "view.wbWindow", cmd_wbwin }, { "view.contrast", cmd_contrast }, { "view.darkMode", cmd_dark }, { "view.printLayout", cmd_nothing },
-    { "view.navigationPane", cmd_navpane }, { "nav.find", nav_find }, { "nav.replace", nav_replace },
+    { "view.navigationPane", cmd_navpane }, { "nav.find", nav_find }, { "edit.findNext", nav_next }, { "nav.replace", nav_replace },
 };
 
 /* "id?arg": Parameter landet in ui_arg (wie die JSON-Parameter upstream) */
@@ -4799,7 +5563,7 @@ BOOL ui_run(const char *id)
 /* ---------- Menues (rechte Maustaste) ---------- */
 static struct Menu *menu;
 static APTR vi;
-static struct NewMenu nm[160];
+static struct NewMenu nm[256];
 
 static void nmadd(UBYTE type, const char *label, const char *key, const char *cmd)
 {
@@ -4815,7 +5579,7 @@ static void nmadd(UBYTE type, const char *label, const char *key, const char *cm
 }
 
 /* Menuetexte: UTF-8 -> Latin-1 (Intuition kennt kein UTF-8) */
-static char mbuf[2048];
+static char mbuf[6144];
 static LONG mpos;
 static const char *L1(const char *s)
 {
@@ -4897,11 +5661,11 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Watermark")), 0, "design.watermark");
     nmadd(NM_ITEM, L1(T("Line Numbers")), 0, "layout.lineNumbers");
     nmadd(NM_ITEM, L1(T("Hyphenation")), 0, "layout.hyphenation");
-    nmadd(NM_ITEM, L1(T("Paragraph Settings")), 0, "para.dialog");
-    nmadd(NM_ITEM, L1(T("Line and Page Breaks")), 0, "para.keep");
     nmadd(NM_ITEM, L1(T("Insert Picture")), 0, "insert.picture");
     nmadd(NM_ITEM, L1(T("Symbol")), 0, "insert.symbol");
     nmadd(NM_ITEM, L1(T("Horizontal Line")), 0, "insert.horizontalLine");
+    nmadd(NM_ITEM, L1(T("Line Break")), 0, "text.lineBreak");
+    nmadd(NM_ITEM, L1(T("Em Dash")), 0, "text.emDash");
     nmadd(NM_ITEM, L1(T("Nonbreaking Space")), 0, "text.nbsp");
     nmadd(NM_ITEM, L1(T("Nonbreaking Hyphen")), 0, "text.nbHyphen");
     nmadd(NM_TITLE, L1(T("Table")), 0, 0);
@@ -4915,6 +5679,17 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Delete Rows")), 0, "table.deleteRows");
     nmadd(NM_ITEM, L1(T("Delete Columns")), 0, "table.deleteColumns");
     nmadd(NM_ITEM, L1(T("Delete Table")), 0, "table.deleteTable");
+    nmadd(NM_ITEM, 0, 0, 0);
+    nmadd(NM_ITEM, L1(T("Select Cell")), 0, "table.selectCell");
+    nmadd(NM_ITEM, L1(T("Select Row")), 0, "table.selectRow");
+    nmadd(NM_ITEM, L1(T("Select Table")), 0, "table.selectTable");
+    nmadd(NM_ITEM, 0, 0, 0);
+    nmadd(NM_ITEM, L1(T("Merge Cells")), 0, "table.merge");
+    nmadd(NM_ITEM, L1(T("Split Cells")), 0, "table.split");
+    nmadd(NM_ITEM, L1(T("Table Borders")), 0, "table.borders");
+    nmadd(NM_ITEM, L1(T("Vertical Alignment")), 0, "table.cellAlign");
+    nmadd(NM_ITEM, L1(T("Table Row Height")), 0, "table.rowHeight");
+    nmadd(NM_ITEM, L1(T("Repeat Header Rows")), 0, "table.repeatHeader");
     nmadd(NM_ITEM, 0, 0, 0);
     nmadd(NM_ITEM, L1(T("Distribute Columns")), 0, "table.distributeColumns");
     nmadd(NM_ITEM, L1(T("Convert to Text")), 0, "table.toText");
@@ -4939,12 +5714,19 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, L1(T("Grow Font")), ">", "format.growFont");
     nmadd(NM_ITEM, L1(T("Shrink Font")), "<", "format.shrinkFont");
     nmadd(NM_ITEM, L1(T("Font Color")), 0, "format.colorPicker");
-    nmadd(NM_ITEM, 0, 0, 0);
-    nmadd(NM_ITEM, L1(T("Normal")), 0, "para.normal");
-    nmadd(NM_ITEM, L1(T("Heading 1")), "1", "para.heading1");
-    nmadd(NM_ITEM, L1(T("Heading 2")), "2", "para.heading2");
-    nmadd(NM_ITEM, L1(T("Heading 3")), "3", "para.heading3");
-    nmadd(NM_ITEM, L1(T("Title")), 0, "para.title");
+    nmadd(NM_TITLE, L1(T("Paragraph")), 0, 0);
+    nmadd(NM_ITEM, L1(T("Styles")), 0, 0);
+    nmadd(NM_SUB, L1(T("Normal")), 0, "para.normal");
+    nmadd(NM_SUB, L1(T("Heading 1")), "1", "para.heading1");
+    nmadd(NM_SUB, L1(T("Heading 2")), "2", "para.heading2");
+    nmadd(NM_SUB, L1(T("Heading 3")), "3", "para.heading3");
+    nmadd(NM_SUB, L1(T("Title")), 0, "para.title");
+    nmadd(NM_SUB, L1(T("Apply Styles")), 0, "para.stylePicker");
+    nmadd(NM_SUB, 0, 0, 0);
+    nmadd(NM_SUB, L1(T("Update Style to Match Selection")), 0, "para.styleUpdate");
+    nmadd(NM_SUB, L1(T("Modify Style...")), 0, "para.styleModify");
+    nmadd(NM_SUB, L1(T("Create a Style")), 0, "styles.create");
+    nmadd(NM_SUB, L1(T("Delete Style")), 0, "styles.delete");
     nmadd(NM_ITEM, 0, 0, 0);
     nmadd(NM_ITEM, L1(T("Align Left")), "L", "para.alignLeft");
     nmadd(NM_ITEM, L1(T("Center")), "E", "para.alignCenter");
@@ -4953,8 +5735,20 @@ BOOL ui_menus(struct Screen *scr)
     nmadd(NM_ITEM, 0, 0, 0);
     nmadd(NM_ITEM, L1(T("Bullets")), 0, "para.bullets");
     nmadd(NM_ITEM, L1(T("Numbering")), 0, "para.numbering");
+    nmadd(NM_ITEM, L1(T("List Format")), 0, "para.multilevel?m");
+    nmadd(NM_ITEM, L1(T("Restart at 1")), 0, "para.restartNumbering");
+    nmadd(NM_ITEM, L1(T("Continue Numbering")), 0, "para.continueNumbering");
+    nmadd(NM_ITEM, L1(T("Set Numbering Value")), 0, "para.setNumberingValue");
+    nmadd(NM_ITEM, 0, 0, 0);
     nmadd(NM_ITEM, L1(T("Increase Indent")), 0, "para.indent");
     nmadd(NM_ITEM, L1(T("Decrease Indent")), 0, "para.outdent");
+    nmadd(NM_ITEM, L1(T("Hanging Indent")), "T", "para.hangingIndent");
+    nmadd(NM_ITEM, L1(T("Tabs")), 0, "para.tabs");
+    nmadd(NM_ITEM, L1(T("Paragraph Settings")), 0, "para.dialog");
+    nmadd(NM_ITEM, L1(T("Line and Page Breaks")), 0, "para.keep");
+    nmadd(NM_ITEM, 0, 0, 0);
+    nmadd(NM_ITEM, L1(T("Move Paragraph Up")), 0, "para.moveUp");
+    nmadd(NM_ITEM, L1(T("Move Paragraph Down")), 0, "para.moveDown");
     nmadd(NM_TITLE, L1(T("View")), 0, 0);
     nmadd(NM_ITEM, L1(T("Focus")), 0, "view.focus");
     nmadd(NM_ITEM, L1(T("Ruler")), 0, "view.ruler");
@@ -4995,6 +5789,8 @@ void ui_menus_free(void)
         menu = NULL;
     }
     if (vi) { FreeVisualInfo(vi); vi = NULL; }
+    free(iclip_sty);
+    iclip_sty = NULL;
     frag_free(iclip);
     iclip = NULL;
     free(iclip_txt);

@@ -1,5 +1,5 @@
 @database AmiWordCraft_DE.guide
-@$VER: AmiWordCraft_DE.guide 0.6.8 (22.12.2026)
+@$VER: AmiWordCraft_DE.guide 0.6.9 (27.12.2026)
 @author radi777
 @(c) MIT-Lizenz
 @index Main
@@ -8,7 +8,7 @@
 
 @node Main "AmiWordCraft Anleitung"
 
-                          @{b}AmiWordCraft 0.6.8@{ub}
+                          @{b}AmiWordCraft 0.6.9@{ub}
              Eine Textverarbeitung für AmigaOS 3.2 nach dem
               Vorbild von WordCraft: Menüband, Formatvorlagen,
                   Seiten, Word-Dokumente und PDF.
@@ -203,7 +203,8 @@ Der Reiter Zeichnen ist in dieser Version noch nicht verfügbar.
 @{b}Schreiben und bearbeiten@{ub}
 
 Einfach lostippen. Zeilen brechen von selbst um; Return nur drücken, um
-einen neuen Absatz zu beginnen.
+einen neuen Absatz zu beginnen. Umschalt+Return beginnt eine neue Zeile
+im selben Absatz.
 
 @{b}Markieren@{ub}
 
@@ -220,8 +221,16 @@ einen neuen Absatz zu beginnen.
   Ctrl+Hoch/Runter     Seite hoch / Seite runter
   Alt+Links/Rechts     Anfang / Ende der Zeile
   Alt+Hoch/Runter      Anfang / Ende des Dokuments
+  Ctrl+Alt+Hoch/Runter voriger / nächster Absatz
+  Pos1, Ende, Bild auf/ab  auf PC-Tastaturen
   Mausrad              blättern; mit Ctrl: zoomen
   Ctrl+G               zu einer Seite springen
+
+@{b}Löschen und verschieben@{ub}
+
+Alt+Rückschritt und Alt+Entf löschen ein ganzes Wort.
+Ctrl+Alt+Umschalt+Hoch/Runter (oder das Menü Absatz) verschiebt den
+aktuellen Absatz oder die markierten nach oben oder unten.
 
 @{b}Zwischenablage@{ub}
 
@@ -239,7 +248,7 @@ Ctrl+Z macht rückgängig, Ctrl+Y wiederholt, viele Schritte zurück.
 @{b}Suchen und Ersetzen@{ub}
 
 In das Suchfeld oben rechts tippen, oder Ctrl+F (Suchen) und Ctrl+H
-(Ersetzen).
+(Ersetzen). F3 springt zum nächsten Treffer.
 
 @endnode
 
@@ -258,28 +267,56 @@ In das Suchfeld oben rechts tippen, oder Ctrl+F (Suchen) und Ctrl+H
   - alle Formatierungen löschen
 
 Neben den mitgelieferten Schriften werden alle TrueType- und
-OpenType-Schriften aus FONTS: angeboten.
+OpenType-Schriften aus FONTS: angeboten, dazu die, die Sie in die
+Schublade fonts des Programms kopieren.
 
 @{b}Absätze@{ub} (Reiter Start, Gruppe Absatz, und der Reiter Layout)
 
   - linksbündig, zentriert, rechtsbündig, Blocksatz (Ctrl+L, E, R, J)
   - Einzug links und rechts, Abstand vor und nach
-  - Zeilenabstand
+  - hängender Einzug (Ctrl+T)
+  - Zeilenabstand: ein Vielfaches wie 1,15, eine genaue Höhe wie
+    14 Pt. oder eine Mindesthöhe wie min. 14 Pt.
+  - Tabstopps, siehe @{"Listen und Tabs" link Lists}
   - Rahmenlinien und Schattierung
   - Zeilen- und Seitenumbruch: mit nächstem Absatz zusammenhalten,
-    Zeilen nicht trennen, Seitenumbruch davor
+    Zeilen nicht trennen, Seitenumbruch davor, kein Abstand zwischen
+    Absätzen derselben Formatvorlage
   - Absatzformat zeigt alles in einem Fenster
 
 @{b}Formatvorlagen@{ub} (Reiter Start, Gruppe Formatvorlagen)
 
-Standard, Kein Abstand, Überschrift 1 bis 3 und Titel. Eine
-Formatvorlage setzt Schrift, Größe, Abstände und Farbe des ganzen
-Absatzes auf einmal, und Überschriften erscheinen im
+Standard, Kein Abstand, Überschrift 1 bis 6, Titel, Untertitel, Zitat
+und Listenabsatz, dazu die selbst angelegten. Eine Formatvorlage setzt
+Schrift, Größe, Abstände und Farbe des ganzen Absatzes auf einmal, und
+Überschriften erscheinen im
 @{"Navigationsbereich" link View} und im
 @{"Inhaltsverzeichnis" link References}.
 
   Ctrl+1 / 2 / 3     Überschrift 1 / 2 / 3
   Ctrl+Umschalt+N    Standard
+
+Die Formatvorlagen lassen sich auch ändern. Der kleine Pfeil unten
+rechts in der Gruppe Formatvorlagen (auch im Menü unter Absatz >
+Formatvorlagen) bietet:
+
+  - Formatvorlagen anwenden: die Liste aller Vorlagen, auch der
+    eigenen und der eines geöffneten Dokuments.
+  - Formatvorlage an Auswahl anpassen: die Vorlage des aktuellen
+    Absatzes übernimmt Schrift, Größe, Fett, Kursiv, Farbe und
+    Abstände an der Schreibmarke. Einen Absatz nach Wunsch
+    formatieren, dann die Vorlage anpassen, und alle Absätze mit
+    dieser Vorlage folgen.
+  - Formatvorlage ändern...: Schrift, Größe, Fett, Kursiv, Farbe
+    (#RRGGBB oder "auto"), Abstände davor und danach und
+    Zeilenabstand in einem Fenster eintippen.
+  - Formatvorlage erstellen: eine neue Vorlage mit eigenem Namen aus
+    dem Format an der Schreibmarke.
+  - Formatvorlage löschen: entfernt eine eigene Vorlage; ihre Absätze
+    werden Standard.
+
+Geänderte Vorlagen werden in der DOCX-Datei gespeichert, und
+Rückgängig nimmt eine Änderung zurück.
 
 @endnode
 
@@ -295,7 +332,26 @@ Listen haben neun Ebenen:
 
 Return in einem leeren Listenpunkt beendet die Liste.
 
+Das @{b}Listenformat@{ub} (dritter Listenknopf auf dem Reiter Start oder
+Absatz > Listenformat) bietet andere Zeichen und Nummern: 1. / 1) / (1)
+/ a. / a) / A. / i. / I. und die Gliederung 1. 1.1. 1.1.1. Dort lässt
+sich eine Liste auch bei 1 neu beginnen, die vorige fortsetzen oder
+eine Nummer festlegen.
+
+Auch "1. ", "a) " oder "* " am Absatzanfang beginnt eine Liste.
+
+@{b}Tabstopps@{ub}
+
 Außerhalb von Listen und Tabellen fügt Tab ein Tabulatorzeichen ein.
+Ohne eigene Tabstopps gilt einer alle 1,25 cm.
+
+  - Klick ins Lineal setzt einen Tabstopp.
+  - Ziehen verschiebt ihn, vom Lineal wegziehen löscht ihn.
+  - Klick auf den Tabstopp: links, zentriert, rechts oder dezimal, und
+    ein Füllzeichen (Punkte, Striche oder Linie).
+
+Absatz > Tabstopps zeigt alle Tabstopps des Absatzes und nimmt genaue
+Positionen an.
 
 @endnode
 
@@ -314,7 +370,9 @@ Außerhalb von Listen und Tabellen fügt Tab ein Tabulatorzeichen ein.
 @{b}Reiter Einfügen@{ub}
 
   Leere Seite, Seitenumbruch, Deckblatt
-  Kopfzeile, Fußzeile       hineinklicken, um sie zu bearbeiten
+  Kopfzeile, Fußzeile       linker, mittlerer und rechter Teil; {PAGE}
+                            steht für die Seitenzahl, {PAGES} für die
+                            Anzahl der Seiten
   Seitenzahl                oben oder unten auf der Seite
   Seitenzahlen formatieren  1, 2, 3 / i, ii, iii / I, II, III / a, b, c /
                             A, B, C, und die erste Nummer
@@ -343,6 +401,17 @@ weitere Knöpfe, und das Menü Tabelle bietet:
 
   - Oberhalb / Unterhalb / Links / Rechts einfügen
   - Zeilen löschen, Spalten löschen, Tabelle löschen
+  - Zelle, Zeile oder Tabelle auswählen
+  - Zellen verbinden fasst die markierten Zellen zusammen, neben- oder
+    untereinander; Zellen teilen löst sie wieder oder teilt eine Zelle
+    in Spalten
+  - Tabellenrahmen: alle Linien oder keine. Format > Rahmenlinien
+    ändert die Linien der markierten Zellen. Mit Formatierungszeichen
+    (Ctrl+*) sind verborgene Linien blass zu sehen.
+  - Vertikale Ausrichtung: oben, mittig oder unten in der Zelle
+  - Tabellenzeilenhöhe: die Mindesthöhe; 0 für automatisch
+  - Kopfzeilen wiederholen: die Zeilen bis zur Schreibmarke stehen auf
+    jeder Seite, auf der die Tabelle weitergeht, noch einmal
   - Spalten verteilen (alle Spalten gleich breit)
   - Zellenschattierung
   - In Text umwandeln, und Text in Tabelle umwandeln (für Text, der
@@ -572,6 +641,12 @@ AmiWordCraft kennt zwei Arten von Tastenkürzeln.
   Ctrl+1 / 2 / 3         Überschrift 1 bis 3
   Ctrl+Umschalt+N        Formatvorlage Standard
   Ctrl+Umschalt+L        Aufzählungszeichen
+  Ctrl+T                 hängender Einzug
+  Umschalt+Return        Zeilenumbruch
+  Alt+Rückschritt / Entf ein Wort löschen
+  Ctrl+Alt+Hoch / Runter voriger, nächster Absatz; mit Umschalt:
+                         den Absatz verschieben
+  F3, F5                 weitersuchen, gehe zu
   Ctrl+F / H             suchen, ersetzen
   Ctrl+G                 gehe zu
   Ctrl+K                 Hyperlink

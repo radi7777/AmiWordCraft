@@ -216,6 +216,111 @@ void doc_fn_set(int id, const char *s)
     fn_tab[id] = n;
 }
 
+/* ================= Tabstopps, Vorlagennamen (globale Tabellen) ================= */
+#define TABS_IDS 1024
+static TabSet *ts_tab[TABS_IDS];
+static int ts_n = 1;
+
+uint16_t doc_tabs_id(const TabSet *t)
+{
+    int i, k;
+    if (!t || t->n <= 0)
+        return 0;
+    for (i = 1; i < ts_n; i++) {
+        if (ts_tab[i]->n != t->n)
+            continue;
+        for (k = 0; k < t->n; k++)
+            if (ts_tab[i]->t[k].pos != t->t[k].pos || ts_tab[i]->t[k].al != t->t[k].al || ts_tab[i]->t[k].ld != t->t[k].ld)
+                break;
+        if (k == t->n)
+            return (uint16_t)i;
+    }
+    if (ts_n == TABS_IDS || !(ts_tab[ts_n] = malloc(sizeof(TabSet))))
+        return 0;
+    *ts_tab[ts_n] = *t;
+    return (uint16_t)ts_n++;
+}
+
+const TabSet *doc_tabs(int id)
+{
+    static const TabSet none;
+    return id > 0 && id < ts_n ? ts_tab[id] : &none;
+}
+
+void doc_tabs_del(TabSet *t, int pos)
+{
+    int i;
+    for (i = 0; i < t->n; i++)
+        if (t->t[i].pos == pos) {
+            memmove(t->t + i, t->t + i + 1, (t->n - i - 1) * sizeof(TabStop));
+            t->n--;
+            return;
+        }
+}
+
+int doc_tabs_put(TabSet *t, int pos, int al, int ld)
+{
+    int i;
+    doc_tabs_del(t, pos);
+    if (t->n >= TABS_MAX)
+        return 0;
+    for (i = t->n; i > 0 && t->t[i - 1].pos > pos; i--)
+        t->t[i] = t->t[i - 1];
+    t->t[i].pos = (int16_t)pos;
+    t->t[i].al = (uint8_t)al;
+    t->t[i].ld = (uint8_t)ld;
+    t->n++;
+    return 1;
+}
+
+#define SNAMES 512
+static char *sn_tab[SNAMES];
+static int sn_n = 1;
+
+int same_name(const char *a, const char *b)     /* ohne Gross/Klein (ASCII) */
+{
+    for (; *a && *b; a++, b++) {
+        int x = (uint8_t)*a, y = (uint8_t)*b;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y)
+            return 0;
+    }
+    return *a == *b;
+}
+
+uint16_t doc_sname_id(const char *s)
+{
+    int i;
+    if (!s || !*s)
+        return 0;
+    for (i = 1; i < sn_n; i++)
+        if (!strcmp(sn_tab[i], s))
+            return (uint16_t)i;
+    if (sn_n == SNAMES || !(sn_tab[sn_n] = malloc(strlen(s) + 1)))
+        return 0;
+    strcpy(sn_tab[sn_n], s);
+    return (uint16_t)sn_n++;
+}
+
+const char *doc_sname(int id) { return id > 0 && id < sn_n ? sn_tab[id] : ""; }
+
+const char *doc_sty_name(int st)
+{
+    static const char *const n[ST_USER] = { "Normal", "No Spacing", "Title", "Heading 1", "Heading 2", "Heading 3",
+                                            "Heading 4", "Heading 5", "Heading 6", "Subtitle", "Quote", "List Paragraph" };
+    return st < 0 || st >= ST_NUM ? "" : st < ST_USER ? n[st] : doc_sname(doc_sty[st].name);
+}
+
+int doc_style_find(const char *s)
+{
+    int i;
+    for (i = 0; s && *s && i < ST_NUM; i++)
+        if (doc_sty_name(i)[0] && same_name(doc_sty_name(i), s))
+            return i;
+    return -1;
+}
+
 /* ================= Absatz ================= */
 void para_copy_fmt(Para *dst, const Para *src)
 {
@@ -237,6 +342,42 @@ void para_copy_fmt(Para *dst, const Para *src)
     dst->bdr = src->bdr;
     dst->shd = src->shd;
     dst->keep = src->keep;
+    dst->lex = src->lex;
+    dst->tabs = src->tabs;
+    dst->nfmt = src->nfmt;
+    dst->nstart = src->nstart;
+    dst->rht = src->rht;
+    dst->tfl = src->tfl;
+}
+
+/* Absatzformat der Vorlage als Anfangswert */
+static void para_sty_init(Para *p)
+{
+    const StyDef *s = &doc_sty[p->style < ST_NUM ? p->style : 0];
+    p->align = s->align;
+    p->lsp = s->lsp;
+    p->lex = s->lex;
+    p->keep = s->keep;
+    p->lind = s->lind;
+    p->rind = s->rind;
+    p->find = s->find;
+    p->tabs = s->tabs;
+}
+
+/* andere Vorlage: was dem alten Vorlagenwert entspricht, wechselt mit; direktes Format bleibt */
+static void para_restyle(Para *p, int st)
+{
+    const StyDef *a = &doc_sty[p->style < ST_NUM ? p->style : 0], *b = &doc_sty[st <= ST_NUM ? st : 0];
+    if (p->align == a->align) p->align = b->align;
+    if (p->lsp == a->lsp && p->lex == a->lex) p->lsp = b->lsp, p->lex = b->lex;
+    p->keep = (p->keep & ~a->keep) | b->keep;
+    if (!p->list) {
+        if (p->lind == a->lind) p->lind = b->lind;
+        if (p->find == a->find) p->find = b->find;
+    }
+    if (p->rind == a->rind) p->rind = b->rind;
+    if (p->tabs == a->tabs) p->tabs = b->tabs;
+    p->style = (uint8_t)st;
 }
 
 static int para_room(Para *p, int32_t need)
@@ -266,6 +407,7 @@ Para *para_new(const wch *t, const uint16_t *a, int32_t n, int style)
         return NULL;
     p->style = style;
     p->sb = p->sa = -1;
+    para_sty_init(p);
     if (!para_room(p, n > 0 ? n : 1)) {
         para_free(p);
         return NULL;
@@ -374,6 +516,7 @@ static void undo_free(Undo *u)
     for (i = 0; i < u->n_old; i++)
         para_free(u->old[i]);
     free(u->old);
+    free(u->sty);
     free(u);
 }
 
@@ -744,6 +887,13 @@ static int undo_swap(Doc *d, Undo *u, Pos caret)
     t = u->n_old;
     u->n_old = u->n_new;
     u->n_new = t;
+    if (u->sty) {                           /* Vorlagen gehoeren zum Schritt */
+        StyDef tmp[ST_NUM];
+        memcpy(tmp, doc_sty, sizeof(tmp));
+        memcpy(doc_sty, u->sty, sizeof(tmp));
+        memcpy(u->sty, tmp, sizeof(tmp));
+        doc_sty_gen++;
+    }
     d->caret = d->anchor = caret;
     d->pend_valid = 0;
     d->undo_break = 1;
@@ -1135,10 +1285,11 @@ int doc_enter(Doc *d)
     para_copy_fmt(n[0], p);
     para_copy_fmt(n[1], p);
     n[0]->pbb = p->pbb;
+    n[1]->nstart = 0;                   /* "Beginnen bei" gilt nur fuer den ersten */
     /* nach Ueberschrift/Titel geht es mit Standard weiter (wie Word) */
-    if (p->style != ST_NORMAL && p->style != ST_NOSPACING && c.o == p->len) {
-        n[1]->style = ST_NORMAL;
-        n[1]->align = AL_LEFT;
+    if ((ST_IS_DISPLAY(p->style) || p->style == ST_SUBTITLE || p->style == ST_QUOTE) && c.o == p->len) {
+        para_restyle(n[1], ST_NORMAL);
+        n[1]->align = doc_sty[ST_NORMAL].align;
     }
     if (c.o == 0 && p->len)         /* Enter am Anfang: leerer Absatz davor */
         n[0]->style = p->style;
@@ -1276,6 +1427,12 @@ int doc_insert_frag(Doc *d, const Frag *f)
         if (!neu[i])
             goto fail;
     for (i = 1; i < n; i++) {           /* alles landet in der Zelle der Schreibmarke bzw. ausserhalb */
+        if (cur->tbl || neu[i]->tbl)
+            neu[i]->bdr = cur->tbl ? cur->bdr : 0;
+        neu[i]->rht = cur->rht;
+        neu[i]->tfl = cur->tfl;
+        if (neu[i]->style >= ST_USER && !doc_sty[neu[i]->style].name)
+            neu[i]->style = ST_NORMAL;  /* Vorlage eines anderen Dokuments */
         neu[i]->tbl = cur->tbl;
         neu[i]->row = cur->row;
         neu[i]->col = cur->col;
@@ -1379,23 +1536,211 @@ static uint16_t fmt_apply(uint16_t id, int op, uint32_t arg, int style_pt)
     return fmt_id(&f);
 }
 
-/* Abstand vor/nach der Vorlage in Twips (wie Word 2016: Standard 0/8 pt) */
+/* ---- Formatvorlagen ---- */
+StyDef doc_sty[ST_NUM + 1];             /* letzter Platz: Hilfsplatz fuer doc_style_set */
+int    doc_sty_gen;
+
+/* Standard wie Word 2016: Groesse, Abstand vor/nach (Normal 0/8 pt) */
+void doc_sty_defaults(StyDef *t)
+{
+    static const uint8_t pt[ST_USER] = { 11, 11, 28, 16, 13, 12, 11, 11, 11, 14, 11, 11 };
+    static const int16_t sb[ST_USER] = { 0, 0, 0, 360, 160, 160, 80, 80, 40, 0, 160, 0 };
+    static const int16_t sa[ST_USER] = { 160, 0, 160, 80, 40, 40, 40, 40, 0, 160, 160, 160 };
+    int i;
+    memset(t, 0, sizeof(StyDef) * ST_NUM);
+    for (i = 0; i < ST_USER; i++) {
+        t[i].pt = pt[i];
+        t[i].sb = sb[i];
+        t[i].sa = sa[i];
+    }
+    t[ST_HEAD4].fl = t[ST_HEAD6].fl = t[ST_QUOTE].fl = SF_ITALIC;
+    t[ST_HEAD6].color = t[ST_SUBTITLE].color = 0x01595959;
+    t[ST_QUOTE].color = 0x01404040;
+    t[ST_QUOTE].align = AL_CENTER;
+    t[ST_LISTPARA].lind = 720;
+    t[ST_LISTPARA].keep = KP_CTX;
+}
+
+void doc_sty_reset(void)
+{
+    doc_sty_defaults(doc_sty);
+    doc_sty_gen++;
+}
+
+void doc_sty_load(const StyDef *t)
+{
+    memcpy(doc_sty, t, sizeof(StyDef) * ST_NUM);
+    doc_sty_gen++;
+}
+
+static void sty_init(void)
+{
+    if (!doc_sty[0].pt)                     /* vor dem ersten Dokument */
+        doc_sty_reset();
+}
+
 int doc_style_sb(int style)
 {
-    static const int16_t sb[ST_NUM] = { 0, 0, 0, 360, 160, 160 };
-    return sb[style < ST_NUM ? style : 0];
+    sty_init();
+    return doc_sty[style < ST_NUM ? style : 0].sb;
 }
 
 int doc_style_sa(int style)
 {
-    static const int16_t sa[ST_NUM] = { 160, 0, 160, 80, 40, 40 };
-    return sa[style < ST_NUM ? style : 0];
+    sty_init();
+    return doc_sty[style < ST_NUM ? style : 0].sa;
 }
 
 int doc_style_pt(int style)
 {
-    static const uint8_t pt[ST_NUM] = { 11, 11, 28, 16, 13, 12 };
-    return pt[style < ST_NUM ? style : 0];
+    sty_init();
+    return doc_sty[style < ST_NUM ? style : 0].pt;
+}
+
+/* direktes Format, das die Vorlage jetzt selbst liefert, entfernen */
+static uint16_t sty_strip(uint16_t id, const StyDef *s)
+{
+    Fmt f = *fmt_get(id);
+    if (f.size && f.size == s->pt) f.size = 0;
+    if (f.face && f.face == s->face) f.face = 0;
+    if (f.color && f.color == s->color) f.color = 0;
+    if (s->fl & SF_BOLD) f.flags &= ~A_BOLD;
+    if (s->fl & SF_ITALIC) f.flags &= ~A_ITALIC;
+    return fmt_id(&f);
+}
+
+/* Vorlage st aendern: ein Undo-Schritt ueber das ganze Dokument (die Tabelle wird mit
+   getauscht); in Absaetzen dieser Vorlage faellt Gleichlautendes weg */
+int doc_style_set(Doc *d, int st, const StyDef *nd)
+{
+    StyDef *old;
+    int32_t i, j;
+    if (st < 0 || st >= ST_NUM || !nd)
+        return 0;
+    sty_init();
+    if (!memcmp(&doc_sty[st], nd, sizeof(StyDef)))
+        return 0;
+    if (!(old = malloc(sizeof(StyDef) * ST_NUM)))
+        return 0;
+    memcpy(old, doc_sty, sizeof(StyDef) * ST_NUM);
+    if (!undo_push(d, 0, d->n, K_EDIT) || !cur_undo) {
+        free(old);
+        return 0;
+    }
+    cur_undo->sty = old;
+    doc_sty[st] = *nd;
+    doc_sty_gen++;
+    for (i = 0; i < d->n; i++) {
+        Para *p = d->p[i];
+        if (p->style != st)
+            continue;
+        for (j = 0; j < p->len; j++)
+            p->a[j] = sty_strip(p->a[j], nd);
+        if (p->sb == nd->sb) p->sb = -1;
+        if (p->sa == nd->sa) p->sa = -1;
+        doc_sty[st] = old[st];                  /* Absatzformat: alter Vorlagenwert -> neuer */
+        doc_sty[ST_NUM] = *nd;
+        para_restyle(p, ST_NUM);
+        p->style = (uint8_t)st;
+        doc_sty[st] = *nd;
+    }
+    for (i = 0; i < d->n; i++)
+        d->p[i]->nl = 0;
+    d->pend_valid = 0;
+    set_chg(d, 0, d->n, d->n);
+    undo_commit(d, d->n, K_EDIT);
+    return 1;
+}
+
+/* neue Vorlage mit nd->name anlegen und den markierten Absaetzen zuweisen (ein Undo-Schritt);
+   direktes Format, das die Vorlage liefert, faellt weg */
+int doc_style_delete(Doc *d, int st)
+{
+    StyDef *old;
+    int32_t i;
+    if (st < ST_USER || st >= ST_NUM || !doc_sty[st].name || !(old = malloc(sizeof(StyDef) * ST_NUM)))
+        return 0;
+    memcpy(old, doc_sty, sizeof(StyDef) * ST_NUM);
+    if (!undo_push(d, 0, d->n, K_EDIT) || !cur_undo) {
+        free(old);
+        return 0;
+    }
+    cur_undo->sty = old;
+    for (i = 0; i < d->n; i++) {
+        if (d->p[i]->style == st)
+            para_restyle(d->p[i], ST_NORMAL);
+        d->p[i]->nl = 0;
+    }
+    memset(&doc_sty[st], 0, sizeof(StyDef));
+    doc_sty_gen++;
+    d->pend_valid = 0;
+    set_chg(d, 0, d->n, d->n);
+    undo_commit(d, d->n, K_EDIT);
+    return 1;
+}
+int doc_style_new(Doc *d, const StyDef *nd)
+{
+    StyDef *old;
+    Pos a, b;
+    int32_t i, j;
+    int st;
+    if (!nd || !nd->name || doc_style_find(doc_sname(nd->name)) >= 0)
+        return 0;
+    sty_init();
+    for (st = ST_USER; st < ST_NUM && doc_sty[st].name; st++)
+        ;
+    if (st == ST_NUM || !(old = malloc(sizeof(StyDef) * ST_NUM)))
+        return 0;
+    memcpy(old, doc_sty, sizeof(StyDef) * ST_NUM);
+    if (!para_range_begin(d, &a, &b) || !cur_undo) {
+        free(old);
+        return 0;
+    }
+    cur_undo->sty = old;
+    doc_sty[st] = *nd;
+    doc_sty_gen++;
+    for (i = a.p; i <= b.p; i++) {
+        Para *p = d->p[i];
+        for (j = 0; j < p->len; j++)
+            p->a[j] = sty_strip(p->a[j], nd);
+        para_restyle(p, st);
+        if (p->sb == nd->sb) p->sb = -1;
+        if (p->sa == nd->sa) p->sa = -1;
+    }
+    d->pend_valid = 0;
+    para_range_end(d, a, b);
+    return 1;
+}
+
+/* f stammt aus einem Dokument mit den Vorlagen t: eigene Vorlagen ueber den Namen zuordnen,
+   fehlende hier anlegen */
+void doc_sty_import(Frag *f, const StyDef *t)
+{
+    int map[ST_NUM], s;
+    int32_t i;
+    sty_init();
+    for (s = 0; s < ST_NUM; s++)
+        map[s] = s < ST_USER ? s : -1;
+    for (i = 0; i < f->n; i++) {
+        s = f->p[i]->style;
+        if (s < ST_USER || s >= ST_NUM)
+            continue;
+        if (map[s] < 0) {
+            int k = t[s].name ? doc_style_find(doc_sname(t[s].name)) : ST_NORMAL;
+            if (k < 0) {
+                for (k = ST_USER; k < ST_NUM && doc_sty[k].name; k++)
+                    ;
+                if (k == ST_NUM)
+                    k = ST_NORMAL;
+                else {
+                    doc_sty[k] = t[s];
+                    doc_sty_gen++;
+                }
+            }
+            map[s] = k;
+        }
+        f->p[i]->style = (uint8_t)map[s];
+    }
 }
 
 static int fmt_change(Doc *d, int op, uint32_t arg)
@@ -1460,14 +1805,21 @@ int doc_set_border(Doc *d, int bits, int mode)
     Pos a, b;
     int32_t i;
     int on = 1;
-    if (!para_range_begin(d, &a, &b))
+    doc_sel(d, &a, &b);
+    while (a.p > 0 && d->p[a.p]->tbl && same_cell(d->p[a.p - 1], d->p[a.p]))    /* ganze Zellen */
+        a.p--;
+    while (b.p < d->n - 1 && d->p[b.p]->tbl && same_cell(d->p[b.p + 1], d->p[b.p]))
+        b.p++;
+    if (!undo_push(d, a.p, b.p - a.p + 1, K_EDIT))
         return 0;
     if (mode)                           /* umschalten: aus, wenn alle sie schon haben */
         for (i = a.p; i <= b.p; i++)
-            if ((d->p[i]->bdr & bits) != bits) { on = 0; break; }
-    for (i = a.p; i <= b.p; i++)
-        if (!d->p[i]->tbl)
-            d->p[i]->bdr = !mode ? bits : on ? d->p[i]->bdr & ~bits : d->p[i]->bdr | bits;
+            if (((d->p[i]->bdr ^ (d->p[i]->tbl ? BD_BOX : 0)) & bits) != bits) { on = 0; break; }
+    for (i = a.p; i <= b.p; i++) {
+        int inv = d->p[i]->tbl ? BD_BOX : 0, v = d->p[i]->bdr ^ inv;    /* Zellen: Bits der fehlenden Linien */
+        v = !mode ? bits : on ? v & ~bits : v | bits;
+        d->p[i]->bdr = v ^ inv;
+    }
     para_range_end(d, a, b);
     return 1;
 }
@@ -1539,13 +1891,13 @@ int doc_clear_format(Doc *d)
             for (j = i == a.p ? a.o : 0; j < (i == b.p ? b.o : p->len); j++)
                 p->a[j] = 0;
         p->style = ST_NORMAL;
-        p->align = AL_LEFT;
+        para_sty_init(p);
         p->list = LI_NONE;
         p->level = 0;
-        p->lind = p->rind = p->find = 0;
+        p->nfmt = 0;
+        p->nstart = 0;
         p->sb = p->sa = -1;
-        p->lsp = 0;
-        p->bdr = 0;
+        if (!p->tbl) p->bdr = 0;
         p->shd = 0;
     }
     if (!sel) {
@@ -1581,6 +1933,10 @@ int doc_paint_format(Doc *d, uint16_t attr, const Para *src)
             p->sb = src->sb;
             p->sa = src->sa;
             p->lsp = src->lsp;
+            p->lex = src->lex;
+            p->tabs = src->tabs;
+            p->nfmt = src->nfmt;
+            p->keep = src->keep;
         }
     }
     para_range_end(d, a, b);
@@ -1649,9 +2005,18 @@ int doc_set_list(Doc *d, int type)
     if (!para_range_begin(d, &a, &b))
         return 0;
     for (i = a.p; i <= b.p; i++) {
-        d->p[i]->list = all ? LI_NONE : type;
+        Para *p = d->p[i], *v = i > 0 ? d->p[i - 1] : NULL;
+        p->list = all ? LI_NONE : type;
+        p->nstart = 0;
+        p->nfmt = 0;
+        p->find = p->find < 0 || !all ? 0 : p->find;    /* haengend ist in Listen der Abstand des Zeichens */
         if (all)
-            d->p[i]->level = 0;
+            p->level = 0;
+        else if (v && v->list == type && v->level == p->level) {    /* Liste geht weiter: gleiches Format */
+            p->nfmt = v->nfmt;
+            p->find = v->find;
+            p->lind = v->lind;
+        }
     }
     para_range_end(d, a, b);
     return 1;
@@ -1663,14 +2028,19 @@ int doc_autolist(Doc *d)
 {
     Pos c = d->caret;
     Para *p = d->p[c.p];
-    int type, k;
+    int type, k, nf = 0;
     if (p->list || doc_has_sel(d))
         return 0;
     if (c.o == 2 && (p->t[0] == '*' || p->t[0] == '-') && p->t[1] == ' ')
         type = LI_BULLET, k = 2;
-    else if (c.o == 3 && p->t[0] == '1' && (p->t[1] == '.' || p->t[1] == ')') && p->t[2] == ' ')
+    else if (c.o == 3 && (p->t[1] == '.' || p->t[1] == ')') && p->t[2] == ' ' &&
+             (p->t[0] == '1' || p->t[0] == 'a' || p->t[0] == 'A' || p->t[0] == 'i' || p->t[0] == 'I')) {
         type = LI_NUMBER, k = 3;
-    else
+        nf = p->t[0] == '1' ? NF_DEC : p->t[0] == 'a' ? NF_LALPHA : p->t[0] == 'A' ? NF_UALPHA :
+             p->t[0] == 'i' ? NF_LROMAN : NF_UROMAN;
+        if (p->t[1] == ')') nf |= NF_PAREN;
+        else if (nf == NF_DEC) nf = 0;
+    } else
         return 0;
     doc_break_undo(d);
     if (!undo_push(d, c.p, 1, K_EDIT))
@@ -1680,12 +2050,218 @@ int doc_autolist(Doc *d)
     p->len -= k;
     p->list = type;
     p->level = 0;
+    p->nfmt = nf;
+    p->nstart = 0;
+    if (p->find) p->find = 0;
     p->nl = 0;
     d->caret.o = 0;
     d->anchor = d->caret;
     set_chg(d, c.p, 1, 1);
     undo_commit(d, 1, K_EDIT);
     d->modified = 1;
+    return 1;
+}
+
+/* zusammenhaengende Listenabsaetze um den Bereich a..b */
+static void list_block(Doc *d, int32_t *a, int32_t *b)
+{
+    while (*a > 0 && d->p[*a - 1]->list && same_cell(d->p[*a - 1], d->p[*a]))
+        (*a)--;
+    while (*b < d->n - 1 && d->p[*b + 1]->list && same_cell(d->p[*b + 1], d->p[*b]))
+        (*b)++;
+}
+
+/* Listenformat waehlen: in einer Liste gilt es fuer die ganze Liste auf dieser Ebene
+   (Gliederung 1.1 und Automatik: alle Ebenen), sonst wird die Auswahl zur Liste */
+int doc_set_listfmt(Doc *d, int type, int nfmt)
+{
+    Pos a, b;
+    int32_t i;
+    int lv, in, all = type == LI_NUMBER && (!nfmt || (nfmt & NF_LEGAL));
+    doc_sel(d, &a, &b);
+    lv = d->p[a.p]->level;
+    in = d->p[a.p]->list == type;
+    if (in)
+        list_block(d, &a.p, &b.p);
+    if (!undo_push(d, a.p, b.p - a.p + 1, K_EDIT))
+        return 0;
+    for (i = a.p; i <= b.p; i++) {
+        Para *p = d->p[i];
+        if (!in) {
+            if (!p->list && p->find) p->find = 0;
+            p->list = type;
+            p->nstart = 0;
+            p->nfmt = nfmt;
+        } else if (p->list == type) {
+            if (all || p->level == lv)
+                p->nfmt = nfmt;
+            else if (type == LI_NUMBER && (p->nfmt & NF_LEGAL))
+                p->nfmt = 0;                /* Gliederung aufgegeben */
+        }
+    }
+    para_range_end(d, a, b);
+    return 1;
+}
+
+int doc_set_nstart(Doc *d, int nstart)
+{
+    Pos a, b;
+    doc_sel(d, &a, &b);
+    if (d->p[a.p]->list != LI_NUMBER || !undo_push(d, a.p, 1, K_EDIT))
+        return 0;
+    d->p[a.p]->nstart = (uint16_t)nstart;
+    para_range_end(d, a, a);
+    return 1;
+}
+
+/* Nummer von p[i]: Zaehler je Ebene, ein Absatz ohne Liste beendet sie. Die Nummern davor
+   (->num) muessen stimmen, wenn der Absatz eine fruehere Liste fortsetzt */
+void para_count(Para *const *ps, int32_t i, int32_t *cnt)
+{
+    Para *p = ps[i];
+    int32_t j;
+    int k;
+    if (!p->list) {
+        memset(cnt, 0, LI_LEVELS * sizeof(*cnt));
+        p->num = 0;
+        return;
+    }
+    if (p->list == LI_NUMBER && p->nstart == NS_CONT) {
+        k = p->level;
+        for (j = i - 1; j >= 0 && k >= 0; j--)
+            if (ps[j]->list == LI_NUMBER && ps[j]->level <= k) {
+                cnt[ps[j]->level] = ps[j]->num;
+                k = ps[j]->level - 1;
+            }
+    }
+    for (k = p->level + 1; k < LI_LEVELS; k++)
+        cnt[k] = 0;
+    if (p->list == LI_NUMBER) {
+        if (p->nstart && p->nstart != NS_CONT)
+            cnt[p->level] = p->nstart - 1;
+        else
+            cnt[p->level]++;
+    }
+    p->num = cnt[p->level];
+}
+
+void doc_marker(Para *const *ps, int32_t i, char *o)
+{
+    static const char *const bul[5] = { "\xE2\x80\xA2", "o", "\xE2\x96\xAA", "\xE2\x80\x93", "\xC2\xBB" };
+    static const uint8_t kinds[3] = { NF_DEC, NF_LALPHA, NF_LROMAN };
+    static const uint8_t pf[6] = { PF_DEC, PF_DEC, PF_LALPHA, PF_UALPHA, PF_LROMAN, PF_UROMAN };   /* NF_* -> PF_* */
+    const Para *p = ps[i];
+    int f = p->nfmt, k = NF_KIND(f);
+    o[0] = 0;
+    if (p->list == LI_BULLET) {
+        strcpy(o, bul[k >= 1 && k <= 5 ? k - 1 : p->level % 3]);
+        return;
+    }
+    if (p->list != LI_NUMBER)
+        return;
+    if (!k)
+        k = f & NF_LEGAL ? NF_DEC : kinds[p->level % 3];
+    if (NF_SUF(f) == NF_PAREN2)
+        strcpy(o, "(");
+    if ((f & NF_LEGAL) && p->level > 0) {   /* Nummern der oberen Ebenen davor */
+        int32_t up[LI_LEVELS], j;
+        int l = p->level - 1, m;
+        for (m = 0; m <= l; m++)
+            up[m] = 1;
+        for (j = i - 1; j >= 0 && l >= 0; j--)
+            if (ps[j]->list == LI_NUMBER && ps[j]->level <= l) {
+                up[ps[j]->level] = ps[j]->num;
+                l = ps[j]->level - 1;
+            }
+        for (m = 0; m < p->level; m++) {
+            doc_num_str(PF_DEC, up[m], o + strlen(o));
+            strcat(o, ".");
+            if (strlen(o) > 40)
+                break;
+        }
+    }
+    doc_num_str(pf[k <= NF_UROMAN ? k : NF_DEC], p->num, o + strlen(o));
+    if (NF_SUF(f) == NF_DOT)
+        strcat(o, ".");
+    else if (NF_SUF(f) != NF_PLAIN)
+        strcat(o, ")");
+}
+
+/* markierte Absaetze mit dem Nachbarn darueber (dir < 0) oder darunter tauschen; in Tabellen
+   die Zeile, eine Nachbartabelle zaehlt als Ganzes */
+int doc_move_paras(Doc *d, int dir)
+{
+    Pos a, b;
+    int32_t s, e, ns, ne, t0, t1, i, k, n, dl;
+    int r0 = 0, rn = 0, intbl;
+    Frag f;
+    doc_sel(d, &a, &b);
+    if (b.p > a.p && b.o == 0)
+        b.p--;
+    s = a.p;
+    e = b.p;
+    intbl = d->p[s]->tbl != 0;
+    if (intbl) {
+        if (!doc_table_bounds(d, s, &t0, &t1) || e > t1)
+            return 0;
+        while (s > t0 && d->p[s - 1]->row == d->p[s]->row) s--;
+        while (e < t1 && d->p[e + 1]->row == d->p[e]->row) e++;
+        if (dir < 0) {
+            if (s == t0) return 0;
+            for (ne = ns = s - 1; ns > t0 && d->p[ns - 1]->row == d->p[ne]->row; ns--)
+                ;
+        } else {
+            if (e == t1) return 0;
+            for (ns = ne = e + 1; ne < t1 && d->p[ne + 1]->row == d->p[ns]->row; ne++)
+                ;
+        }
+        r0 = d->p[dir < 0 ? ns : s]->row;
+    } else {
+        for (i = s; i <= e; i++)
+            if (d->p[i]->tbl && (!doc_table_bounds(d, i, &t0, &t1) || t1 > e))
+                return 0;
+        ns = ne = dir < 0 ? s - 1 : e + 1;
+        if (ns < 0 || ns >= d->n)
+            return 0;
+        if (d->p[ns]->tbl)
+            doc_table_bounds(d, ns, &ns, &ne);
+    }
+    k = dir < 0 ? ns : s;               /* Anfang des Bereichs, dann Laenge */
+    n = (e - s + 1) + (ne - ns + 1);
+    if (!(f.p = malloc(n * sizeof(Para *))))
+        return 0;
+    f.n = 0;
+    if (dir > 0)
+        for (i = ns; i <= ne; i++) f.p[f.n++] = d->p[i];
+    for (i = s; i <= e; i++) f.p[f.n++] = d->p[i];
+    if (dir < 0)
+        for (i = ns; i <= ne; i++) f.p[f.n++] = d->p[i];
+    dl = dir < 0 ? -(ne - ns + 1) : ne - ns + 1;
+    a = d->anchor;
+    b = d->caret;
+    if (!doc_replace_paras(d, k, n, &f)) {
+        free(f.p);
+        return 0;
+    }
+    free(f.p);
+    if (intbl) {                        /* Zeilen neu numerieren */
+        int prev = d->p[k]->row;
+        for (i = k; i < k + n; i++) {
+            if (d->p[i]->row != prev) {
+                prev = d->p[i]->row;
+                rn++;
+            }
+            d->p[i]->row = r0 + rn;
+        }
+    }
+    a.p += dl;
+    b.p += dl;
+    if (a.p >= d->n) a.p = d->n - 1, a.o = d->p[a.p]->len;
+    if (b.p >= d->n) b.p = d->n - 1, b.o = d->p[b.p]->len;
+    d->anchor = a;
+    d->caret = b;
+    if (d->nundo)
+        d->undo[d->nundo - 1]->c_after = b;
     return 1;
 }
 
@@ -1714,7 +2290,7 @@ int doc_set_style(Doc *d, int style)
     if (!para_range_begin(d, &a, &b))
         return 0;
     for (i = a.p; i <= b.p; i++)
-        d->p[i]->style = style;
+        para_restyle(d->p[i], style);
     para_range_end(d, a, b);
     return 1;
 }
@@ -1745,7 +2321,9 @@ int doc_set_pf(Doc *d, int field, int v)
         case PF_FIND: p->find = v; break;
         case PF_SB:   p->sb = v; break;
         case PF_SA:   p->sa = v; break;
-        case PF_LSP:  p->lsp = v; break;
+        case PF_LSP:  p->lsp = v; p->lex = 0; break;
+        case PF_LEX:  p->lex = v; break;
+        case PF_TABS: p->tabs = v; break;
         case PF_PBB:  p->pbb = v; break;
         case PF_KEEP: p->keep = v; break;
         }
@@ -1843,10 +2421,17 @@ int doc_table_bounds(Doc *d, int32_t p, int32_t *t0, int32_t *t1)
     return 1;
 }
 
-static Para *cell_para(int row, int col, int cx, int cw)
+/* leere Zelle; Rahmen, Hoehe und Ausrichtung wie in like */
+static Para *cell_para(int row, int col, int cx, int cw, const Para *like)
 {
     Para *q = para_new(NULL, NULL, 0, ST_NORMAL);
     if (q) {
+        q->lsp = 0;
+        if (like) {
+            q->bdr = like->bdr;
+            q->rht = like->rht;
+            q->tfl = like->tfl & (TF_CENTER | TF_BOTTOM);
+        }
         q->tbl = 1;
         q->row = row;
         q->col = col;
@@ -1888,7 +2473,7 @@ int doc_insert_table(Doc *d, int rows, int cols)
     for (r = 0; r < rows; r++)
         for (cc = 0; cc < cols; cc++, k++) {
             int x0 = w * cc / cols, x1 = w * (cc + 1) / cols;
-            neu[k] = cell_para(r, cc, cur->lind + x0, x1 - x0);
+            neu[k] = cell_para(r, cc, cur->lind + x0, x1 - x0, NULL);
             if (neu[k] && k == 0)
                 neu[k]->pbb = cur->pbb;
         }
@@ -2006,7 +2591,7 @@ int doc_table_op(Doc *d, int op)
                 int rr = row[0].row + (k == 0 && emit_new_row ? 0 : shift);
                 for (j = 0; j < nr; j++) {
                     if ((k == 0 && emit_new_row) || row[j].n == 0) {   /* neue, leere Zelle */
-                        out[nout++] = cell_para(rr, row[j].col, row[j].cx, row[j].cw);
+                        out[nout++] = cell_para(rr, row[j].col, row[j].cx, row[j].cw, d->p[row[j].s]);
                         continue;
                     }
                     for (i = row[j].s; i < row[j].s + row[j].n; i++) {
@@ -2028,7 +2613,7 @@ int doc_table_op(Doc *d, int op)
             if (op == TB_ROW_BELOW && row[0].row == crow) {
                 shift = 1;
                 for (j = 0; j < nr; j++)
-                    out[nout++] = cell_para(row[0].row + 1, row[j].col, row[j].cx, row[j].cw);
+                    out[nout++] = cell_para(row[0].row + 1, row[j].col, row[j].cx, row[j].cw, d->p[row[j].s]);
             }
             i = r0;
         }
@@ -2074,6 +2659,208 @@ fail:
     free(out);
     free(tc);
     return 0;
+}
+
+/* Bereich neu [t0..t1] ersetzen: out gehoert danach dem Dokument */
+static int tbl_replace(Doc *d, int32_t t0, int32_t t1, Para **out, int32_t nout, int32_t caret)
+{
+    int32_t i;
+    for (i = 0; i < nout && out[i]; i++)
+        ;
+    if (i < nout || !undo_push(d, t0, t1 - t0 + 1, K_EDIT) || !splice(d, t0, t1 - t0 + 1, out, nout, NULL)) {
+        for (i = 0; i < nout; i++)
+            para_free(out[i]);
+        return 0;
+    }
+    set_chg(d, t0, t1 - t0 + 1, nout);
+    d->caret.p = caret < d->n ? caret : d->n - 1;
+    d->caret.o = 0;
+    d->anchor = d->caret;
+    d->pend_valid = 0;
+    undo_commit(d, nout, K_EDIT);
+    return 1;
+}
+
+/* markierte Zellen (Rechteck zwischen Anfang und Ende der Auswahl) verbinden. In jeder Zeile
+   waechst die erste Zelle ueber die anderen; untereinander bleiben die unteren Zellen als
+   leere, verbundene Zellen (TF_VM) stehen. Der Inhalt kommt in die Zelle oben links */
+int doc_table_merge(Doc *d)
+{
+    Pos a, b;
+    int32_t t0, t1, i, j, nout = 0, at = 0;
+    int r0, r1, x0, x1, r, gone = 0, first, ok, cells = 0;
+    Para **out;
+    doc_sel(d, &a, &b);
+    if (!doc_table_bounds(d, a.p, &t0, &t1) || b.p > t1)
+        return 0;
+    r0 = d->p[a.p]->row;
+    r1 = d->p[b.p]->row;
+    x0 = d->p[a.p]->cx < d->p[b.p]->cx ? d->p[a.p]->cx : d->p[b.p]->cx;
+    x1 = d->p[a.p]->cx + d->p[a.p]->cw;
+    if (d->p[b.p]->cx + d->p[b.p]->cw > x1)
+        x1 = d->p[b.p]->cx + d->p[b.p]->cw;
+#define IN_SEL(q) ((q)->row >= r0 && (q)->row <= r1 && (q)->cx >= x0 && (q)->cx + (q)->cw <= x1 + 8)
+    for (r = r0; r <= r1; r++) {        /* jede Zeile muss den Bereich genau fuellen */
+        int w = 0;
+        for (i = t0; i <= t1; i++)
+            if (d->p[i]->row == r && IN_SEL(d->p[i]) && (i == t0 || !same_cell(d->p[i - 1], d->p[i]))) {
+                w += d->p[i]->cw;
+                cells++;
+            }
+        if (w < x1 - x0 - 8 * cells)
+            return 0;
+    }
+    if (cells < 2 || !(out = calloc(t1 - t0 + 2, sizeof(Para *))))
+        return 0;
+    r = -1;
+    first = 0;
+    for (i = t0; i <= t1; i++) {
+        Para *p = d->p[i], *q;
+        if (p->row != r) {
+            r = p->row;
+            gone = 0;
+            first = 0;
+        }
+        if (!IN_SEL(p)) {
+            if ((q = out[nout++] = para_dup(p)))
+                q->col -= gone;
+            continue;
+        }
+        if (i > t0 && same_cell(d->p[i - 1], p))
+            continue;                   /* Zelle ist schon verarbeitet */
+        if (first++) {
+            gone++;
+            continue;
+        }
+        if (r == r0) {                  /* oben links: aller Text der Auswahl */
+            int32_t n0 = nout;
+            at = t0 + nout;
+            for (j = i; j <= t1; j++)
+                if (IN_SEL(d->p[j]) && d->p[j]->len)
+                    out[nout++] = para_dup(d->p[j]);
+            if (nout == n0)
+                out[nout++] = para_dup(p);
+            for (j = n0; j < nout; j++)
+                if ((q = out[j])) {
+                    q->row = r0;
+                    q->col = p->col;
+                    q->cx = x0;
+                    q->cw = x1 - x0;
+                    q->shd = p->shd;
+                    q->bdr = p->bdr;
+                    q->rht = p->rht;
+                    q->tfl = p->tfl;
+                }
+        } else {
+            q = out[nout++] = cell_para(r, p->col, x0, x1 - x0, p);
+            if (q) {
+                q->shd = d->p[a.p]->shd;
+                q->tfl |= TF_VM;
+            }
+        }
+    }
+#undef IN_SEL
+    ok = tbl_replace(d, t0, t1, out, nout, at);
+    free(out);
+    return ok;
+}
+
+/* Zelle an der Schreibmarke in cols Spalten teilen; ist sie nach unten verbunden, wird
+   zuerst dieser Verbund geloest */
+int doc_table_split(Doc *d, int cols)
+{
+    int32_t t0, t1, i, nout = 0, vm = 0;
+    Para *cur = d->p[d->caret.p], **out;
+    int row = cur->row, col = cur->col, cx = cur->cx, cw = cur->cw, k, ok, r;
+    if (!doc_table_bounds(d, d->caret.p, &t0, &t1))
+        return 0;
+    for (r = row, i = t0; i <= t1; i++)
+        if (d->p[i]->row == r + 1 && d->p[i]->cx == cx && (d->p[i]->tfl & TF_VM))
+            r++, vm++;
+    if (vm) {
+        if (!undo_push(d, t0, t1 - t0 + 1, K_EDIT))
+            return 0;
+        for (i = t0; i <= t1; i++) {
+            Para *p = d->p[i];
+            if (p->row > row && p->row <= r && p->cx == cx)
+                p->tfl &= ~TF_VM;
+            p->nl = 0;
+        }
+        set_chg(d, t0, t1 - t0 + 1, t1 - t0 + 1);
+        undo_commit(d, t1 - t0 + 1, K_EDIT);
+        return 1;
+    }
+    if (cols < 2 || cols > 20 || cw / cols < 200 || !(out = calloc(t1 - t0 + 1 + cols, sizeof(Para *))))
+        return 0;
+    for (i = t0; i <= t1; i++) {
+        Para *p = d->p[i], *q = para_dup(p);
+        out[nout++] = q;
+        if (!q || p->row != row || p->col < col)
+            continue;
+        if (p->col > col) {
+            q->col += cols - 1;
+            continue;
+        }
+        q->cw = cw / cols;
+        if (i == t1 || !same_cell(p, d->p[i + 1]))
+            for (k = 1; k < cols; k++)
+                out[nout++] = cell_para(row, col + k, cx + cw * k / cols, cw * (k + 1) / cols - cw * k / cols, p);
+    }
+    ok = tbl_replace(d, t0, t1, out, nout, d->caret.p);
+    free(out);
+    return ok;
+}
+
+int doc_table_prop(Doc *d, int what, int v)
+{
+    Pos a, b;
+    int32_t t0, t1, i;
+    int r0, r1;
+    doc_sel(d, &a, &b);
+    if (!doc_table_bounds(d, a.p, &t0, &t1))
+        return 0;
+    if (b.p > t1) b.p = t1;
+    r0 = d->p[a.p]->row;
+    r1 = d->p[b.p]->row;
+    if (!undo_push(d, t0, t1 - t0 + 1, K_EDIT))
+        return 0;
+    for (i = t0; i <= t1; i++) {
+        Para *p = d->p[i];
+        int in = (i >= a.p && i <= b.p) || same_cell(p, d->p[a.p]) || same_cell(p, d->p[b.p]);
+        p->nl = 0;
+        if (what == TP_BORDER)
+            p->bdr = v ? 0 : BD_BOX;
+        else if (what == TP_VALIGN && in)
+            p->tfl = (p->tfl & ~(TF_CENTER | TF_BOTTOM)) | v;
+        else if (what == TP_HEIGHT && p->row >= r0 && p->row <= r1)
+            p->rht = v;
+        else if (what == TP_HEAD) {     /* Kopfzeilen: von oben bis zur markierten Zeile */
+            if (p->row <= (v ? r1 : 0x7FFF))
+                p->tfl = v ? p->tfl | TF_HEAD : p->tfl & ~TF_HEAD;
+        }
+    }
+    set_chg(d, t0, t1 - t0 + 1, t1 - t0 + 1);
+    undo_commit(d, t1 - t0 + 1, K_EDIT);
+    return 1;
+}
+
+int doc_table_select(Doc *d, int what)
+{
+    int32_t t0, t1, s = d->caret.p, e = s;
+    if (!doc_table_bounds(d, s, &t0, &t1))
+        return 0;
+    if (what == TS_TABLE)
+        s = t0, e = t1;
+    else {
+        while (s > t0 && (what == TS_ROW ? d->p[s - 1]->row == d->p[e]->row : same_cell(d->p[s - 1], d->p[e]))) s--;
+        while (e < t1 && (what == TS_ROW ? d->p[e + 1]->row == d->p[s]->row : same_cell(d->p[e + 1], d->p[s]))) e++;
+    }
+    d->anchor.p = s;
+    d->anchor.o = 0;
+    d->caret.p = e;
+    d->caret.o = d->p[e]->len;
+    d->undo_break = 1;
+    return 1;
 }
 
 /* Tab: Inhalt der naechsten (vorigen) Zelle markieren, wie Word; in der letzten Zelle neue Zeile */
@@ -2276,6 +3063,7 @@ uint8_t *frag_to_bytes(const Frag *f, int enc, int32_t *len)
         Para *p = f->p[i];
         for (j = 0; j < p->len; j++) {
             wch c = p->t[j];
+            if (c == LBR) c = '\n';
             if (IS_IMG(c) || IS_MARK(c) || fmt_get(p->a[j])->rev == REV_DEL)  /* nur Endfassung, keine Verweise */
                 continue;
             if (enc == ENC_UTF8 && c >= 0x80) {
@@ -2353,6 +3141,8 @@ int doc_table_to_text(Doc *d)
             q->row = q->col = 0;
             q->cx = q->cw = 0;
             q->shd = 0;
+            q->bdr = q->tfl = 0;
+            q->rht = 0;
             q->sa = -1;
             f.p[f.n++] = q;
         } else {
@@ -2405,14 +3195,14 @@ int doc_text_to_table(Doc *d)
         for (c = 0; c < cols; c++) {
             int32_t e = s;
             int x0 = w * c / cols, x1 = w * (c + 1) / cols;
-            Para *q = cell_para(i - a.p, c, p->lind + x0, x1 - x0);
+            Para *q = cell_para(i - a.p, c, p->lind + x0, x1 - x0, NULL);
             if (!q)
                 goto fail;
             f.p[f.n++] = q;
             while (e < p->len && p->t[e] != '\t')
                 e++;
             if (s < p->len) {
-                q->style = p->style;
+                para_restyle(q, p->style);
                 q->align = p->align;
                 if (!para_ins(q, 0, p->t + s, p->a + s, e - s))
                     goto fail;
@@ -2469,16 +3259,20 @@ int doc_table_distribute(Doc *d)
 /* ---------- Seitenzahlen ---------- */
 void doc_page_str(const Doc *d, long n, char *out)
 {
+    doc_num_str(d->pgfmt, n - 1 + (d->pgstart > 0 ? d->pgstart : 1), out);
+}
+
+void doc_num_str(int pf, long v, char *out)
+{
     static const char *const rs[13] = { "m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i" };
     static const int rv[13] = { 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 };
-    long v = n - 1 + (d->pgstart > 0 ? d->pgstart : 1);
-    int k, up = d->pgfmt == PF_UROMAN || d->pgfmt == PF_UALPHA;
+    int k, up = pf == PF_UROMAN || pf == PF_UALPHA;
     char *o = out;
-    if (v < 1 || v > 3999 || d->pgfmt == PF_DEC) {
+    if (v < 1 || v > 3999 || pf == PF_DEC) {
         sprintf(out, "%ld", v);
         return;
     }
-    if (d->pgfmt == PF_LROMAN || d->pgfmt == PF_UROMAN) {
+    if (pf == PF_LROMAN || pf == PF_UROMAN) {
         for (k = 0; k < 13; k++)
             while (v >= rv[k] && o - out < 14) {
                 const char *q = rs[k];

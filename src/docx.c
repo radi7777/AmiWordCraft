@@ -31,11 +31,46 @@ typedef struct StyleDef {
     int  outline;           /* -1 */
     int  num, ilvl;         /* Liste aus der Vorlage, num 0 = keine */
     int  sz;                /* halbe Punkt, 0 = keiner */
+    int  b, i;              /* -1 nicht gesetzt, sonst 0/1 */
+    int  has_col, has_font; /* color bzw. rFonts vorhanden (auch "auto" bzw. nur Theme) */
+    uint32_t color;         /* 0x01RRGGBB, 0 = auto */
+    char font[48];          /* rFonts ascii/hAnsi, "" = Theme */
+    int  sb, sa;            /* Twips, -1 = keiner */
+    char name[48];
+    int  jc;                /* AL_*, -1 = keiner */
+    int  has_line, lsp, lex;
+    int  lind, rind, find;  /* NOIND = nicht gesetzt */
+    int  k_next, k_lines, k_ctx;    /* -1 nicht gesetzt */
+    int  has_tabs, tabs;    /* tabs: doc_tabs-Index */
+    int  custom, slot;      /* w:customStyle; eigene Vorlage ST_USER.., 0 = noch nicht angelegt */
 } StyleDef;
+#define NOIND 0x7FFFFFFF
 
-#define NSTY 160
-#define NABS 64
-#define NNUM 160
+#define NSTY 256
+#define NABS 128
+#define NNUM 512
+/* eine Ebene einer Liste aus numbering.xml */
+typedef struct NSim { int32_t cnt[LI_LEVELS]; uint8_t on[LI_LEVELS]; } NSim;
+
+/* naechste Nummer wie Word: ein Zaehler je abstractNum und Ebene. start: Anfangswerte der
+   w:num; so: w:startOverride je Ebene (-1 = keiner), wirkt beim ersten Absatz der w:num */
+static int32_t num_step(NSim *a, const int16_t *start, const int16_t *so, int first, int lvl)
+{
+    int k;
+    for (k = 0; first && k < LI_LEVELS; k++)
+        if (so[k] >= 0)
+            a->on[k] = 0;
+    for (k = 0; k <= lvl; k++)
+        if (!a->on[k]) {                /* uebersprungene Ebenen zeigen ihren Anfangswert */
+            a->cnt[k] = k < lvl ? start[k] : start[k] - 1;
+            a->on[k] = 1;
+        }
+    a->cnt[lvl]++;
+    for (k = lvl + 1; k < LI_LEVELS; k++)
+        a->on[k] = 0;
+    return a->cnt[lvl];
+}
+typedef struct NLvl { uint8_t type, nfmt, odd; int16_t start; int32_t left, hang; } NLvl;
 
 typedef struct R {
     Zip     *z;
@@ -47,9 +82,17 @@ typedef struct R {
     char     deffont[48];       /* Schrift aus docDefaults (gilt als "keine eigene") */
     char     tsid[16][48];      /* Tabellenvorlagen: Abstand danach aus ihrem pPr (-1 = keiner) */
     int      tssa[16], ntsty;
-    uint8_t  absfmt[NABS][LI_LEVELS];       /* LI_* je Ebene */
+    int      tslsp[16];         /* und Zeilenabstand (-1 = keiner) */
+    int      tsbd[16];          /* deren Rahmen: Bits TB_* */
+    char     tsbase[16][48];
+    StyDef   defpp;             /* pPrDefault */
+    NLvl     lv[NABS][LI_LEVELS];
     int      absid[NABS], nabs;
     int      numid[NNUM], numabs[NNUM], nnum;
+    int16_t  numso[NNUM][LI_LEVELS];        /* startOverride, -1 = keiner */
+    uint8_t  numused[NNUM];
+    NSim     wsim[NABS];                    /* Zaehler wie Word: je abstractNum */
+    int32_t  ocnt[LI_LEVELS];               /* Zaehler wie bei uns (para_count) */
     int      fn_docx[FN_MAX], fn_our[FN_MAX], nfn;  /* Fussnoten: DOCX-id -> unsere id */
     int      cm_docx[CM_MAX], cm_our[CM_MAX], ncm;  /* Kommentare ebenso */
     int      en_docx[FN_MAX], en_our[FN_MAX], nen;  /* Endnoten ebenso */
@@ -198,15 +241,86 @@ static int ival(const XTok *t, const char *wp, const char *attr, int def)
     return x > 1000000 ? 1000000 : x < -1000000 ? -1000000 : (int)x;
 }
 
+static int16_t clamp16(int v)
+{
+    return v < -32000 ? -32000 : v > 32000 ? 32000 : v;
+}
+
 static int style_from_name(const char *nm)
 {
     if (ieq(nm, "Normal")) return ST_NORMAL;
     if (ieq(nm, "No Spacing")) return ST_NOSPACING;
     if (ieq(nm, "Title")) return ST_TITLE;
-    if (ieq(nm, "heading 1")) return ST_HEAD1;
-    if (ieq(nm, "heading 2")) return ST_HEAD2;
-    if (!strncmp(nm, "heading ", 8) || !strncmp(nm, "Heading ", 8)) return ST_HEAD3;
+    if (ieq(nm, "Subtitle")) return ST_SUBTITLE;
+    if (ieq(nm, "Quote")) return ST_QUOTE;
+    if (ieq(nm, "List Paragraph")) return ST_LISTPARA;
+    if ((!strncmp(nm, "heading ", 8) || !strncmp(nm, "Heading ", 8)) && nm[8] >= '1' && nm[8] <= '9')
+        return ST_HEAD1 + (nm[8] > '6' ? 5 : nm[8] - '1');
     return -1;
+}
+
+/* w:tab in w:tabs: Tabstopp setzen bzw. (val="clear") aufheben */
+static void rd_tab(const XTok *t, const char *wp, TabSet *ts)
+{
+    const char *v = wval(t, wp, "val"), *ld = wval(t, wp, "leader");
+    int pos = ival(t, wp, "pos", 0);
+    if (!v || pos < -31000 || pos > 31000)
+        return;
+    if (!strcmp(v, "clear"))
+        doc_tabs_del(ts, pos);
+    else if (strcmp(v, "bar") && strcmp(v, "num"))
+        doc_tabs_put(ts, pos, !strcmp(v, "center") ? TA_CENTER : !strcmp(v, "right") || !strcmp(v, "end") ? TA_RIGHT :
+                     !strcmp(v, "decimal") ? TA_DEC : TA_LEFT,
+                     !ld ? TL_NONE : !strcmp(ld, "dot") || !strcmp(ld, "middleDot") ? TL_DOT :
+                     !strcmp(ld, "hyphen") ? TL_DASH : !strcmp(ld, "underscore") || !strcmp(ld, "heavy") ? TL_LINE : TL_NONE);
+}
+
+/* w:line/w:lineRule -> Prozent bzw. Twips (genau > 0, mindestens < 0); 0: kein Zeilenabstand angegeben */
+static int rd_line(const XTok *t, const char *wp, int *lsp, int *lex)
+{
+    const char *rule = wval(t, wp, "lineRule");
+    int v = ival(t, wp, "line", 0);
+    if (v <= 0)
+        return 0;
+    *lsp = *lex = 0;
+    if (!rule || !strcmp(rule, "auto")) {
+        v = (v * 100 + 120) / 240;
+        *lsp = v == 100 ? 0 : v > 255 ? 255 : v < 20 ? 20 : v;
+    } else {
+        if (v > 31000) v = 31000;
+        *lex = !strcmp(rule, "atLeast") ? -v : v;
+    }
+    return 1;
+}
+
+static int rd_jc(const char *v)
+{
+    return !v ? AL_LEFT : !strcmp(v, "center") ? AL_CENTER : !strcmp(v, "right") || !strcmp(v, "end") ? AL_RIGHT :
+           !strcmp(v, "both") || !strcmp(v, "distribute") ? AL_JUSTIFY : AL_LEFT;
+}
+
+/* w:ind: nur die angegebenen Werte aendern */
+static void rd_ind(const XTok *t, const char *wp, int *l, int *rr, int *f)
+{
+    if (wval(t, wp, "left") || wval(t, wp, "start")) *l = ival(t, wp, "left", ival(t, wp, "start", 0));
+    if (wval(t, wp, "right") || wval(t, wp, "end")) *rr = ival(t, wp, "right", ival(t, wp, "end", 0));
+    if (wval(t, wp, "hanging")) *f = -ival(t, wp, "hanging", 0);
+    else if (wval(t, wp, "firstLine")) *f = ival(t, wp, "firstLine", 0);
+}
+
+/* Rahmenlinien einer Tabelle */
+enum { TB_TOP = 1, TB_BOTTOM = 2, TB_LEFT = 4, TB_RIGHT = 8, TB_INH = 16, TB_INV = 32 };
+static int tb_bit(const char *n, const char *wp)
+{
+    return xml_is(n, wp, "top") ? TB_TOP : xml_is(n, wp, "bottom") ? TB_BOTTOM :
+           xml_is(n, wp, "left") || xml_is(n, wp, "start") ? TB_LEFT :
+           xml_is(n, wp, "right") || xml_is(n, wp, "end") ? TB_RIGHT :
+           xml_is(n, wp, "insideH") ? TB_INH : xml_is(n, wp, "insideV") ? TB_INV : 0;
+}
+static int bd_on(const XTok *t, const char *wp)
+{
+    const char *v = wval(t, wp, "val");
+    return v && strcmp(v, "none") && strcmp(v, "nil");
 }
 
 static void read_styles(R *r, const char *path, const char *wpre)
@@ -217,8 +331,10 @@ static void read_styles(R *r, const char *path, const char *wpre)
     Xml x;
     XTok t;
     StyleDef *cur = NULL;
-    int in_def_rpr = 0, in_rpr = 0, in_ppr = 0, tcur = -1;
+    int in_def_rpr = 0, in_def_ppr = 0, in_rpr = 0, in_ppr = 0, tcur = -1, in_tb = 0, sk = 0;
+    TabSet ts;
     if (!s) return;
+    ts.n = 0;
     cpy(wp, wpre, sizeof(wp));
     xml_init(&x, s, len);
     while (xml_next(&x, &t) != X_EOF) {
@@ -227,6 +343,33 @@ static void read_styles(R *r, const char *path, const char *wpre)
                 wprefix(&t, wp, sizeof(wp));
             } else if (xml_is(t.name, wp, "rPrDefault")) {
                 in_def_rpr = 1;
+            } else if (xml_is(t.name, wp, "pPrDefault")) {
+                in_def_ppr = 1;
+                r->defpp.sb = r->defpp.sa = 0;
+            } else if (in_def_ppr) {
+                int a, b, c;
+                if (xml_is(t.name, wp, "spacing")) {
+                    r->defpp.sb = clamp16(ival(&t, wp, "before", 0));
+                    r->defpp.sa = clamp16(ival(&t, wp, "after", 0));
+                    if (rd_line(&t, wp, &a, &b)) r->defpp.lsp = a, r->defpp.lex = b;
+                } else if (xml_is(t.name, wp, "jc"))
+                    r->defpp.align = rd_jc(wval(&t, wp, "val"));
+                else if (xml_is(t.name, wp, "ind")) {
+                    a = b = c = 0;
+                    rd_ind(&t, wp, &a, &b, &c);
+                    r->defpp.lind = clamp16(a); r->defpp.rind = clamp16(b); r->defpp.find = clamp16(c);
+                }
+            } else if (sk) {                    /* bedingte Formate einer Tabellenvorlage */
+                sk++;
+            } else if (tcur >= 0 && xml_is(t.name, wp, "tblStylePr")) {
+                sk = 1;
+            } else if (tcur >= 0 && xml_is(t.name, wp, "tblBorders")) {
+                in_tb = 1;
+                r->tsbd[tcur] = 0;
+            } else if (tcur >= 0 && in_tb && tb_bit(t.name, wp)) {
+                if (bd_on(&t, wp)) r->tsbd[tcur] |= tb_bit(t.name, wp);
+            } else if (tcur >= 0 && xml_is(t.name, wp, "basedOn")) {
+                cpy(r->tsbase[tcur], wval(&t, wp, "val"), sizeof(r->tsbase[0]));
             } else if (xml_is(t.name, wp, "style")) {
                 const char *ty = wval(&t, wp, "type");
                 cur = NULL;
@@ -234,13 +377,22 @@ static void read_styles(R *r, const char *path, const char *wpre)
                 if (ty && !strcmp(ty, "table") && r->ntsty < 16) {
                     tcur = r->ntsty++;
                     cpy(r->tsid[tcur], wval(&t, wp, "styleId"), sizeof(r->tsid[0]));
-                    r->tssa[tcur] = -1;
+                    r->tssa[tcur] = r->tslsp[tcur] = -1;
+                    r->tsbd[tcur] = -1;
+                    r->tsbase[tcur][0] = 0;
                 }
                 if (ty && !strcmp(ty, "paragraph") && r->nsty < NSTY) {
                     cur = &r->sty[r->nsty];
                     memset(cur, 0, sizeof(*cur));
                     cur->ours = -1;
                     cur->outline = -1;
+                    cur->b = cur->i = -1;
+                    cur->sb = cur->sa = cur->jc = -1;
+                    cur->lind = cur->rind = cur->find = NOIND;
+                    cur->k_next = cur->k_lines = cur->k_ctx = -1;
+                    cur->custom = wval(&t, wp, "customStyle") && !ieq(wval(&t, wp, "customStyle"), "0") &&
+                                  !ieq(wval(&t, wp, "customStyle"), "false");
+                    ts.n = 0;
                     cpy(cur->id, wval(&t, wp, "styleId"), sizeof(cur->id));
                     if (wval(&t, wp, "default") && (ieq(wval(&t, wp, "default"), "1") || ieq(wval(&t, wp, "default"), "true")))
                         r->defsty = r->nsty;
@@ -248,13 +400,18 @@ static void read_styles(R *r, const char *path, const char *wpre)
                 }
             } else if (cur && xml_is(t.name, wp, "name")) {
                 const char *v = wval(&t, wp, "val");
-                if (v) cur->ours = style_from_name(v);
+                if (v) {
+                    cur->ours = style_from_name(v);
+                    cpy(cur->name, v, sizeof(cur->name));
+                }
             } else if (cur && xml_is(t.name, wp, "basedOn")) {
                 cpy(cur->based, wval(&t, wp, "val"), sizeof(cur->based));
             } else if (cur && xml_is(t.name, wp, "outlineLvl")) {
                 cur->outline = ival(&t, wp, "val", -1);
-            } else if (tcur >= 0 && xml_is(t.name, wp, "spacing") && wval(&t, wp, "after")) {
+            } else if (tcur >= 0 && xml_is(t.name, wp, "spacing")) {
+                int a, b;
                 r->tssa[tcur] = ival(&t, wp, "after", -1);
+                if (rd_line(&t, wp, &a, &b) && !b) r->tslsp[tcur] = a;
             } else if (cur && xml_is(t.name, wp, "pPr")) {
                 in_ppr = 1;
             } else if (cur && xml_is(t.name, wp, "rPr")) {
@@ -263,6 +420,36 @@ static void read_styles(R *r, const char *path, const char *wpre)
                 cur->num = ival(&t, wp, "val", 0);
             } else if (cur && in_ppr && xml_is(t.name, wp, "ilvl")) {
                 cur->ilvl = ival(&t, wp, "val", 0);
+            } else if (cur && in_ppr && xml_is(t.name, wp, "spacing")) {
+                cur->sb = ival(&t, wp, "before", cur->sb);
+                cur->sa = ival(&t, wp, "after", cur->sa);
+                if (rd_line(&t, wp, &cur->lsp, &cur->lex)) cur->has_line = 1;
+            } else if (cur && in_ppr && xml_is(t.name, wp, "jc")) {
+                cur->jc = rd_jc(wval(&t, wp, "val"));
+            } else if (cur && in_ppr && xml_is(t.name, wp, "ind")) {
+                rd_ind(&t, wp, &cur->lind, &cur->rind, &cur->find);
+            } else if (cur && in_ppr && xml_is(t.name, wp, "keepNext")) {
+                cur->k_next = onoff(&t, wp);
+            } else if (cur && in_ppr && xml_is(t.name, wp, "keepLines")) {
+                cur->k_lines = onoff(&t, wp);
+            } else if (cur && in_ppr && xml_is(t.name, wp, "contextualSpacing")) {
+                cur->k_ctx = onoff(&t, wp);
+            } else if (cur && in_ppr && xml_is(t.name, wp, "tab")) {
+                rd_tab(&t, wp, &ts);
+                cur->has_tabs = 1;
+                cur->tabs = doc_tabs_id(&ts);
+            } else if (cur && in_rpr && xml_is(t.name, wp, "b")) {
+                cur->b = onoff(&t, wp);
+            } else if (cur && in_rpr && xml_is(t.name, wp, "i")) {
+                cur->i = onoff(&t, wp);
+            } else if (cur && in_rpr && xml_is(t.name, wp, "color")) {
+                const char *v = wval(&t, wp, "val");
+                cur->has_col = 1;
+                cur->color = v && *v && !ieq(v, "auto") ? 0x01000000 | (strtoul(v, NULL, 16) & 0xFFFFFF) : 0;
+            } else if (cur && in_rpr && xml_is(t.name, wp, "rFonts")) {
+                const char *v = wval(&t, wp, "ascii");
+                cur->has_font = 1;                      /* Schrift des Designs = unsere Standardschrift */
+                cpy(cur->font, wval(&t, wp, "asciiTheme") ? "" : v ? v : wval(&t, wp, "hAnsi"), sizeof(cur->font));
             } else if (in_def_rpr && xml_is(t.name, wp, "rFonts")) {
                 const char *v = wval(&t, wp, "ascii");
                 cpy(r->deffont, v ? v : wval(&t, wp, "hAnsi"), sizeof(r->deffont));
@@ -272,7 +459,10 @@ static void read_styles(R *r, const char *path, const char *wpre)
                 else cur->sz = v;
             }
         } else if (t.type == X_END) {
+            if (sk) { sk--; continue; }
             if (xml_is(t.name, wp, "rPrDefault")) in_def_rpr = 0;
+            else if (xml_is(t.name, wp, "pPrDefault")) in_def_ppr = 0;
+            else if (xml_is(t.name, wp, "tblBorders")) in_tb = 0;
             else if (xml_is(t.name, wp, "style")) { cur = NULL; tcur = -1; in_rpr = in_ppr = 0; }
             else if (xml_is(t.name, wp, "pPr")) in_ppr = 0;
             else if (xml_is(t.name, wp, "rPr")) in_rpr = 0;
@@ -290,20 +480,6 @@ static StyleDef *style_by_id(R *r, const char *id)
     return NULL;
 }
 
-/* unsere Vorlage einer Word-Vorlage, ueber basedOn und Gliederungsebene */
-static int style_ours(R *r, StyleDef *s)
-{
-    int k;
-    for (k = 0; s && k < 12; k++) {
-        if (s->ours >= 0) return s->ours;
-        if (s->outline == 0) return ST_HEAD1;
-        if (s->outline == 1) return ST_HEAD2;
-        if (s->outline > 1 && s->outline < 9) return ST_HEAD3;
-        s = style_by_id(r, s->based);
-    }
-    return ST_NORMAL;
-}
-
 /* Schriftgroesse (halbe Punkt) aus Vorlage oder Dokumentstandard */
 static int style_sz(R *r, StyleDef *s)
 {
@@ -315,14 +491,151 @@ static int style_sz(R *r, StyleDef *s)
     return r->defsz ? r->defsz : 22;
 }
 
+/* Wert ueber basedOn erben wie Word (what: 0 Fett, 1 Kursiv, 2 Farbe, 3 Schrift) */
+static StyleDef *style_has(R *r, StyleDef *s, int what)
+{
+    int k;
+    for (k = 0; s && k < 12; k++) {
+        if (what == 0 ? s->b >= 0 : what == 1 ? s->i >= 0 : what == 2 ? s->has_col : s->has_font)
+            return s;
+        s = style_by_id(r, s->based);
+    }
+    return NULL;
+}
+
+/* Word-Standardfarben fuer Ueberschriften: bleiben bei uns "automatisch" (blau) */
+static int word_head_col(uint32_t c)
+{
+    static const uint32_t w[] = { 0x0F4761, 0x2F5496, 0x1F3763, 0x365F91, 0x4F81BD, 0x243F60, 0x17365D };
+    unsigned k;
+    for (k = 0; k < sizeof(w) / sizeof(w[0]); k++)
+        if ((c & 0xFFFFFF) == w[k])
+            return 1;
+    return 0;
+}
+
+/* Gliederungsebene 0..8 einer Vorlage (auch geerbt), sonst -1 */
+static int style_outline(R *r, StyleDef *s)
+{
+    int k;
+    for (k = 0; s && k < 12; k++) {
+        if (s->ours >= 0) return ST_IS_HEAD(s->ours) ? s->ours - ST_HEAD1 : -1;
+        if (s->outline >= 0 && s->outline < 9) return s->outline;
+        s = style_by_id(r, s->based);
+    }
+    return -1;
+}
+
+/* fertige Werte der Vorlage s samt allem Geerbten */
+static void sty_resolve(R *r, StyleDef *s, StyDef *o)
+{
+    StyleDef *c[12], *h;
+    int n = 0, pt = (style_sz(r, s) + 1) / 2, head = style_outline(r, s) >= 0 || s->ours == ST_TITLE;
+    *o = r->defpp;
+    o->pt = pt < 1 ? 1 : pt > 255 ? 255 : pt;
+    if ((h = style_has(r, s, 0)) && h->b > 0) o->fl |= SF_BOLD;
+    if ((h = style_has(r, s, 1)) && h->i > 0) o->fl |= SF_ITALIC;
+    if ((h = style_has(r, s, 2)) && h->color && !(head && word_head_col(h->color)))
+        o->color = h->color;
+    if ((h = style_has(r, s, 3)) && h->font[0] && !ieq(h->font, r->deffont))
+        o->face = doc_face_id(h->font);
+    for (h = s; h && n < 12; h = style_by_id(r, h->based))
+        c[n++] = h;
+    while (n-- > 0) {
+        h = c[n];
+        if (h->sb >= 0) o->sb = clamp16(h->sb);
+        if (h->sa >= 0) o->sa = clamp16(h->sa);
+        if (h->jc >= 0) o->align = h->jc;
+        if (h->has_line) o->lsp = h->lsp, o->lex = h->lex;
+        if (h->lind != NOIND) o->lind = clamp16(h->lind > 0 ? h->lind : 0);
+        if (h->rind != NOIND) o->rind = clamp16(h->rind > 0 ? h->rind : 0);
+        if (h->find != NOIND) o->find = clamp16(h->find);
+        if (h->k_next >= 0) o->keep = h->k_next ? o->keep | KP_NEXT : o->keep & ~KP_NEXT;
+        if (h->k_lines >= 0) o->keep = h->k_lines ? o->keep | KP_LINES : o->keep & ~KP_LINES;
+        if (h->k_ctx >= 0) o->keep = h->k_ctx ? o->keep | KP_CTX : o->keep & ~KP_CTX;
+        if (h->has_tabs) o->tabs = h->tabs;
+    }
+    if (o->find < -o->lind) o->find = -o->lind;
+    if (head) o->keep &= KP_CTX;        /* Ueberschriften halten ohnehin zusammen */
+}
+
+/* eigene Vorlage des Dokuments in einen freien Platz ab ST_USER uebernehmen; 0: keiner frei */
+static int style_slot(R *r, StyleDef *s)
+{
+    int st;
+    if (s->slot)
+        return s->slot;
+    for (st = ST_USER; st < ST_NUM && r->pg->sty[st].name; st++)
+        ;
+    if (st == ST_NUM || !s->name[0])
+        return 0;
+    sty_resolve(r, s, &r->pg->sty[st]);
+    if (!(r->pg->sty[st].name = doc_sname_id(s->name)))
+        return 0;
+    return s->slot = st;
+}
+
+/* unsere Vorlage einer Word-Vorlage: gleichnamig, sonst Ueberschrift ueber die Gliederung,
+   sonst als eigene Vorlage */
+static int style_ours(R *r, StyleDef *s)
+{
+    int k = style_outline(r, s);
+    if (s->ours >= 0) return s->ours;
+    if (k >= 0) return ST_HEAD1 + (k > 5 ? 5 : k);
+    if (!strncmp(s->id, "TOC", 3) || !strncmp(s->id, "toc", 3) || !strncmp(s->id, "Verzeichnis", 11))
+        return ST_NORMAL;
+    if ((k = style_slot(r, s)))
+        return k;
+    for (k = 0; s && k < 12; k++) {
+        if (s->ours >= 0) return s->ours;
+        s = style_by_id(r, s->based);
+    }
+    return ST_NORMAL;
+}
+
+/* w:numFmt + w:lvlText -> Para.nfmt */
+static void lvl_fmt(NLvl *l, int lvl, const char *fmt, const char *txt)
+{
+    static const char *const kn[5] = { "decimal", "lowerLetter", "upperLetter", "lowerRoman", "upperRoman" };
+    static const uint8_t def[3] = { NF_DEC, NF_LALPHA, NF_LROMAN };
+    int k, n = 0, suf, e = strlen(txt);
+    const char *q;
+    if (l->type == LI_BULLET) {
+        const uint8_t *u = (const uint8_t *)txt;
+        k = !strcmp(txt, "o") ? NB_CIRC : u[0] == '-' || (u[0] == 0xE2 && u[1] == 0x80 && (u[2] == 0x93 || u[2] == 0x94)) ? NB_DASH :
+            (u[0] == 0xEF && u[1] == 0x82 && u[2] == 0xA7) || (u[0] == 0xE2 && u[1] == 0x96) ? NB_SQUARE :
+            (u[0] == 0xEF && u[1] == 0x83 && u[2] == 0x98) || (u[0] == 0xC2 && u[1] == 0xBB) ? NB_RAQUO : NB_DISC;
+        l->nfmt = k == lvl % 3 + 1 ? 0 : k;
+        return;
+    }
+    for (k = 0; k < 5 && strcmp(fmt, kn[k]); k++)
+        ;
+    if (k == 5) {
+        k = 0;
+        if (strcmp(fmt, "decimalZero") && strcmp(fmt, "ordinal"))
+            l->odd = 1;
+    }
+    for (q = txt; (q = strchr(q, '%')); q++)
+        n++;
+    if (!n || (txt[0] != '%' && txt[0] != '('))
+        l->odd = 1;                         /* "Kapitel 1", Text ohne Nummer */
+    suf = e && txt[e - 1] == '.' ? NF_DOT : e && txt[e - 1] == ')' ? (txt[0] == '(' ? NF_PAREN2 : NF_PAREN) : NF_PLAIN;
+    if (e > 1 && (txt[e - 1] == ' ' && txt[e - 2] == '.'))
+        suf = NF_DOT;
+    l->nfmt = (NF_DEC + k) | suf | (n > 1 ? NF_LEGAL : 0);
+    if (l->nfmt == def[lvl % 3])
+        l->nfmt = 0;
+}
+
 static void read_numbering(R *r, const char *path, const char *wpre)
 {
     int32_t len;
     char *s = (char *)part(r, path, &len);
-    char wp[16];
+    char wp[16], fmt[24] = "", txt[48] = "";
     Xml x;
     XTok t;
-    int ab = -1, lvl = -1, num = -1;
+    int ab = -1, lvl = -1, num = -1, ov = -1, k;
+    NLvl *l = NULL;
     if (!s) return;
     cpy(wp, wpre, sizeof(wp));
     xml_init(&x, s, len);
@@ -333,55 +646,131 @@ static void read_numbering(R *r, const char *path, const char *wpre)
             } else if (xml_is(t.name, wp, "abstractNum") && r->nabs < NABS) {
                 ab = r->nabs++;
                 r->absid[ab] = ival(&t, wp, "abstractNumId", -1);
-                memset(r->absfmt[ab], LI_NUMBER, LI_LEVELS);
+                for (k = 0; k < LI_LEVELS; k++) {
+                    memset(&r->lv[ab][k], 0, sizeof(NLvl));
+                    r->lv[ab][k].type = LI_NUMBER;
+                    r->lv[ab][k].start = 1;
+                    r->lv[ab][k].left = 720 * k + 720;
+                    r->lv[ab][k].hang = 360;
+                }
             } else if (ab >= 0 && xml_is(t.name, wp, "lvl")) {
                 lvl = ival(&t, wp, "ilvl", -1);
-            } else if (ab >= 0 && lvl >= 0 && lvl < LI_LEVELS && xml_is(t.name, wp, "numFmt")) {
-                const char *v = wval(&t, wp, "val");
-                r->absfmt[ab][lvl] = v && !strcmp(v, "bullet") ? LI_BULLET : v && !strcmp(v, "none") ? LI_NONE : LI_NUMBER;
+                l = lvl >= 0 && lvl < LI_LEVELS ? &r->lv[ab][lvl] : NULL;
+                fmt[0] = txt[0] = 0;
+            } else if (l && xml_is(t.name, wp, "numFmt")) {
+                cpy(fmt, wval(&t, wp, "val"), sizeof(fmt));
+                l->type = !strcmp(fmt, "bullet") ? LI_BULLET : !strcmp(fmt, "none") ? LI_NONE : LI_NUMBER;
+            } else if (l && xml_is(t.name, wp, "lvlText")) {
+                cpy(txt, wval(&t, wp, "val"), sizeof(txt));
+            } else if (l && xml_is(t.name, wp, "start")) {
+                l->start = clamp16(ival(&t, wp, "val", 1));
+            } else if (l && xml_is(t.name, wp, "ind")) {
+                int a = l->left, b = 0, c = 0;
+                rd_ind(&t, wp, &a, &b, &c);
+                l->left = a;
+                l->hang = -c;
             } else if (xml_is(t.name, wp, "num") && r->nnum < NNUM) {
                 num = r->nnum++;
                 r->numid[num] = ival(&t, wp, "numId", -1);
                 r->numabs[num] = -1;
+                for (k = 0; k < LI_LEVELS; k++)
+                    r->numso[num][k] = -1;
             } else if (num >= 0 && xml_is(t.name, wp, "abstractNumId")) {
-                r->numabs[num] = ival(&t, wp, "val", -1);
+                int id = ival(&t, wp, "val", -1);
+                for (k = 0; k < r->nabs; k++)
+                    if (r->absid[k] == id)
+                        r->numabs[num] = k;
+            } else if (num >= 0 && xml_is(t.name, wp, "lvlOverride")) {
+                ov = ival(&t, wp, "ilvl", -1);
+            } else if (num >= 0 && ov >= 0 && ov < LI_LEVELS && xml_is(t.name, wp, "startOverride")) {
+                r->numso[num][ov] = clamp16(ival(&t, wp, "val", 1));
             }
         } else if (t.type == X_END) {
             if (xml_is(t.name, wp, "abstractNum")) ab = -1;
-            else if (xml_is(t.name, wp, "lvl")) lvl = -1;
-            else if (xml_is(t.name, wp, "num")) num = -1;
+            else if (xml_is(t.name, wp, "lvl")) {
+                if (l && l->type != LI_NONE)
+                    lvl_fmt(l, lvl, fmt[0] ? fmt : "decimal", txt);
+                lvl = -1;
+                l = NULL;
+            } else if (xml_is(t.name, wp, "num")) num = -1;
+            else if (xml_is(t.name, wp, "lvlOverride")) ov = -1;
         }
     }
     free(s);
 }
 
-static int list_type(R *r, int numid, int ilvl)
+static int num_idx(R *r, int numid)
 {
-    int i, j;
-    if (numid <= 0) return LI_NONE;
-    if (ilvl < 0) ilvl = 0;
-    if (ilvl >= LI_LEVELS) ilvl = LI_LEVELS - 1;
-    for (i = 0; i < r->nnum; i++)
-        if (r->numid[i] == numid) {
-            for (j = 0; j < r->nabs; j++)
-                if (r->absid[j] == r->numabs[i])
-                    return r->absfmt[j][ilvl];
-            return LI_BULLET;
-        }
-    return LI_NONE;     /* unbekannte Liste: Word zeigt sie auch nicht */
+    int i;
+    for (i = 0; numid > 0 && i < r->nnum; i++)
+        if (r->numid[i] == numid)
+            return i;
+    return -1;                              /* unbekannte Liste: Word zeigt sie auch nicht */
+}
+
+static int word_num(R *r, int ni, int lvl)
+{
+    int ab = r->numabs[ni], k, first = !r->numused[ni];
+    int16_t st[LI_LEVELS];
+    for (k = 0; k < LI_LEVELS; k++)
+        st[k] = r->numso[ni][k] >= 0 ? r->numso[ni][k] : r->lv[ab][k].start;
+    r->numused[ni] = 1;
+    return num_step(&r->wsim[ab], st, r->numso[ni], first, lvl);
 }
 
 /* ---------- Absatzaufbau ---------- */
 typedef struct PP {             /* Absatzeigenschaften waehrend des Lesens */
     int style, align, numid, ilvl, has_num;
-    int lind, rind, find, sb, sa, lsp, pbb, has_ind, keep;
+    int lind, rind, find, sb, sa, lsp, pbb, keep;
     int base_sz;                /* Vorlagengroesse in halben Punkt */
     int toc;                    /* Inhaltsverzeichnis (Para.toc) */
     int bdr;                    /* Rahmen BD_* */
     uint32_t shd;               /* Schattierung 0x01RRGGBB */
     uint32_t cshd;              /* Schattierung der Zelle */
     int tbl, row, col, cx, cw;  /* Tabellenzelle */
+    int lex, toc_ind;
+    TabSet ts;                  /* Tabstopps: Vorlage + eigene */
+    int snum;                   /* Liste kommt aus der Vorlage */
+    int dl, dh;                 /* direkter Einzug links/haengend (NOIND = keiner) */
+    int xfl, xface;             /* Zeichenformat einer Vorlage, die wir nur annaehern */
+    uint32_t xcol;
+    int rht, tfl, cbd;          /* Zeile/Zelle */
+    int tsa, tlsp;              /* Tabellenvorlage: Abstand danach, Zeilenabstand (-1 = keiner) */
 } PP;
+
+/* Absatz beginnt mit der Vorlage sd (NULL: Standard) */
+static void pp_style(R *r, PP *pp, StyleDef *sd)
+{
+    const StyDef *ref;
+    StyDef v;
+    if (sd) {
+        pp->style = style_ours(r, sd);
+        sty_resolve(r, sd, &v);
+        pp->base_sz = style_sz(r, sd);
+    } else {
+        pp->style = ST_NORMAL;
+        v = r->pg->sty[ST_NORMAL];
+        pp->base_sz = v.pt * 2;
+    }
+    ref = &r->pg->sty[pp->style];
+    if (pp->tbl) {                      /* die Tabellenvorlage geht vor den Dokumentstandard */
+        if (pp->tsa >= 0 && v.sa == r->defpp.sa) v.sa = pp->tsa;
+        if (pp->tlsp >= 0 && v.lsp == r->defpp.lsp && v.lex == r->defpp.lex) v.lsp = pp->tlsp, v.lex = 0;
+    }
+    pp->align = v.align;
+    pp->lsp = v.lsp;
+    pp->lex = v.lex;
+    pp->lind = v.lind;
+    pp->rind = v.rind;
+    pp->find = v.find;
+    pp->keep = v.keep;
+    pp->ts = *doc_tabs(v.tabs);
+    pp->sb = v.sb != ref->sb ? v.sb : -1;
+    pp->sa = v.sa != ref->sa ? v.sa : -1;
+    pp->xfl = v.fl & ~ref->fl;
+    pp->xcol = v.color != ref->color ? v.color : 0;
+    pp->xface = v.face != ref->face ? v.face : 0;
+}
 
 static void put_ch(R *r, wch c, uint16_t a);
 
@@ -457,15 +846,12 @@ static void put_ch(R *r, wch c, uint16_t a)
     r->a[r->n++] = a;
 }
 
-static int16_t clamp16(int v)
-{
-    return v < -32000 ? -32000 : v > 32000 ? 32000 : v;
-}
-
 static void finish_para(R *r, PP *pp)
 {
     Para *p;
-    int lt = pp->has_num ? list_type(r, pp->numid, pp->ilvl) : LI_NONE;
+    int ni = pp->has_num ? num_idx(r, pp->numid) : -1, lv = pp->ilvl < 0 ? 0 : pp->ilvl >= LI_LEVELS ? LI_LEVELS - 1 : pp->ilvl;
+    NLvl *l = ni >= 0 && r->numabs[ni] >= 0 ? &r->lv[r->numabs[ni]][lv] : NULL;
+    int lt = l ? l->type : ni >= 0 ? LI_BULLET : LI_NONE;
     if (r->err) return;
     if (r->np == r->cap) {
         int32_t nc = r->cap * 2 + 32;
@@ -477,19 +863,35 @@ static void finish_para(R *r, PP *pp)
     if (!(p = para_new(r->t, r->a, r->n, pp->style))) { r->err = 1; return; }
     p->align = pp->align;
     p->list = lt;
-    p->level = lt ? (pp->ilvl < 0 ? 0 : pp->ilvl >= LI_LEVELS ? LI_LEVELS - 1 : pp->ilvl) : 0;
-    if (pp->has_ind && !lt) {
+    p->level = lt ? lv : 0;
+    p->rind = clamp16(pp->rind > 0 ? pp->rind : 0);
+    if (!lt) {
         p->lind = clamp16(pp->lind > 0 ? pp->lind : 0);
-        p->rind = clamp16(pp->rind > 0 ? pp->rind : 0);
-        p->find = clamp16(pp->find);
+        p->find = clamp16(pp->find < -p->lind ? -p->lind : pp->find);
+    } else {                            /* unser Raster: Text bei 720 * Ebene + 360, Zeichen 360 davor */
+        int left = l ? l->left : 720 * lv + 720, hang = l ? l->hang : 360;
+        if (pp->snum && pp->lind > 0) {     /* Liste und Einzug aus derselben Vorlage */
+            left = pp->lind;
+            if (pp->find < 0) hang = -pp->find;
+        }
+        if (pp->dl != NOIND) left = pp->dl;
+        if (pp->dh != NOIND) hang = -pp->dh;
+        if (hang < 100) left += 360, hang = 360;
+        p->lind = clamp16(left - (720 * lv + 360));
+        p->find = hang == 360 ? 0 : clamp16(-hang);
+        p->nfmt = l ? l->nfmt : 0;
+        if (l && l->odd)
+            r->pg->lossy = 1;
     }
     p->sb = pp->sb >= 0 ? clamp16(pp->sb) : -1;
     p->sa = pp->sa >= 0 ? clamp16(pp->sa) : -1;
-    p->lsp = pp->lsp > 0 && pp->lsp != 100 ? (pp->lsp > 255 ? 255 : pp->lsp) : 0;
+    p->lsp = pp->lsp;
+    p->lex = pp->lex;
     p->pbb = pp->pbb && r->np > 0 && !pp->tbl;
-    p->keep = pp->tbl || ST_IS_HEAD(p->style) ? 0 : pp->keep;   /* Ueberschriften halten ohnehin */
+    p->keep = ST_IS_HEAD(p->style) ? pp->keep & KP_CTX : pp->tbl ? pp->keep & ~(KP_NEXT | KP_LINES) : pp->keep;
     p->toc = pp->tbl ? 0 : pp->toc;
-    p->bdr = pp->tbl ? 0 : pp->bdr;
+    p->tabs = p->toc ? 0 : doc_tabs_id(&pp->ts);
+    p->bdr = pp->tbl ? pp->cbd : pp->bdr;   /* Zelle: vorlaeufig, siehe tbl_done */
     p->shd = pp->tbl ? pp->cshd : pp->shd;
     if (pp->tbl) {
         p->tbl = 1;
@@ -497,27 +899,64 @@ static void finish_para(R *r, PP *pp)
         p->col = pp->col > 255 ? 255 : pp->col;
         p->cx = clamp16(pp->cx);
         p->cw = clamp16(pp->cw > 200 ? pp->cw : 200);
+        p->rht = clamp16(pp->rht);
+        p->tfl = pp->tfl;
     }
     r->p[r->np++] = p;
     r->n = 0;
+    {                                   /* Nummern wie in Word: weicht unsere Zaehlung ab, fest angeben */
+        int32_t save[LI_LEVELS];
+        int w = lt == LI_NUMBER && l ? word_num(r, ni, lv) : 0, k;
+        memcpy(save, r->ocnt, sizeof(save));
+        para_count(r->p, r->np - 1, r->ocnt);
+        for (k = 0; k < 2 && lt == LI_NUMBER && l && p->num != w && w >= 0 && w < 0xFFFE; k++) {
+            memcpy(r->ocnt, save, sizeof(save));
+            p->nstart = k ? w + 1 : NS_CONT;
+            para_count(r->p, r->np - 1, r->ocnt);
+        }
+    }
+}
+
+/* Tabelle fertig (Absaetze ab p0): p->bdr traegt unten die gezeigten, oben (<< 4) die
+   abgeschalteten Linien der Zelle; daraus mit den Tabellenrahmen tb die fehlenden */
+static void tbl_done(R *r, int32_t p0, int tb)
+{
+    int32_t i;
+    int last = r->np > p0 ? r->p[r->np - 1]->row : 0;
+    for (i = p0; i < r->np; i++) {
+        Para *p = r->p[i];
+        int32_t j = i;
+        int v = 0, lc;
+        while (j + 1 < r->np && r->p[j + 1]->row == p->row)
+            j++;
+        lc = r->p[j]->col;
+        if (tb & (p->row == 0 ? TB_TOP : TB_INH)) v |= BD_TOP;
+        if (tb & (p->row == last ? TB_BOTTOM : TB_INH)) v |= BD_BOTTOM;
+        if (tb & (p->col == 0 ? TB_LEFT : TB_INV)) v |= BD_LEFT;
+        if (tb & (p->col == lc ? TB_RIGHT : TB_INV)) v |= BD_RIGHT;
+        v = (v & ~(p->bdr >> 4)) | (p->bdr & BD_BOX);
+        p->bdr = ~v & BD_BOX;
+    }
 }
 
 /* Laufformat -> Attribut-Index */
 typedef struct RP { int flags, sz, color, vanish, face, hilite, link, fx; } RP;
 
 static int rd_rev, rd_rau;              /* offenes w:ins/w:del beim Lesen */
+static const StyDef *rd_sty;            /* Vorlagen des gelesenen Dokuments */
 static uint16_t attr_of(const RP *rp, const PP *pp)
 {
     Fmt f;
     int sz = rp->sz ? rp->sz : pp->base_sz;
+    int spt = rd_sty && pp->style < ST_NUM ? rd_sty[pp->style].pt : doc_style_pt(pp->style);
     memset(&f, 0, sizeof(f));
-    f.flags = rp->flags;
-    if (sz && sz != doc_style_pt(pp->style) * 2) {
+    f.flags = rp->flags | (pp->xfl & SF_BOLD ? A_BOLD : 0) | (pp->xfl & SF_ITALIC ? A_ITALIC : 0);
+    if (sz && sz != spt * 2) {
         int pt = (sz + 1) / 2;
         f.size = pt < 1 ? 1 : pt > 255 ? 255 : pt;
     }
-    f.color = rp->color;
-    f.face = rp->face;
+    f.color = rp->color ? rp->color : pp->xcol;
+    f.face = rp->face ? rp->face : pp->xface;
     f.hilite = rp->hilite;
     f.fx = rp->fx;
     f.rev = (uint8_t)rd_rev;
@@ -772,13 +1211,14 @@ static char *read_hf(R *r, const char *path, int *page)
                 in_t = 1;
             else if (xml_is(n, wp, "fldSimple")) {
                 const char *v = wval(&t, wp, "instr");
-                if (v && strstr(v, "NUMPAGES"))
-                    r->pg->lossy = 1;
-                else if (v && strstr(v, "PAGE")) {
+                if (v && strstr(v, "NUMPAGES")) {
+                    hf_add(para[pc], "{PAGES}", 7, 0);
+                    skip = 1;
+                } else if (v && strstr(v, "PAGE")) {
                     *page = 1;
                     hf_add(para[pc], "{PAGE}", 6, 0);
+                    skip = 1;
                 }
-                skip++;
             } else if (xml_is(n, wp, "fldChar")) {
                 const char *v = wval(&t, wp, "fldCharType");
                 if (v && !strcmp(v, "begin")) fld = 1;
@@ -791,7 +1231,7 @@ static char *read_hf(R *r, const char *path, int *page)
                     memcpy(ins, t.text, l);
                     ins[l] = 0;
                     if (strstr(ins, "NUMPAGES")) {
-                        r->pg->lossy = 1;
+                        hf_add(para[pc], "{PAGES}", 7, 0);
                         fld = 4;
                     } else if (strstr(ins, "PAGE")) {
                         *page = 1;
@@ -814,7 +1254,7 @@ static char *read_hf(R *r, const char *path, int *page)
             else if (xml_is(n, wp, "t"))
                 in_t = 0;
             else if (xml_is(n, wp, "fldSimple"))
-                skip--;
+                skip = 0;
             else if (xml_is(n, wp, "p")) {
                 if (pc == 0) {              /* ohne Tabulator: nach Ausrichtung */
                     hf_add(col[jc], para[0], strlen(para[0]), 1);
@@ -895,12 +1335,8 @@ static void read_sect(R *r, Xml *x, const char *wp)
                     rel_path(r, rl->target, path, sizeof(path));
                     free(r->pg->hf[which]);
                     r->pg->hf[which] = read_hf(r, path, &page);
-                    if (page) {
-                        if (which)
-                            r->pg->pagenum = 1;
-                        else
-                            r->pg->lossy = 1;   /* Seitenzahl oben: nicht unterstuetzt */
-                    }
+                    if (page)               /* oben oder unten: {PAGE} steht im Text */
+                        r->pg->pagenum = 1;
                 }
             }
         } else if (t.type == X_END)
@@ -920,7 +1356,8 @@ static void read_body(R *r, char *s, int32_t len)
     int pend_pbb = 0;
     /* Tabelle (nur die aeussere; verschachtelte landen in der Zelle) */
     int grid[64], ngrid = 0, trow = -1, tcol = 0, gcol = 0, span = 1, tcw = 0, rowx = 0, in_tcpr = 0;
-    int ccx = 0, ccw = 0, tsa = -1;
+    int ccx = 0, ccw = 0, tsa = -1, tlsp = -1, tbd = 0, in_tbd = 0, in_tcb = 0, cbd = 0, ctf = 0, rht = 0, rtf = 0;
+    int32_t tp0 = 0;
     uint32_t cshd = 0;                  /* Zellschattierung (tcPr/shd) */
     StyleDef *def = r->nsty ? &r->sty[r->defsty] : NULL;
     memset(&pp, 0, sizeof(pp));
@@ -973,15 +1410,44 @@ static void read_body(R *r, char *s, int32_t len)
                 if (++tbl == 1) {
                     ngrid = 0;
                     trow = -1;
-                    tsa = -1;
+                    tsa = tlsp = -1;
+                    tbd = in_tbd = in_tcb = 0;
+                    tp0 = r->np;
                 } else
                     r->pg->lossy = 1;       /* verschachtelt: Inhalt in die aeussere Zelle */
             } else if (tbl == 1 && xml_is(n, wp, "tblStyle")) {
                 const char *v = wval(&t, wp, "val");
-                int k;
-                for (k = 0; v && k < r->ntsty; k++)
-                    if (!strcmp(r->tsid[k], v))
-                        tsa = r->tssa[k];
+                int k, l, bd = -1;
+                for (l = 0; l < 8 && v && *v; l++) {        /* samt den Vorlagen, auf denen sie beruht */
+                    for (k = 0; k < r->ntsty && strcmp(r->tsid[k], v); k++)
+                        ;
+                    if (k == r->ntsty)
+                        break;
+                    if (tsa < 0) tsa = r->tssa[k];
+                    if (tlsp < 0) tlsp = r->tslsp[k];
+                    if (bd < 0) bd = r->tsbd[k];
+                    v = r->tsbase[k];
+                }
+                if (bd > 0) tbd = bd;
+            } else if (tbl == 1 && xml_is(n, wp, "tblBorders")) {
+                in_tbd = 1;
+            } else if (in_tbd && tb_bit(n, wp)) {
+                tbd = bd_on(&t, wp) ? tbd | tb_bit(n, wp) : tbd & ~tb_bit(n, wp);
+            } else if (in_tcpr && xml_is(n, wp, "tcBorders")) {
+                in_tcb = 1;
+            } else if (in_tcb) {
+                int k = tb_bit(n, wp), b = k == TB_TOP ? BD_TOP : k == TB_BOTTOM ? BD_BOTTOM : k == TB_LEFT ? BD_LEFT :
+                                           k == TB_RIGHT ? BD_RIGHT : 0;
+                cbd |= bd_on(&t, wp) ? b : b << 4;
+            } else if (in_tcpr && xml_is(n, wp, "vAlign")) {
+                const char *v = wval(&t, wp, "val");
+                ctf |= !v ? 0 : !strcmp(v, "center") ? TF_CENTER : !strcmp(v, "bottom") ? TF_BOTTOM : 0;
+            } else if (tbl == 1 && xml_is(n, wp, "trHeight")) {
+                rht = ival(&t, wp, "val", 0);
+            } else if (tbl == 1 && xml_is(n, wp, "tblHeader")) {
+                rtf = onoff(&t, wp) ? TF_HEAD : 0;
+            } else if (tbl == 1 && xml_is(n, wp, "gridBefore")) {
+                gcol = ival(&t, wp, "val", 0);
             } else if (tbl == 1 && xml_is(n, wp, "gridCol")) {
                 if (ngrid < 64)
                     grid[ngrid++] = ival(&t, wp, "w", 0);
@@ -1022,10 +1488,13 @@ static void read_body(R *r, char *s, int32_t len)
             } else if (tbl == 1 && xml_is(n, wp, "tr")) {
                 trow++;
                 tcol = gcol = rowx = 0;
+                rht = rtf = 0;
             } else if (tbl == 1 && xml_is(n, wp, "tc")) {
                 span = 1;
                 tcw = 0;
                 cshd = 0;
+                cbd = 0;
+                ctf = rtf;
             } else if (in_tcpr && xml_is(n, wp, "shd")) {
                 const char *v = wval(&t, wp, "fill");
                 unsigned long c = v ? strtoul(v, NULL, 16) : 0;
@@ -1040,20 +1509,25 @@ static void read_body(R *r, char *s, int32_t len)
                 if (!ty || !strcmp(ty, "dxa"))
                     tcw = ival(&t, wp, "w", 0);
             } else if (in_tcpr && xml_is(n, wp, "vMerge")) {
-                r->pg->lossy = 1;           /* verbundene Zellen: bleiben getrennt */
+                const char *v = wval(&t, wp, "val");
+                if (!v || strcmp(v, "restart"))
+                    ctf |= TF_VM;
             } else if (xml_is(n, wp, "p")) {
                 {   /* verschachtelte Tabellen: ihre Absaetze landen in der aeusseren Zelle */
                     memset(&pp, 0, sizeof(pp));
-                    pp.style = def ? style_ours(r, def) : ST_NORMAL;
-                    pp.base_sz = def ? style_sz(r, def) : 22;
-                    pp.sb = pp.sa = -1;
+                    pp.dl = pp.dh = NOIND;
+                    pp.tsa = tsa;
+                    pp.tlsp = tlsp;
+                    pp.tbl = tbl > 0;
+                    pp_style(r, &pp, def);
                     pp.pbb = pend_pbb;
                     pend_pbb = 0;
-                    if (def && def->num) { pp.numid = def->num; pp.ilvl = def->ilvl; pp.has_num = 1; }
+                    if (def && def->num) { pp.numid = def->num; pp.ilvl = def->ilvl; pp.has_num = pp.snum = 1; }
                     r->n = 0;
                     if (tbl) {
-                        pp.sa = tsa;            /* Tabellenvorlage, eigener Abstand geht vor */
-                        pp.tbl = 1;
+                        pp.rht = rht;
+                        pp.tfl = ctf;
+                        pp.cbd = cbd;
                         pp.row = trow < 0 ? 0 : trow;
                         pp.col = tcol;
                         pp.cx = ccx;
@@ -1079,9 +1553,13 @@ static void read_body(R *r, char *s, int32_t len)
                         pp.toc = TOC_HEAD;
                 }
                 if (sd) {
-                    pp.style = style_ours(r, sd);
-                    pp.base_sz = style_sz(r, sd);
-                    if (sd->num && !pp.has_num) { pp.numid = sd->num; pp.ilvl = sd->ilvl; pp.has_num = 1; }
+                    StyleDef *h = sd;
+                    int k;
+                    pp_style(r, &pp, sd);
+                    pp.has_num = pp.snum = pp.numid = pp.ilvl = 0;
+                    for (k = 0; h && k < 12 && !h->num; k++)
+                        h = style_by_id(r, h->based);
+                    if (h && h->num) { pp.numid = h->num; pp.ilvl = sd->ilvl ? sd->ilvl : h->ilvl; pp.has_num = pp.snum = 1; }
                 }
             } else if (in_ppr && (xml_is(n, wp, "top") || xml_is(n, wp, "bottom") || xml_is(n, wp, "left") ||
                                   xml_is(n, wp, "right") || xml_is(n, wp, "start") || xml_is(n, wp, "end"))) {
@@ -1096,33 +1574,26 @@ static void read_body(R *r, char *s, int32_t len)
                 const char *v = wval(&t, wp, "fill");
                 uint32_t c = hexcolor(v);
                 pp.shd = v && strcmp(v, "auto") && c != 0xFFFFFF ? 0x01000000 | c : 0;
-            } else if (in_ppr && xml_is(n, wp, "tab")) {      /* Tabstopp rechts mit Punkten: Verzeichnis */
-                const char *v = wval(&t, wp, "val"), *ld = wval(&t, wp, "leader");
-                if (v && (!strcmp(v, "right") || !strcmp(v, "end")) && ld && !strcmp(ld, "dot") && !pp.toc)
-                    pp.toc = 1;
+            } else if (in_ppr && xml_is(n, wp, "tab")) {
+                rd_tab(&t, wp, &pp.ts);
+            } else if (in_ppr && xml_is(n, wp, "contextualSpacing")) {
+                pp.keep = onoff(&t, wp) ? pp.keep | KP_CTX : pp.keep & ~KP_CTX;
             } else if (in_ppr && xml_is(n, wp, "jc")) {
-                const char *v = wval(&t, wp, "val");
-                if (v)
-                    pp.align = !strcmp(v, "center") ? AL_CENTER : !strcmp(v, "right") || !strcmp(v, "end") ? AL_RIGHT :
-                               !strcmp(v, "both") || !strcmp(v, "distribute") ? AL_JUSTIFY : AL_LEFT;
+                pp.align = rd_jc(wval(&t, wp, "val"));
             } else if (in_ppr && xml_is(n, wp, "numId")) {
                 pp.numid = ival(&t, wp, "val", 0);
                 pp.has_num = 1;
+                pp.snum = 0;
+                if (!pp.numid) pp.lind = pp.find = 0;       /* Liste der Vorlage aufgehoben */
             } else if (in_ppr && xml_is(n, wp, "ilvl")) {
                 pp.ilvl = ival(&t, wp, "val", 0);
             } else if (in_ppr && xml_is(n, wp, "ind")) {
-                const char *v;
-                pp.has_ind = 1;
-                pp.lind = ival(&t, wp, "left", ival(&t, wp, "start", 0));
-                pp.rind = ival(&t, wp, "right", ival(&t, wp, "end", 0));
-                if ((v = wval(&t, wp, "hanging")) != NULL) pp.find = -ival(&t, wp, "hanging", 0);
-                else pp.find = ival(&t, wp, "firstLine", 0);
+                rd_ind(&t, wp, &pp.lind, &pp.rind, &pp.find);
+                rd_ind(&t, wp, &pp.dl, &pp.rind, &pp.dh);
             } else if (in_ppr && xml_is(n, wp, "spacing")) {
-                const char *rule = wval(&t, wp, "lineRule");
                 pp.sb = ival(&t, wp, "before", pp.sb);
                 pp.sa = ival(&t, wp, "after", pp.sa);
-                if (wval(&t, wp, "line") && (!rule || !strcmp(rule, "auto")))
-                    pp.lsp = ival(&t, wp, "line", 240) * 100 / 240;
+                rd_line(&t, wp, &pp.lsp, &pp.lex);
             } else if (in_ppr && xml_is(n, wp, "pageBreakBefore")) {
                 pp.pbb = onoff(&t, wp);
             } else if (in_ppr && xml_is(n, wp, "keepNext")) {
@@ -1197,21 +1668,20 @@ static void read_body(R *r, char *s, int32_t len)
                             finish_para(r, &pp);
                             pp = keep;
                             pp.sb = -1;
+                            pp.numid = 0;       /* keine zweite Nummer */
                         }
                         pp.pbb = 1;
                     } else if (ty && !strcmp(ty, "column")) {
                         put_ch(r, ' ', 0);
-                    } else {                /* Zeilenumbruch: neuer Absatz (auch in Zellen) */
-                        PP keep = pp;
-                        finish_para(r, &pp);
-                        pp = keep;
-                        pp.pbb = 0;
-                    }
+                    } else
+                        put_ch(r, LBR, attr_of(&rp, &pp));
                 }
             }
         } else if (t.type == X_END) {
             if (xml_is(n, wp, "body")) in_body = 0;
             else if (xml_is(n, wp, "pPr")) in_ppr = 0;
+            else if (xml_is(n, wp, "tblBorders")) in_tbd = 0;
+            else if (xml_is(n, wp, "tcBorders")) in_tcb = 0;
             else if (in_tcpr && xml_is(n, wp, "tcPr")) {
                 /* Lage der Zelle aus dem Raster (sonst aus tcW) */
                 int k;
@@ -1237,8 +1707,10 @@ static void read_body(R *r, char *s, int32_t len)
                 gcol += span;
                 rowx = ccx + ccw;
                 tcol++;
-            } else if (xml_is(n, wp, "tbl") && tbl > 0)
-                tbl--;
+            } else if (xml_is(n, wp, "tbl") && tbl > 0) {
+                if (--tbl == 0)
+                    tbl_done(r, tp0, tbd);
+            }
         }
     }
 }
@@ -1257,6 +1729,19 @@ int docx_sniff(const uint8_t *d, int32_t len)
     }
     zip_close(z);
     return ok;
+}
+
+/* die festen Vorlagen aus styles.xml; was dort fehlt, bleibt Standard */
+static void our_styles(R *r, StyDef *t)
+{
+    int st, k;
+    doc_sty_defaults(t);
+    for (st = 0; st < ST_USER; st++)
+        for (k = 0; k < r->nsty; k++)
+            if (r->sty[k].ours == st) {
+                sty_resolve(r, &r->sty[k], &t[st]);
+                break;
+            }
 }
 
 Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
@@ -1284,6 +1769,7 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     rd_rev = rd_rau = 0;
     pg->hf[0] = pg->hf[1] = NULL;
     pg->prop[0] = pg->prop[1] = NULL;
+    doc_sty_defaults(pg->sty);
     if (!r)
         return NULL;
     r->pg = pg;
@@ -1314,6 +1800,8 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
         rel_path(r, rl->target, path, sizeof(path));
         read_styles(r, path, wp);
     }
+    our_styles(r, pg->sty);
+    rd_sty = pg->sty;
     if ((rl = rel_by_type(r, "numbering"))) {
         rel_path(r, rl->target, path, sizeof(path));
         read_numbering(r, path, wp);
@@ -1340,7 +1828,7 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     if (!r->np) {
         PP pp;
         memset(&pp, 0, sizeof(pp));
-        pp.sb = pp.sa = -1;
+        pp_style(r, &pp, r->nsty ? &r->sty[r->defsty] : NULL);
         finish_para(r, &pp);
     }
     if (r->err || !(f = calloc(1, sizeof(Frag))))
@@ -1350,6 +1838,7 @@ Frag *docx_read(const uint8_t *d, int32_t len, DocxPage *pg)
     r->p = NULL;
     r->np = 0;
 out:
+    rd_sty = NULL;
     for (i = 0; i < r->np; i++)
         para_free(r->p[i]);
     free(r->p);
@@ -1428,7 +1917,8 @@ static void w_hf(SB *s, Doc *d, int which)
 {
     char col[3][256];
     long tw = d->pg_w - d->m_l - d->m_r;
-    int i, last = 0, tok = d->hf[which] && strstr(d->hf[which], "{PAGE}");
+    int i, last = 0, tok = (d->hf[0] && strstr(d->hf[0], "{PAGE}")) ||
+        (d->hf[1] && strstr(d->hf[1], "{PAGE}"));   /* wie view.c: eigene Seitenzahl nur, wenn keine da ist */
     for (i = 0; i < 3; i++) {
         hf_col(d->hf[which], i, col[i], sizeof(col[i]) - 8);
         if (col[i][0]) last = i;
@@ -1464,7 +1954,10 @@ static void w_hf(SB *s, Doc *d, int which)
         if (i > 0)
             sb_s(s, "<w:r><w:tab/></w:r>");
         while (*p) {
+            const char *q2 = strstr(p, "{PAGES}");
             q = strstr(p, "{PAGE}");
+            if (q2 && (!q || q2 < q))
+                q = q2;
             if (q != p) {
                 char seg[256];
                 int n = q ? q - p : (int)strlen(p);
@@ -1475,7 +1968,10 @@ static void w_hf(SB *s, Doc *d, int which)
                 sb_s(s, "</w:t></w:r>");
                 p += n;
             }
-            if (q == p) {
+            if (q && q == q2) {
+                sb_s(s, "<w:fldSimple w:instr=\" NUMPAGES \"><w:r><w:t>1</w:t></w:r></w:fldSimple>");
+                p += 7;
+            } else if (q) {
                 if (d->pagenum)
                     sb_s(s, "<w:fldSimple w:instr=\" PAGE \"><w:r><w:t>1</w:t></w:r></w:fldSimple>");
                 p += 6;
@@ -1666,6 +2162,9 @@ static void w_runs(SB *s, const Para *p)
             if (p->t[i] == '\t') {
                 if (open) { sb_s(s, tc); open = 0; }
                 sb_s(s, "<w:tab/>");
+            } else if (p->t[i] == LBR) {
+                if (open) { sb_s(s, tc); open = 0; }
+                sb_s(s, "<w:br/>");
             } else if (IS_IMG(p->t[i])) {
                 if (open) { sb_s(s, tc); open = 0; }
                 w_image(s, IMG_ID(p->t[i]));
@@ -1712,12 +2211,190 @@ static void w_runs(SB *s, const Para *p)
     if (lk) sb_s(s, "</w:hyperlink>");
 }
 
-static const char *const style_id[ST_NUM] = { "Normal", "NoSpacing", "Title", "Heading1", "Heading2", "Heading3" };
+static const char *style_id(int st)
+{
+    static const char *const n[ST_USER] = { "Normal", "NoSpacing", "Title", "Heading1", "Heading2", "Heading3",
+                                            "Heading4", "Heading5", "Heading6", "Subtitle", "Quote", "ListParagraph" };
+    static char b[16];
+    if (st < ST_USER)
+        return n[st];
+    sprintf(b, "Custom%ld", (long)(st - ST_USER + 1));      /* ohne l liest libnix nur 16 Bit */
+    return b;
+}
+
+/* ---- Listen: w:num und w:abstractNum entstehen beim Schreiben der Absaetze ---- */
+typedef struct WNum { int abs; int16_t so[LI_LEVELS]; } WNum;
+typedef struct WAbs { uint8_t type, fmt[LI_LEVELS]; NSim sim; } WAbs;
+typedef struct WLists {
+    WNum *num; int nnum, cnum;
+    WAbs *abs; int nabs, cabs;
+    int cur[2], used;           /* laufende w:num der Punkte/Nummern (0 = keine) */
+    int32_t cnt[LI_LEVELS];     /* unsere Zaehler */
+} WLists;
+
+/* neue w:num ab Absatz i: die Formate der Ebenen stehen in den folgenden Absaetzen der Liste */
+static int wl_new(WLists *w, Doc *d, int32_t i)
+{
+    WAbs a;
+    WNum *n;
+    int32_t j;
+    int l, k;
+    uint8_t have[LI_LEVELS];
+    memset(&a, 0, sizeof(a));
+    memset(have, 0, sizeof(have));
+    a.type = d->p[i]->list;
+    if (a.type == LI_NUMBER && (d->p[i]->nfmt & NF_LEGAL))
+        memset(a.fmt, d->p[i]->nfmt, sizeof(a.fmt));
+    for (j = i; j < d->n && d->p[j]->list; j++) {
+        const Para *p = d->p[j];
+        if (p->list == a.type && p->level < LI_LEVELS && !have[p->level]) {
+            a.fmt[p->level] = p->nfmt;
+            have[p->level] = 1;
+        }
+    }
+    for (k = 0; k < w->nabs; k++)
+        if (w->abs[k].type == a.type && !memcmp(w->abs[k].fmt, a.fmt, sizeof(a.fmt)))
+            break;
+    if (k == w->nabs) {
+        if (k == w->cabs) {
+            WAbs *na = realloc(w->abs, (w->cabs + 8) * sizeof(WAbs));
+            if (!na) return 0;
+            w->abs = na;
+            w->cabs += 8;
+        }
+        w->abs[w->nabs++] = a;
+    }
+    if (a.type == LI_BULLET)            /* Punkte zaehlen nicht: eine w:num je Format genuegt */
+        for (l = 0; l < w->nnum; l++)
+            if (w->num[l].abs == k)
+                return l + 1;
+    if (w->nnum == w->cnum) {
+        WNum *nn = realloc(w->num, (w->cnum + 32) * sizeof(WNum));
+        if (!nn) return 0;
+        w->num = nn;
+        w->cnum += 32;
+    }
+    n = &w->num[w->nnum++];
+    n->abs = k;
+    for (l = 0; l < LI_LEVELS; l++)
+        n->so[l] = a.type == LI_BULLET ? -1 : 1;
+    return w->nnum;
+}
+
+/* w:numId fuer Absatz i; zaehlt wie Word mit und beginnt eine neue w:num, wo die Nummer sonst
+   nicht stimmen wuerde */
+static int wl_num(WLists *w, Doc *d, int32_t i)
+{
+    Para *p = d->p[i];
+    int t = p->list == LI_NUMBER, id, lv = p->level < LI_LEVELS ? p->level : LI_LEVELS - 1, l, again;
+    para_count(d->p, i, w->cnt);
+    if (!p->list) {
+        w->used = 0;
+        return 0;
+    }
+    if (t && !w->used && p->nstart != NS_CONT)
+        w->cur[1] = 0;                  /* neue Liste */
+    if (t)
+        w->used = 1;
+    for (again = 0; again < 2; again++) {
+        int first = 0;
+        if (!(id = w->cur[t]) || w->abs[w->num[id - 1].abs].fmt[lv] != p->nfmt) {
+            if (!(id = w->cur[t] = wl_new(w, d, i)))
+                return 0;
+            first = 1;
+            for (l = 0; t && l < lv; l++)
+                if (w->cnt[l] > 0)
+                    w->num[id - 1].so[l] = clamp16(w->cnt[l]);
+            if (t)
+                w->num[id - 1].so[lv] = clamp16(p->num);
+        }
+        if (!t)
+            return id;
+        {
+            WAbs *a = &w->abs[w->num[id - 1].abs];
+            NSim save = a->sim;
+            if (num_step(&a->sim, w->num[id - 1].so, w->num[id - 1].so, first, lv) == p->num || first)
+                return id;
+            a->sim = save;
+            w->cur[1] = 0;
+        }
+    }
+    return id;
+}
+
+/* Tabstopps: was gegenueber der Vorlage dazukommt oder wegfaellt */
+static void w_tabs(SB *s, int id, int base)
+{
+    static const char *const al[] = { "left", "center", "right", "decimal" };
+    static const char *const ld[] = { "", "dot", "hyphen", "underscore" };
+    const TabSet *t = doc_tabs(id), *b = doc_tabs(base);
+    int i, k;
+    if (id == base)
+        return;
+    sb_s(s, "<w:tabs>");
+    for (k = 0; k < b->n; k++) {
+        for (i = 0; i < t->n && t->t[i].pos != b->t[k].pos; i++)
+            ;
+        if (i == t->n)
+            sb_i(s, "<w:tab w:val=\"clear\" w:pos=\"%ld\"/>", (long)b->t[k].pos);
+    }
+    for (i = 0; i < t->n; i++) {
+        sb_s(s, "<w:tab w:val=\"");
+        sb_s(s, al[t->t[i].al < TA_NUM ? t->t[i].al : 0]);
+        sb_s(s, "\"");
+        if (t->t[i].ld && t->t[i].ld < TL_NUM) {
+            sb_s(s, " w:leader=\"");
+            sb_s(s, ld[t->t[i].ld]);
+            sb_s(s, "\"");
+        }
+        sb_i(s, " w:pos=\"%ld\"/>", (long)t->t[i].pos);
+    }
+    sb_s(s, "</w:tabs>");
+}
+
+static void w_line(SB *s, int lsp, int lex)
+{
+    if (lex)
+        sb_i(s, lex < 0 ? " w:line=\"%ld\" w:lineRule=\"atLeast\"" : " w:line=\"%ld\" w:lineRule=\"exact\"",
+             lex < 0 ? -(long)lex : (long)lex);
+    else
+        sb_i(s, " w:line=\"%ld\" w:lineRule=\"auto\"", (lsp ? lsp : 100) * 240L / 100);
+}
+
+/* w:ind: Werte, die von der Vorlage (bl, br, bf) abweichen */
+static void w_ind(SB *s, int l, int r, int f, int bl, int br, int bf)
+{
+    if (l == bl && r == br && f == bf)
+        return;
+    sb_s(s, "<w:ind");
+    if (l != bl) sb_i(s, " w:left=\"%ld\"", (long)l);
+    if (r != br) sb_i(s, " w:right=\"%ld\"", (long)r);
+    if (f != bf) {
+        if (f < 0) sb_i(s, " w:hanging=\"%ld\"", -(long)f);
+        else sb_i(s, " w:firstLine=\"%ld\"", (long)f);
+    }
+    sb_s(s, "/>");
+}
+
+static void w_flag(SB *s, const char *el, int on, int base)
+{
+    if (!on == !base)
+        return;
+    sb_s(s, "<w:");
+    sb_s(s, el);
+    sb_s(s, on ? "/>" : " w:val=\"0\"/>");
+}
+
+static const char *const jc_xml[4] = { "<w:jc w:val=\"left\"/>", "<w:jc w:val=\"center\"/>",
+                                       "<w:jc w:val=\"right\"/>", "<w:jc w:val=\"both\"/>" };
 
 /* Tabellenanfang: Raster aus allen Zellgrenzen */
 static int w_tbl_open(SB *s, Doc *d, int32_t t0, int32_t t1, int *xs)
 {
-    int n = 0, i, k, j;
+    int n = 0, i, k, j, bare = 1;
+    for (i = t0; i <= t1; i++)
+        if ((d->p[i]->bdr & BD_BOX) != BD_BOX)
+            bare = 0;
     for (i = t0; i <= t1; i++) {
         int e[2];
         e[0] = d->p[i]->cx;
@@ -1743,7 +2420,8 @@ static int w_tbl_open(SB *s, Doc *d, int32_t t0, int32_t t1, int *xs)
         for (k = 0; k < 6; k++) {
             sb_s(s, "<w:");
             sb_s(s, b[k]);
-            sb_s(s, " w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>");
+            sb_s(s, bare ? " w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>"
+                         : " w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>");
         }
     }
     sb_s(s, "</w:tblBorders><w:tblLayout w:type=\"fixed\"/><w:tblCellMar><w:left w:w=\"108\" w:type=\"dxa\"/>"
@@ -1754,27 +2432,75 @@ static int w_tbl_open(SB *s, Doc *d, int32_t t0, int32_t t1, int *xs)
     return n;
 }
 
-static void w_tc_open(SB *s, const Para *p, const int *xs, int n)
+/* Zelle i ist die oberste eines senkrechten Verbunds? */
+static int vm_start(Doc *d, int32_t i, int32_t t1)
 {
-    int a = 0, b = 0, k;
+    const Para *p = d->p[i];
+    int32_t j;
+    if (p->tfl & TF_VM)
+        return 0;
+    for (j = i + 1; j <= t1 && d->p[j]->row <= p->row + 1; j++)
+        if (d->p[j]->row == p->row + 1 && d->p[j]->cx == p->cx)
+            return (d->p[j]->tfl & TF_VM) != 0;
+    return 0;
+}
+
+static void w_tr_open(SB *s, const Para *p, const int *xs, int n)
+{
+    int gb;
+    for (gb = 0; gb < n && xs[gb] < p->cx; gb++)
+        ;
+    sb_s(s, "<w:tr>");
+    if (!gb && p->rht <= 0 && !(p->tfl & TF_HEAD))
+        return;
+    sb_s(s, "<w:trPr>");
+    if (gb) sb_i(s, "<w:gridBefore w:val=\"%ld\"/>", (long)gb);
+    if (p->rht > 0) sb_i(s, "<w:trHeight w:val=\"%ld\" w:hRule=\"atLeast\"/>", (long)p->rht);
+    if (p->tfl & TF_HEAD) sb_s(s, "<w:tblHeader/>");
+    sb_s(s, "</w:trPr>");
+}
+
+static void w_tc_open(SB *s, Doc *d, int32_t i, int32_t t0, int32_t t1, const int *xs, int n)
+{
+    static const char *const side[4] = { "top", "left", "bottom", "right" };
+    static const int bit[4] = { BD_TOP, BD_LEFT, BD_BOTTOM, BD_RIGHT };
+    const Para *p = d->p[i];
+    int a = 0, b = 0, k, bare = 1;
+    int32_t j;
+    for (j = t0; j <= t1; j++)
+        if ((d->p[j]->bdr & BD_BOX) != BD_BOX)
+            bare = 0;
     for (k = 0; k < n; k++) {
         if (xs[k] == p->cx) a = k;
         if (xs[k] == p->cx + p->cw) b = k;
     }
     sb_i(s, "<w:tc><w:tcPr><w:tcW w:w=\"%ld\" w:type=\"dxa\"/>", (long)p->cw);
     if (b - a > 1) sb_i(s, "<w:gridSpan w:val=\"%ld\"/>", (long)(b - a));
+    if (p->tfl & TF_VM) sb_s(s, "<w:vMerge/>");
+    else if (vm_start(d, i, t1)) sb_s(s, "<w:vMerge w:val=\"restart\"/>");
+    if ((p->bdr & BD_BOX) && !bare) {
+        sb_s(s, "<w:tcBorders>");
+        for (k = 0; k < 4; k++) {
+            sb_s(s, "<w:");
+            sb_s(s, side[k]);
+            sb_s(s, p->bdr & bit[k] ? " w:val=\"nil\"/>" : " w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>");
+        }
+        sb_s(s, "</w:tcBorders>");
+    }
     if (p->shd) {
         char h[80];
         sprintf(h, "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"%06lX\"/>", (unsigned long)(p->shd & 0xFFFFFF));
         sb_s(s, h);
     }
+    if (p->tfl & (TF_CENTER | TF_BOTTOM))
+        sb_s(s, p->tfl & TF_CENTER ? "<w:vAlign w:val=\"center\"/>" : "<w:vAlign w:val=\"bottom\"/>");
     sb_s(s, "</w:tcPr>");
 }
 
-static void w_document(SB *s, Doc *d, int *nnum)
+static void w_document(SB *s, Doc *d, WLists *wl)
 {
-    int32_t i, t0 = -1, t1 = -1;
-    int num = 2, in_list = 0, xs[64], nx = 0;
+    int32_t i, t0 = -1, t1 = -1, mark;
+    int num, xs[64], nx = 0;
     sb_s(s, XHDR "<w:document xmlns:w=\"" W_NS "\" xmlns:r=\"" R_NS "\""
              " xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\""
              " xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\""
@@ -1794,41 +2520,41 @@ static void w_document(SB *s, Doc *d, int *nnum)
             }
             if (i == t0 || p->row != d->p[i - 1]->row) {
                 if (i > t0) sb_s(s, "</w:tc></w:tr>");
-                sb_s(s, "<w:tr>");
-                w_tc_open(s, p, xs, nx);
+                w_tr_open(s, p, xs, nx);
+                w_tc_open(s, d, i, t0, t1, xs, nx);
             } else if (!same_cell(d->p[i - 1], p)) {
                 sb_s(s, "</w:tc>");
-                w_tc_open(s, p, xs, nx);
+                w_tc_open(s, d, i, t0, t1, xs, nx);
             }
         }
         int entry = p->toc && p->toc != TOC_HEAD;
-        int ppr = p->style != ST_NORMAL || p->pbb || p->keep || p->list || p->sb >= 0 || p->sa >= 0 || p->lsp || p->toc ||
-                  p->bdr || p->shd ||
-                  p->lind > 0 || p->rind > 0 || (p->find != 0 && p->find != -1) || p->align != AL_LEFT;
-        if (!p->list)
-            in_list = 0;
-        else if (!in_list) {
-            in_list = 1;
-            num++;          /* neue Liste: Nummerierung beginnt neu (wie in der Ansicht) */
-        }
+        int st = p->style < ST_NUM && (p->style < ST_USER || doc_sty[p->style].name) ? p->style : ST_NORMAL;
+        const StyDef *sd = &doc_sty[st];
+        num = wl_num(wl, d, i);
         sb_s(s, "<w:p>");
-        if (ppr) {
-            sb_s(s, "<w:pPr>");
-            if (p->style != ST_NORMAL && p->style < ST_NUM) {
-                sb_s(s, "<w:pStyle w:val=\"");
-                sb_s(s, style_id[p->style]);
-                sb_s(s, "\"/>");
-            }
-            if (p->toc && p->style == ST_NORMAL) {
+        mark = s->n;                    /* leeres w:pPr faellt wieder weg */
+        sb_s(s, "<w:pPr>");
+        {
+            int32_t full = s->n;
+            if (p->toc && st == ST_NORMAL) {
                 if (entry) sb_i(s, "<w:pStyle w:val=\"TOC%ld\"/>", (long)p->toc);
                 else sb_s(s, "<w:pStyle w:val=\"TOCHeading\"/>");
+            } else if (st != ST_NORMAL) {
+                sb_s(s, "<w:pStyle w:val=\"");
+                sb_s(s, style_id(st));
+                sb_s(s, "\"/>");
             }
-            if (p->keep & KP_NEXT) sb_s(s, "<w:keepNext/>");
-            if (p->keep & KP_LINES) sb_s(s, "<w:keepLines/>");
+            if (ST_IS_HEAD(st)) {       /* die Vorlage haelt zusammen, siehe w_style */
+                if (p->keep & KP_NEXT) sb_s(s, "<w:keepNext/>");
+                if (p->keep & KP_LINES) sb_s(s, "<w:keepLines/>");
+            } else {
+                w_flag(s, "keepNext", p->keep & KP_NEXT, sd->keep & KP_NEXT);
+                w_flag(s, "keepLines", p->keep & KP_LINES, sd->keep & KP_LINES);
+            }
             if (p->pbb && i > 0) sb_s(s, "<w:pageBreakBefore/>");
-            if (p->list) {
+            if (p->list && num) {
                 sb_i(s, "<w:numPr><w:ilvl w:val=\"%ld\"/>", (long)p->level);
-                sb_i(s, "<w:numId w:val=\"%ld\"/></w:numPr>", p->list == LI_BULLET ? 1L : (long)num);
+                sb_i(s, "<w:numId w:val=\"%ld\"/></w:numPr>", (long)num);
             }
             if (p->bdr && !p->tbl) {
                 static const char *const side[4] = { "top", "left", "bottom", "right" };
@@ -1852,25 +2578,27 @@ static void w_document(SB *s, Doc *d, int *nnum)
             if (entry)
                 sb_i(s, "<w:tabs><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"%ld\"/></w:tabs>",
                      (long)(d->pg_w - d->m_l - d->m_r - (p->rind > 0 ? p->rind : 0)));
-            if (p->sb >= 0 || p->sa >= 0 || p->lsp) {
+            else
+                w_tabs(s, p->tabs, sd->tabs);
+            if (p->sb >= 0 || p->sa >= 0 || p->lsp != sd->lsp || p->lex != sd->lex) {
                 sb_s(s, "<w:spacing");
                 if (p->sb >= 0) sb_i(s, " w:before=\"%ld\"", (long)p->sb);
                 if (p->sa >= 0) sb_i(s, " w:after=\"%ld\"", (long)p->sa);
-                if (p->lsp) sb_i(s, " w:line=\"%ld\" w:lineRule=\"auto\"", p->lsp * 240L / 100);
+                if (p->lsp != sd->lsp || p->lex != sd->lex) w_line(s, p->lsp, p->lex);
                 sb_s(s, "/>");
             }
-            if (!p->list && (p->lind > 0 || p->rind > 0 || (p->find != 0 && p->find != -1))) {
-                sb_s(s, "<w:ind");
-                if (p->lind > 0) sb_i(s, " w:left=\"%ld\"", (long)p->lind);
-                if (p->rind > 0) sb_i(s, " w:right=\"%ld\"", (long)p->rind);
-                if (p->find > 0) sb_i(s, " w:firstLine=\"%ld\"", (long)p->find);
-                else if (p->find < -1) sb_i(s, " w:hanging=\"%ld\"", -(long)p->find);
-                sb_s(s, "/>");
-            }
-            if (p->align != AL_LEFT)
-                sb_s(s, p->align == AL_CENTER ? "<w:jc w:val=\"center\"/>" :
-                        p->align == AL_RIGHT ? "<w:jc w:val=\"right\"/>" : "<w:jc w:val=\"both\"/>");
-            sb_s(s, "</w:pPr>");
+            if (p->list) {              /* gegenueber den Einzuegen der Listenebene (w_numbering) */
+                int l = 720 * p->level + 360, h = p->find < 0 ? p->find : -360;
+                w_ind(s, l + p->lind, p->rind, h, l, sd->rind, -360);
+            } else
+                w_ind(s, p->lind, p->rind, p->find == -1 ? 0 : p->find, sd->lind, sd->rind, sd->find);
+            w_flag(s, "contextualSpacing", p->keep & KP_CTX, sd->keep & KP_CTX);
+            if (p->align != sd->align)
+                sb_s(s, jc_xml[p->align & 3]);
+            if (s->n == full)
+                s->n = mark;
+            else
+                sb_s(s, "</w:pPr>");
         }
         if (entry && (i == 0 || !d->p[i - 1]->toc || d->p[i - 1]->toc == TOC_HEAD))
             sb_s(s, "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\">"
@@ -1917,30 +2645,64 @@ static void w_document(SB *s, Doc *d, int *nnum)
     if (d->titlepg && (d->hf[0] || d->hf[1] || d->pagenum))
         sb_s(s, "<w:titlePg/>");
     sb_s(s, "</w:sectPr></w:body></w:document>");
-    *nnum = num;
 }
 
 static void w_style(SB *s, int st, const char *name)
 {
+    static const StyDef zero;           /* Normal beruht auf w:docDefaults */
     int pt = doc_style_pt(st), sb = doc_style_sb(st), sa = doc_style_sa(st);
+    const StyDef *sd = &doc_sty[st], *nm = &doc_sty[ST_NORMAL], *bs = st == ST_NORMAL ? &zero : nm;
+    const char *fn = sd->face ? doc_face_name(sd->face) : NULL;
     sb_s(s, "<w:style w:type=\"paragraph\"");
     if (st == ST_NORMAL) sb_s(s, " w:default=\"1\"");
+    if (st >= ST_USER) sb_s(s, " w:customStyle=\"1\"");
     sb_s(s, " w:styleId=\"");
-    sb_s(s, style_id[st]);
+    sb_s(s, style_id(st));
     sb_s(s, "\"><w:name w:val=\"");
-    sb_s(s, name);
+    sb_attr(s, name);
     sb_s(s, "\"/>");
     if (st != ST_NORMAL) sb_s(s, "<w:basedOn w:val=\"Normal\"/>");
-    if (st >= ST_TITLE) sb_s(s, "<w:next w:val=\"Normal\"/>");
-    sb_i(s, "<w:uiPriority w:val=\"%ld\"/><w:qFormat/>", st == ST_NORMAL ? 0L : st == ST_NOSPACING ? 1L : st == ST_TITLE ? 10L : 9L + st - ST_HEAD1 + 1);
+    if (ST_IS_DISPLAY(st) || st == ST_SUBTITLE || st == ST_QUOTE) sb_s(s, "<w:next w:val=\"Normal\"/>");
+    sb_i(s, "<w:uiPriority w:val=\"%ld\"/><w:qFormat/>",
+         st == ST_NORMAL ? 0L : st == ST_NOSPACING ? 1L : st == ST_TITLE ? 10L : ST_IS_HEAD(st) ? 9L :
+         st == ST_SUBTITLE ? 11L : st == ST_QUOTE ? 29L : st == ST_LISTPARA ? 34L : 99L);
     sb_s(s, "<w:pPr>");
     if (ST_IS_HEAD(st)) sb_s(s, "<w:keepNext/><w:keepLines/>");
+    else {
+        w_flag(s, "keepNext", sd->keep & KP_NEXT, bs->keep & KP_NEXT);
+        w_flag(s, "keepLines", sd->keep & KP_LINES, bs->keep & KP_LINES);
+    }
+    w_tabs(s, sd->tabs, bs->tabs);
     sb_i(s, "<w:spacing w:before=\"%ld\"", (long)sb);
-    sb_i(s, " w:after=\"%ld\"/>", (long)sa);
+    sb_i(s, " w:after=\"%ld\"", (long)sa);
+    if (sd->lsp != bs->lsp || sd->lex != bs->lex) w_line(s, sd->lsp, sd->lex);
+    sb_s(s, "/>");
+    w_ind(s, sd->lind, sd->rind, sd->find, bs->lind, bs->rind, bs->find);
+    w_flag(s, "contextualSpacing", sd->keep & KP_CTX, bs->keep & KP_CTX);
+    if (sd->align != bs->align)
+        sb_s(s, jc_xml[sd->align & 3]);
     if (ST_IS_HEAD(st)) sb_i(s, "<w:outlineLvl w:val=\"%ld\"/>", (long)(st - ST_HEAD1));
     sb_s(s, "</w:pPr><w:rPr>");
-    if (st >= ST_TITLE) sb_s(s, "<w:rFonts w:asciiTheme=\"majorHAnsi\" w:hAnsiTheme=\"majorHAnsi\" w:ascii=\"Aptos Display\" w:hAnsi=\"Aptos Display\"/>");
-    if (ST_IS_HEAD(st)) sb_s(s, "<w:color w:val=\"0F4761\"/>");
+    /* basedOn Normal: was Normal setzt und diese Vorlage nicht, ausdruecklich zuruecknehmen */
+    if (fn) {
+        sb_s(s, "<w:rFonts w:ascii=\"");
+        sb_attr(s, fn);
+        sb_s(s, "\" w:hAnsi=\"");
+        sb_attr(s, fn);
+        sb_s(s, "\" w:cs=\"");
+        sb_attr(s, fn);
+        sb_s(s, "\"/>");
+    } else if (ST_IS_DISPLAY(st))
+        sb_s(s, "<w:rFonts w:asciiTheme=\"majorHAnsi\" w:hAnsiTheme=\"majorHAnsi\" w:ascii=\"Aptos Display\" w:hAnsi=\"Aptos Display\"/>");
+    else if (st != ST_NORMAL && nm->face)
+        sb_s(s, "<w:rFonts w:asciiTheme=\"minorHAnsi\" w:hAnsiTheme=\"minorHAnsi\"/>");
+    if (sd->fl & SF_BOLD) sb_s(s, "<w:b/><w:bCs/>");
+    else if (st != ST_NORMAL && (nm->fl & SF_BOLD)) sb_s(s, "<w:b w:val=\"0\"/><w:bCs w:val=\"0\"/>");
+    if (sd->fl & SF_ITALIC) sb_s(s, "<w:i/><w:iCs/>");
+    else if (st != ST_NORMAL && (nm->fl & SF_ITALIC)) sb_s(s, "<w:i w:val=\"0\"/><w:iCs w:val=\"0\"/>");
+    if (sd->color) sb_i(s, "<w:color w:val=\"%06lX\"/>", (long)(sd->color & 0xFFFFFF));
+    else if (ST_IS_HEAD(st)) sb_s(s, "<w:color w:val=\"0F4761\"/>");
+    else if (st != ST_NORMAL && nm->color) sb_s(s, "<w:color w:val=\"auto\"/>");
     sb_i(s, "<w:sz w:val=\"%ld\"/>", pt * 2L);
     sb_i(s, "<w:szCs w:val=\"%ld\"/>", pt * 2L);
     sb_s(s, "</w:rPr></w:style>");
@@ -1948,48 +2710,63 @@ static void w_style(SB *s, int st, const char *name)
 
 static void w_styles(SB *s)
 {
+    int st;
     sb_s(s, XHDR "<w:styles xmlns:w=\"" W_NS "\"><w:docDefaults><w:rPrDefault><w:rPr>"
             "<w:rFonts w:ascii=\"Aptos\" w:hAnsi=\"Aptos\" w:eastAsia=\"Aptos\" w:cs=\"Aptos\"/>"
             "<w:sz w:val=\"22\"/><w:szCs w:val=\"22\"/><w:lang w:val=\"de-DE\" w:eastAsia=\"en-US\" w:bidi=\"ar-SA\"/>"
             "</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"160\" w:line=\"240\" w:lineRule=\"auto\"/>"
             "</w:pPr></w:pPrDefault></w:docDefaults>");
-    w_style(s, ST_NORMAL, "Normal");
-    w_style(s, ST_NOSPACING, "No Spacing");
-    w_style(s, ST_TITLE, "Title");
-    w_style(s, ST_HEAD1, "heading 1");
-    w_style(s, ST_HEAD2, "heading 2");
-    w_style(s, ST_HEAD3, "heading 3");
+    for (st = 0; st < ST_NUM; st++) {
+        char b[16];
+        if (st >= ST_USER && !doc_sty[st].name)
+            continue;
+        sprintf(b, "heading %ld", (long)(st - ST_HEAD1 + 1));        /* so heissen sie in Word */
+        w_style(s, st, ST_IS_HEAD(st) ? b : doc_sty_name(st));
+    }
     sb_s(s, "</w:styles>");
 }
 
-static void w_numbering(SB *s, int nnum)
+static void w_numbering(SB *s, const WLists *w)
 {
-    static const char *const bul[3] = { "\xE2\x80\xA2", "o", "\xE2\x96\xAA" };
-    static const char *const fmt[3] = { "decimal", "lowerLetter", "lowerRoman" };
-    int k, l;
+    static const char *const bul[5] = { "\xE2\x80\xA2", "o", "\xE2\x96\xAA", "\xE2\x80\x93", "\xC2\xBB" };
+    static const char *const fmt[5] = { "decimal", "lowerLetter", "upperLetter", "lowerRoman", "upperRoman" };
+    static const uint8_t def[3] = { NF_DEC, NF_LALPHA, NF_LROMAN };
+    int k, l, m;
     sb_s(s, XHDR "<w:numbering xmlns:w=\"" W_NS "\">");
-    for (k = 0; k < 2; k++) {
-        sb_i(s, "<w:abstractNum w:abstractNumId=\"%ld\"><w:multiLevelType w:val=\"hybridMultilevel\"/>", (long)k);
+    for (k = 0; k < w->nabs; k++) {
+        const WAbs *a = &w->abs[k];
+        sb_i(s, "<w:abstractNum w:abstractNumId=\"%ld\">", (long)k);
+        sb_s(s, a->type == LI_NUMBER && (a->fmt[0] & NF_LEGAL) ? "<w:multiLevelType w:val=\"multilevel\"/>"
+                                                              : "<w:multiLevelType w:val=\"hybridMultilevel\"/>");
         for (l = 0; l < LI_LEVELS; l++) {
+            int f = a->fmt[l], n = NF_KIND(f);
             sb_i(s, "<w:lvl w:ilvl=\"%ld\"><w:start w:val=\"1\"/>", (long)l);
-            if (k == 0) {
+            if (a->type == LI_BULLET) {
                 sb_s(s, "<w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"");
-                sb_s(s, bul[l % 3]);
-                sb_s(s, "\"/>");
+                sb_s(s, bul[n >= 1 && n <= 5 ? n - 1 : l % 3]);
             } else {
+                if (n < 1 || n > 5)
+                    n = f & NF_LEGAL ? NF_DEC : def[l % 3];
                 sb_s(s, "<w:numFmt w:val=\"");
-                sb_s(s, fmt[l % 3]);
-                sb_i(s, "\"/><w:lvlText w:val=\"%%%ld.\"/>", l + 1L);
+                sb_s(s, fmt[n - 1]);
+                sb_s(s, "\"/><w:lvlText w:val=\"");
+                if (NF_SUF(f) == NF_PAREN2) sb_s(s, "(");
+                for (m = 0; (f & NF_LEGAL) && m < l; m++)
+                    sb_i(s, "%%%ld.", m + 1L);
+                sb_i(s, "%%%ld", l + 1L);
+                if (NF_SUF(f) != NF_PLAIN) sb_s(s, NF_SUF(f) == NF_DOT ? "." : ")");
             }
-            sb_i(s, "<w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"%ld\" w:hanging=\"360\"/></w:pPr></w:lvl>", 720L * l + 360);
+            sb_i(s, "\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"%ld\" w:hanging=\"360\"/></w:pPr></w:lvl>", 720L * l + 360);
         }
         sb_s(s, "</w:abstractNum>");
     }
-    sb_s(s, "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>");
-    for (k = 2; k <= nnum; k++) {
-        sb_i(s, "<w:num w:numId=\"%ld\"><w:abstractNumId w:val=\"1\"/>", (long)k);
-        for (l = 0; l < LI_LEVELS; l++)
-            sb_i(s, "<w:lvlOverride w:ilvl=\"%ld\"><w:startOverride w:val=\"1\"/></w:lvlOverride>", (long)l);
+    for (k = 0; k < w->nnum; k++) {
+        sb_i(s, "<w:num w:numId=\"%ld\">", k + 1L);
+        sb_i(s, "<w:abstractNumId w:val=\"%ld\"/>", (long)w->num[k].abs);
+        for (l = 0; l < LI_LEVELS && w->num[k].so[0] >= 0; l++) {
+            sb_i(s, "<w:lvlOverride w:ilvl=\"%ld\">", (long)l);
+            sb_i(s, "<w:startOverride w:val=\"%ld\"/></w:lvlOverride>", (long)w->num[k].so[l]);
+        }
         sb_s(s, "</w:num>");
     }
     sb_s(s, "</w:numbering>");
@@ -2007,7 +2784,8 @@ uint8_t *docx_write(Doc *d, int32_t *len)
 {
     ZipW *z = zipw_new();
     SB s, doc;
-    int nnum = 2, ok = 1, i;
+    WLists wl;
+    int ok = 1, i;
     static const char *const kinds[4] = { "png", "jpeg", "gif", "bmp" };
     if (!z)
         return NULL;
@@ -2023,7 +2801,8 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     rev_wid = 10000;
     fn_any = 0;
     pic_no = 0;
-    w_document(&doc, d, &nnum);         /* zuerst: sammelt die benutzten Bilder */
+    memset(&wl, 0, sizeof(wl));
+    w_document(&doc, d, &wl);         /* zuerst: sammelt die benutzten Bilder */
     sb_s(&s, XHDR "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
              "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
              "<Default Extension=\"xml\" ContentType=\"application/xml\"/>");
@@ -2122,7 +2901,9 @@ uint8_t *docx_write(Doc *d, int32_t *len)
     ok &= add_sb(z, "word/_rels/document.xml.rels", &s);
     w_styles(&s);
     ok &= add_sb(z, "word/styles.xml", &s);
-    w_numbering(&s, nnum);
+    w_numbering(&s, &wl);
+    free(wl.num);
+    free(wl.abs);
     ok &= add_sb(z, "word/numbering.xml", &s);
     sb_s(&s, XHDR "<w:settings xmlns:w=\"" W_NS "\">");
     if (d->pagecolor)

@@ -32,7 +32,7 @@ BOOL ui_footnote_at(Pos at);           /* Fussnote an at bearbeiten */
 BOOL ui_follow_link(Pos at);    /* Strg+Klick: Link oeffnen */         /* Maustaste im Text losgelassen (Format uebertragen) */
 void ui_tab(BOOL shift);
 BOOL ui_ruler_down(LONG x, LONG y);
-void ui_ruler_drag(LONG x);
+void ui_ruler_drag(LONG x, LONG y);
 void ui_ruler_up(void);
 void ui_key_edit(LONG what);    /* 0 Backspace, 1 Entf, 2 Return */
 void ui_move(LONG dir, BOOL extend);
@@ -61,6 +61,7 @@ void nav_draw(void);
 void nav_update(void);
 void nav_show(BOOL on);
 void nav_find(void);
+void nav_next(void);
 void nav_replace(void);
 void nav_blur(void);
 BOOL nav_has_focus(void);
