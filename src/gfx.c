@@ -5,7 +5,9 @@
  *      p96WritePixelArray (Fallback CyberGraphX WritePixelArray).
  *      Auch als Fenster auf einer RTG-Workbench (gfx_inwin): dann wird
  *      um den Rahmen versetzt uebertragen, Mauskoordinaten per gfx_msg().
- * ECS: eigener Screen PAL Hires-Interlace 640x512, 2 Bitplanes.
+ * ECS: eigener Screen PAL Hires-Interlace 640x512, 2 Bitplanes (4 Farben);
+ *      auf Wunsch bis 4 (ECS) bzw. 8 (AGA) Bitplanes, das ist langsamer.
+ *      Die Farben 0-3 sind in jeder Tiefe gleich.
  *      Gezeichnet wird planar in einen Puffer im Fast-RAM, gflusht werden
  *      nur geaenderte Rechtecke (Worte) per CPU ins Chip-RAM.
  */
@@ -113,7 +115,59 @@ void gfx_darkmode(BOOL on)
 static const UBYTE ecs_col[C_NUM] = {
     0, 0, 2, 1, 1, 1, 3, 3, 2, 2, 0, 0, 3, 2, 2, 2, 3, 3, 0
 };
-static const ULONG ecs_rgb[4] = { 0xB8B8B8, 0x000000, 0xFFFFFF, 0x2A5BB0 };
+/* Farben 0-3 immer, 4-7 ab 8 Farben, 8-15 ab 16; darueber: siehe make_pal() */
+static ULONG ecs_rgb[256] = { 0xB8B8B8, 0x000000, 0xFFFFFF, 0x2A5BB0, 0xC00000, 0x00A050, 0xFFE000, 0x505050,
+    0xC6DAF6, 0x0F4761, 0xFFA800, 0x7030A0, 0x80E060, 0x00B4E0, 0xF080C0, 0xE0E0E0 };
+LONG gfx_planes = 2;
+#define SPR0 16                     /* 16-19 gehoeren ab 32 Farben dem Mauszeiger: nicht anfassen */
+#define SPR1 20
+
+/* ab 32 Farben: Farbwuerfel plus Graustufen */
+static void make_pal(void)
+{
+    static const UBYTE dim[4][3] = { { 2, 3, 2 }, { 3, 4, 3 }, { 4, 5, 5 }, { 6, 7, 5 } };
+    LONG n = 1L << gfx_planes, i = SPR1, r, g, b, k, ng;
+    const UBYTE *d;
+    if (gfx_planes < 5)
+        return;
+    d = dim[gfx_planes - 5];
+    for (r = 0; r < d[0]; r++)
+        for (g = 0; g < d[1]; g++)
+            for (b = 0; b < d[2]; b++)
+                ecs_rgb[i++] = (ULONG)(r * 255 / (d[0] - 1)) << 16 | (ULONG)(g * 255 / (d[1] - 1)) << 8 |
+                               (ULONG)(b * 255 / (d[2] - 1));
+    ng = n - i;
+    for (k = 1; i < n; k++)
+        ecs_rgb[i++] = (ULONG)(k * 255 / (ng + 1)) * 0x010101;
+}
+
+/* aehnlichste Farbe der Palette */
+static LONG near_pen(LONG r, LONG g, LONG b)
+{
+    LONG n = 1L << gfx_planes, i, best = 0, bd = 0x7FFFFFFF;
+    for (i = 0; i < n; i++) {
+        LONG dr, dg, db, e;
+        if (i == SPR0)
+            i = SPR1;
+        dr = r - (LONG)(ecs_rgb[i] >> 16 & 255);
+        dg = g - (LONG)(ecs_rgb[i] >> 8 & 255);
+        db = b - (LONG)(ecs_rgb[i] & 255);
+        e = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+        if (e < bd) {
+            bd = e;
+            best = i;
+        }
+    }
+    return best;
+}
+static UWORD lut[4096];             /* Bilder: RGB 4:4:4 -> Farbe + 1, bei Bedarf gefuellt */
+static inline LONG lut_pen(LONG r, LONG g, LONG b)
+{
+    LONG k = (r >> 4) << 8 | (g >> 4) << 4 | b >> 4;
+    if (!lut[k])
+        lut[k] = near_pen((r >> 4) * 17, (g >> 4) * 17, (b >> 4) * 17) + 1;
+    return lut[k] - 1;
+}
 
 /* Farbe: logisch (< C_NUM) oder direkt 0x01RRGGBB (GFX_RGB) */
 static inline ULONG rcol(LONG c)
@@ -122,9 +176,24 @@ static inline ULONG rcol(LONG c)
 }
 
 /* ECS: dunkle Farben schwarz, sonst Akzentblau (Weiss waere auf Papier unsichtbar) */
+static __attribute__((noinline)) LONG ecol_more(LONG c)
+{
+    static LONG key[16];                /* die letzten 16 direkten Farben */
+    static UBYTE pen[16];
+    LONG k = (c ^ c >> 7 ^ c >> 13) & 15;
+    if (c < C_NUM)
+        return c == C_UIDIM ? 7 : c == C_HEADING && gfx_planes > 3 ? 9 : ecs_col[c];
+    if (key[k] != c) {
+        pen[k] = near_pen(c >> 16 & 255, c >> 8 & 255, c & 255);
+        key[k] = c;
+    }
+    return pen[k];
+}
 static LONG ecol(LONG c)
 {
     ULONG r, g, b;
+    if (gfx_planes > 2)
+        return ecol_more(c);
     if (c < C_NUM)
         return ecs_col[c];
     r = (c >> 16) & 255; g = (c >> 8) & 255; b = c & 255;
@@ -188,7 +257,7 @@ static void rtg_flush(LONG x, LONG y, LONG w, LONG h)
 }
 
 /* ======================= ECS ======================= */
-static UBYTE *pl[2];        /* planarer Puffer im Fast-RAM */
+static UBYTE *pl[8];        /* planarer Puffer im Fast-RAM */
 static LONG bpr;            /* Bytes pro Zeile im Puffer */
 
 /* erlaubte Bits des Wortes wi nach Clip */
@@ -205,12 +274,45 @@ static inline UWORD clipw(LONG wi)
     return m;
 }
 
+/* Bitplanes ab 2: eigene Funktionen, damit der Weg mit 4 Farben so schnell bleibt wie ohne sie */
+#define MORE static __attribute__((noinline)) void
+MORE put_more(LONG y, LONG wi, UWORD m, LONG c)
+{
+    LONG k;
+    for (k = 2; k < gfx_planes; k++) {
+        UWORD *p = (UWORD *)(pl[k] + y * bpr) + wi;
+        if (c >> k & 1) *p |= m; else *p &= ~m;
+    }
+}
+
 static inline void put(LONG y, LONG wi, UWORD m, LONG c)
 {
     UWORD *p0 = (UWORD *)(pl[0] + y * bpr) + wi;
     UWORD *p1 = (UWORD *)(pl[1] + y * bpr) + wi;
     if (c & 1) *p0 |= m; else *p0 &= ~m;
     if (c & 2) *p1 |= m; else *p1 &= ~m;
+    if (gfx_planes > 2)
+        put_more(y, wi, m, c);
+}
+
+MORE fill_more(LONG x0, LONG y0, LONG x1, LONG y1, LONG c, UWORD pat, LONG c2)
+{
+    LONG k, y, wi, w0 = x0 >> 4, w1 = (x1 - 1) >> 4, st = bpr >> 1;
+    UWORD ml = 0xFFFF >> (x0 & 15), mr = (UWORD)(0xFFFF << (15 - ((x1 - 1) & 15)));
+    if (w0 == w1)
+        ml &= mr;
+    for (k = 2; k < gfx_planes; k++) {
+        UWORD v = (c >> k & 1 ? ~pat : 0) | (c2 >> k & 1 ? pat : 0);
+        UWORD *r = (UWORD *)(pl[k] + y0 * bpr);
+        for (y = y0; y < y1; y++, r += st) {
+            r[w0] = (r[w0] & ~ml) | (v & ml);
+            if (w1 > w0) {
+                for (wi = w0 + 1; wi < w1; wi++)
+                    r[wi] = v;
+                r[w1] = (r[w1] & ~mr) | (v & mr);
+            }
+        }
+    }
 }
 
 /* pat: Pixel mit Farbe c2 statt c (senkrechte Streifen, flimmern im Interlace nicht).
@@ -237,6 +339,8 @@ static void ecs_fill2(LONG x0, LONG y0, LONG x1, LONG y1, LONG c, UWORD pat, LON
             r1[w1] = (r1[w1] & ~mr) | (v1 & mr);
         }
     }
+    if (gfx_planes > 2)
+        fill_more(x0, y0, x1, y1, c, pat, c2);
 }
 
 static void ecs_fill(LONG x0, LONG y0, LONG x1, LONG y1, LONG c)
@@ -271,6 +375,29 @@ static inline void ecs_row(LONG y, LONG x, ULONG mask, LONG c)
             r0[k] = (r0[k] & ~f_) | (f_ & c0); \
             r1[k] = (r1[k] & ~f_) | (f_ & c1); } } while (0)
 
+/* die Bitplanes ab 2 fuer ecs_strip(): Zeilen j0..j1, x liegt ganz im Clip */
+MORE strip_more(LONG x, LONG y, LONG j0, LONG j1, const ULONG *mf, const ULONG *mm, LONG c, LONG mid)
+{
+    LONG k, j, wi = x >> 4, sh = x & 15, st = bpr >> 1;
+    for (k = 2; k < gfx_planes; k++) {
+        UWORD *r = (UWORD *)(pl[k] + (y + j0) * bpr) + wi;
+        UWORD cc = c >> k & 1 ? 0xFFFF : 0, hc = mid >= 0 && (mid >> k & 1) ? 0xFFFF : 0;
+        for (j = j0; j < j1; j++, r += st) {
+            ULONG f = mf[j], m = mid >= 0 ? mm[j] & ~f : 0, a = f | m, v;
+            UWORD w;
+            if (!a)
+                continue;
+            v = (cc ? f : 0) | (hc ? m : 0);
+            if ((w = a >> sh >> 16))
+                r[0] = (r[0] & ~w) | (UWORD)(v >> sh >> 16);
+            if ((w = a >> sh))
+                r[1] = (r[1] & ~w) | (UWORD)(v >> sh);
+            if (sh && (w = a << (16 - sh)))
+                r[2] = (r[2] & ~w) | (UWORD)(v << (16 - sh));
+        }
+    }
+}
+
 /* ein 32 Pixel breiter Streifen eines Glyphs (h+1 Zeilen) */
 static void ecs_strip(LONG x, LONG y, LONG h, LONG gw, const ULONG *mf, const ULONG *mm, LONG c, LONG mid)
 {
@@ -294,6 +421,8 @@ static void ecs_strip(LONG x, LONG y, LONG h, LONG gw, const ULONG *mf, const UL
         UWORD *r0, *r1;
         if (j0 >= j1)
             return;
+        if (gfx_planes > 2)
+            strip_more(x, y, j0, j1, mf, mm, c, mid);
         r0 = (UWORD *)(pl[0] + (y + j0) * bpr) + wi;
         r1 = (UWORD *)(pl[1] + (y + j0) * bpr) + wi;
         mf += j0;
@@ -342,15 +471,33 @@ static UBYTE *chk;
 
 static void ecs_flush_chunky(LONG x, LONG y, LONG w, LONG h)
 {
-    LONG i, j;
+    LONG i, j, k;
     for (j = y; j < y + h; j++) {
         const UBYTE *p0 = pl[0] + j * bpr, *p1 = pl[1] + j * bpr;
         for (i = 0; i < w; i++) {
             LONG xx = x + i, b = 7 - (xx & 7), o = xx >> 3;
             chk[i] = ((p0[o] >> b) & 1) | (((p1[o] >> b) & 1) << 1);
+            for (k = 2; k < gfx_planes; k++)
+                chk[i] |= ((pl[k][j * bpr + o] >> b) & 1) << k;
         }
         WriteChunkyPixels(win->RPort, x, j, x + w - 1, j, chk, w);
     }
+}
+
+/* zeilenweise ueber alle Bitplanes: sonst blitzen kurz falsche Farben auf */
+MORE flush_more(LONG b0, LONG b1, LONG y, LONG h)
+{
+    struct BitMap *bm = scr->RastPort.BitMap;
+    LONG j, k, n0 = (b1 - b0) >> 1;
+    for (j = y; j < y + h; j++)
+        for (k = 0; k < gfx_planes; k++) {
+            ULONG *s = (ULONG *)(pl[k] + j * bpr + b0);
+            ULONG *d = (ULONG *)(bm->Planes[k] + j * bm->BytesPerRow + b0);
+            LONG n = n0;
+            while (n >= 2) { *d++ = *s++; n -= 2; }
+            if (n)
+                *(UWORD *)d = *(UWORD *)s;
+        }
 }
 
 static void ecs_flush(LONG x, LONG y, LONG w, LONG h)
@@ -362,6 +509,10 @@ static void ecs_flush(LONG x, LONG y, LONG w, LONG h)
         return;
     }
     WaitBlit();
+    if (gfx_planes > 2) {
+        flush_more(b0, b1, y, h);
+        return;
+    }
     for (k = 0; k < 2; k++)
         for (j = y; j < y + h; j++) {
             ULONG *s = (ULONG *)(pl[k] + j * bpr + b0);
@@ -463,6 +614,40 @@ void gfx_image(LONG x, LONG y, LONG w, LONG h, const ULONG *px)
     /* ECS: geordnetes Raster; je zwei Zeilen gleich, damit Interlace nicht flimmert */
     {
         static const UBYTE bay[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+        if (gfx_planes > 2) {               /* farbig: Raster um die aehnlichste Farbe, wortweise */
+            static const UBYTE amp[9] = { 0, 0, 0, 12, 10, 7, 5, 4, 3 };
+            LONG am = amp[gfx_planes], k;
+            for (j = j0; j < j1; j++) {
+                const ULONG *s = px + j * w;
+                LONG yy = y + j;
+                const UBYTE *bt = bay[(yy >> 1) & 3];
+                UWORD acc[8], m = 0;
+                memset(acc, 0, sizeof(acc));
+                for (i = i0; i < i1; i++) {
+                    ULONG v = s[i];
+                    LONG xx = x + i, t = (bt[xx & 3] * 2 - 15) * am / 2, c;
+                    LONG r = (LONG)(v >> 16 & 255) + t, g = (LONG)(v >> 8 & 255) + t, b = (LONG)(v & 255) + t;
+                    UWORD bit = 0x8000 >> (xx & 15);
+                    if (r < 0) r = 0; else if (r > 255) r = 255;
+                    if (g < 0) g = 0; else if (g > 255) g = 255;
+                    if (b < 0) b = 0; else if (b > 255) b = 255;
+                    c = lut_pen(r, g, b);
+                    m |= bit;
+                    for (k = 0; c; k++, c >>= 1)
+                        if (c & 1)
+                            acc[k] |= bit;
+                    if ((xx & 15) == 15 || i == i1 - 1) {
+                        for (k = 0; k < gfx_planes; k++) {
+                            UWORD *p = (UWORD *)(pl[k] + yy * bpr) + (xx >> 4);
+                            *p = (*p & ~m) | acc[k];
+                            acc[k] = 0;
+                        }
+                        m = 0;
+                    }
+                }
+            }
+            return;
+        }
         for (j = j0; j < j1; j++) {
             const ULONG *s = px + j * w;
             LONG yy = y + j;
@@ -517,7 +702,7 @@ void gfx_scroll(LONG x, LONG y, LONG w, LONG h, LONG dy)
         return;
     } else {
         LONG b0 = (x >> 4) << 1, b1 = ((x + w + 15) >> 4) << 1, k;
-        for (k = 0; k < 2; k++)
+        for (k = 0; k < gfx_planes; k++)
             for (j = 0; j < n; j++) {
                 LONG r = dy > 0 ? n - 1 - j : j;
                 LONG src = dy > 0 ? y + r : y + ad + r, dst = src + dy;
@@ -526,8 +711,61 @@ void gfx_scroll(LONG x, LONG y, LONG w, LONG h, LONG dy)
         /* der Blitter arbeitet auf ganzen Worten: Rand mitnehmen */
         w = (b1 - b0) << 3;
         x = b0 << 3;
+        if (gfx_planes > 2) {           /* viele Farben: die Anzeige belegt das Chip-RAM, nur schreiben ist schneller */
+            ecs_flush(x, dy > 0 ? y + ad : y, w, n);
+            return;
+        }
     }
     ClipBlit(win->RPort, x, dy > 0 ? y : y + ad, win->RPort, x, dy > 0 ? y + ad : y, w, n, 0xC0);
+}
+
+/* gedrueckter Knopf: nur auf dem Schirm hervorheben, der Puffer bleibt wie er war;
+   gfx_flush() ueber dieselbe Flaeche nimmt es zurueck */
+void gfx_press(LONG x, LONG y, LONG w, LONG h)
+{
+    LONG i, j;
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > SW) w = SW - x;
+    if (y + h > SH) h = SH - y;
+    if (w <= 0 || h <= 0)
+        return;
+    if (gfx_mode == GFX_RTG) {
+        ULONG *sv = malloc(w * h * 4), acc = rcol(C_ACCENT), half = (acc >> 1) & 0x7F7F7F;
+        if (!sv)
+            return;
+        for (j = 0; j < h; j++) {
+            ULONG *p = bb + (y + j) * SW + x;
+            memcpy(sv + j * w, p, w * 4);
+            for (i = 0; i < w; i++)
+                p[i] = !i || !j || i == w - 1 || j == h - 1 ? acc : (((p[i] >> 1) & 0x7F7F7F) + half) | 0xFF000000;
+        }
+        rtg_flush(x, y, w, h);
+        for (j = 0; j < h; j++)
+            memcpy(bb + (y + j) * SW + x, sv + j * w, w * 4);
+        free(sv);
+    } else {
+        LONG k, n;
+        WaitBlit();
+        for (n = 0; n < 2; n++) {           /* umkehren, zeigen, wieder umkehren */
+            for (k = 0; k < 2; k++)
+                for (j = y; j < y + h; j++) {
+                    UBYTE *p = pl[k] + j * bpr;
+                    LONG b0 = x >> 3, b1 = (x + w - 1) >> 3;
+                    UBYTE m0 = 0xFF >> (x & 7), m1 = 0xFF << (7 - ((x + w - 1) & 7));
+                    if (b0 == b1)
+                        p[b0] ^= m0 & m1;
+                    else {
+                        p[b0] ^= m0;
+                        for (i = b0 + 1; i < b1; i++)
+                            p[i] ^= 0xFF;
+                        p[b1] ^= m1;
+                    }
+                }
+            if (!n)
+                ecs_flush(x, y, w, h);
+        }
+    }
 }
 
 struct Screen *gfx_screen(void)
@@ -717,19 +955,21 @@ ULONG gfx_choose_mode(ULONG initial, const char *title, const char *ok, const ch
     return res;
 }
 
+static LONG mode_planes(ULONG id)
+{
+    struct DimensionInfo di;
+    if (id == (ULONG)INVALID_ID || !GetDisplayInfoData(NULL, (UBYTE *)&di, sizeof(di), DTAG_DIMS, id))
+        return 2;
+    return di.MaxDepth > 8 ? 8 : di.MaxDepth < 2 ? 2 : di.MaxDepth;
+}
+LONG gfx_max_planes(void) { return mode_planes(gfx_modeid); }
+
 static BOOL open_ecs(ULONG want_id)
 {
     static UWORD pens[] = { (UWORD)~0 };
-    static ULONG pal[1 + 4 * 3 + 1];
+    static ULONG pal[256 * 3 + 3];      /* zwei Abschnitte: 0-15 und ab 20 */
     ULONG id = PAL_MONITOR_ID | HIRESLACE_KEY;
     LONG i, h = 512, w;
-    pal[0] = 4L << 16;
-    for (i = 0; i < 4; i++) {
-        pal[1 + i * 3] = ((ecs_rgb[i] >> 16) & 255) * 0x01010101;
-        pal[2 + i * 3] = ((ecs_rgb[i] >> 8) & 255) * 0x01010101;
-        pal[3 + i * 3] = (ecs_rgb[i] & 255) * 0x01010101;
-    }
-    pal[13] = 0;
     if (want_id != (ULONG)INVALID_ID && mode_size(want_id, &w, &h))
         id = want_id;
     else if (ModeNotAvailable(id)) {
@@ -747,9 +987,30 @@ static BOOL open_ecs(ULONG want_id)
         if (h < 200) h = 400;
         w &= ~15;                       /* Puffer arbeitet in 16-Pixel-Worten */
     }
+    if (gfx_planes > mode_planes(id))
+        gfx_planes = mode_planes(id);
+    if (gfx_planes < 2)
+        gfx_planes = 2;
+again:                                  /* zu wenig Chip-RAM: mit weniger Farben noch einmal */
+    {
+        ULONG *p = pal;
+        LONG n = 1L << gfx_planes;
+        make_pal();
+        memset(lut, 0, sizeof(lut));
+        for (i = 0; i < n; i++) {
+            if (i == SPR0)
+                i = SPR1;
+            if (i == 0 || i == SPR1)
+                *p++ = (i ? n - SPR1 : n < SPR0 ? n : SPR0) << 16 | i;
+            *p++ = ((ecs_rgb[i] >> 16) & 255) * 0x01010101;
+            *p++ = ((ecs_rgb[i] >> 8) & 255) * 0x01010101;
+            *p++ = (ecs_rgb[i] & 255) * 0x01010101;
+        }
+        *p = 0;
+    }
     scr = OpenScreenTags(NULL,
         SA_DisplayID, id,
-        SA_Width, w, SA_Height, h, SA_Depth, 2,
+        SA_Width, w, SA_Height, h, SA_Depth, gfx_planes,
         SA_Overscan, OSCAN_TEXT,
         SA_Colors32, (ULONG)pal,
         SA_Quiet, TRUE, SA_ShowTitle, FALSE,
@@ -758,6 +1019,10 @@ static BOOL open_ecs(ULONG want_id)
         SA_Pens, (ULONG)pens,       /* Standard-Stifte: Requester im OS-Look */
         SA_Title, (ULONG)"AmiWordCraft",
         TAG_DONE);
+    if (!scr && gfx_planes > 2) {
+        gfx_planes--;
+        goto again;
+    }
     if (!scr)
         return FALSE;
     SW = scr->Width & ~15;
@@ -765,7 +1030,7 @@ static BOOL open_ecs(ULONG want_id)
     bpr = SW >> 3;
     {   /* nur eine echte planare Chipsatz-BitMap darf direkt beschrieben werden */
         struct BitMap *bm = scr->RastPort.BitMap;
-        BOOL planar = GetBitMapAttr(bm, BMA_DEPTH) == 2;
+        BOOL planar = GetBitMapAttr(bm, BMA_DEPTH) == (ULONG)gfx_planes;
         if (P96Base && p96GetBitMapAttr(bm, P96BMA_ISP96))
             planar = FALSE;
         if (CyberGfxBase && GetCyberMapAttr(bm, CYBRMATTR_ISCYBERGFX))
@@ -773,7 +1038,7 @@ static BOOL open_ecs(ULONG want_id)
         if (!planar && !(chk = AllocVec(SW, MEMF_ANY)))
             return FALSE;
     }
-    for (i = 0; i < 2; i++)
+    for (i = 0; i < gfx_planes; i++)
         if (!(pl[i] = AllocVec(bpr * SH, MEMF_ANY | MEMF_CLEAR)))
             return FALSE;
     gfx_mode = GFX_ECS;
@@ -993,7 +1258,7 @@ void gfx_close(void)
     if (scr) { CloseScreen(scr); scr = NULL; }
     if (bb) { FreeVec(bb); bb = NULL; }
     if (chk) { FreeVec(chk); chk = NULL; }
-    for (i = 0; i < 2; i++)
+    for (i = 0; i < 8; i++)
         if (pl[i]) { FreeVec(pl[i]); pl[i] = NULL; }
     if (P96Base) { CloseLibrary(P96Base); P96Base = NULL; }
     if (CyberGfxBase) { CloseLibrary(CyberGfxBase); CyberGfxBase = NULL; }

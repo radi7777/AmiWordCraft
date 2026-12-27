@@ -43,6 +43,8 @@ enum {
 
 #define GFX_ECS 0
 #define GFX_RTG 1
+/* farbig zeichnen? RTG immer, Chipsatz ab 8 Farben (gfx_planes: Bitplanes des Chipsatz-Bildschirms) */
+#define GFX_RICH (gfx_mode == GFX_RTG || gfx_planes > 2)
 #define GFX_WB  2          /* nur als Wunsch fuer gfx_open: Fenster auf der RTG-Workbench */
 
 extern LONG SW, SH;         /* Bildschirmgroesse */
@@ -51,6 +53,8 @@ extern struct Window *win;
 
 /* gfx.c */
 BOOL gfx_open(LONG want, ULONG modeid);  /* want: -1 automatisch, sonst GFX_ECS/GFX_RTG */
+extern LONG gfx_planes;     /* ECS/AGA: gewuenschte (vor gfx_open) bzw. geoeffnete Bitplanes, 2..8 */
+LONG gfx_max_planes(void);  /* so viele kann der offene Modus */
 extern ULONG gfx_modeid;    /* geoeffneter Bildschirmmodus */
 BOOL  gfx_mode_ok(ULONG id);
 ULONG gfx_choose_mode(ULONG initial, const char *title, const char *ok, const char *cancel);
@@ -66,6 +70,7 @@ void gfx_clip(LONG x0, LONG y0, LONG x1, LONG y1);
 void gfx_noclip(void);
 void gfx_fill(LONG x, LONG y, LONG w, LONG h, LONG col);
 void gfx_flush(LONG x, LONG y, LONG w, LONG h);
+void gfx_press(LONG x, LONG y, LONG w, LONG h);        /* gedrueckt zeigen; gfx_flush nimmt es zurueck */
 void gfx_target(ULONG *buf, LONG w, LONG h);
 extern BOOL gfx_hicontrast, gfx_dark;
 void gfx_darkmode(BOOL on);   /* RTG: dunkle Oberflaeche, Seite bleibt weiss */

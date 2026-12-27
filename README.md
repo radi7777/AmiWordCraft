@@ -14,7 +14,7 @@ Unpack it and drag the AmiWordCraft drawer where you like.
 | | Base | Top |
 |---|---|---|
 | CPU | 68030, no FPU needed | 68040/68060 or PiStorm (Emu68) |
-| Display | ECS/AGA, own screen with 4 colours in any chipset mode from 640×400 (PAL/NTSC interlace, DblPAL, Multiscan, HighGFX …) | RTG (Picasso96 / CyberGraphX), 15/16/24/32 bit, 800×600 up to 2560×1600 |
+| Display | ECS/AGA, own screen with 4 colours (optionally 8 or 16, AGA up to 256) in any chipset mode from 640×400 (PAL/NTSC interlace, DblPAL, Multiscan, HighGFX …) | RTG (Picasso96 / CyberGraphX), 15/16/24/32 bit, 800×600 up to 2560×1600 |
 | OS | AmigaOS 3.2 | AmigaOS 3.2 |
 
 ## What works
@@ -50,6 +50,8 @@ On the first start AmiWordCraft asks for the screen mode (only modes it can use 
 change it later under View > Screen Mode, or start with `SCREENMODE` to be asked again.
 With a graphics card AmiWordCraft can also run in a window on the Workbench (View > Workbench Window,
 or start with `WINDOW`).
+On a chipset screen View > Number of Colors chooses between 4 colours (fastest, default) and up to 16 (ECS)
+or 256 (AGA); more colours are slower. `COLORS=16` does the same from the Shell.
 `ECS` or `RTG` forces the automatic choice of that kind of screen.
 Started from the icon, the same words work as tool types (the icons come without any); like the
 Shell arguments they override the choice saved under View.

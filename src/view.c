@@ -194,7 +194,7 @@ static BOOL dark_hilite(LONG a)
 {
     UBYTE h = fmt_get(a)->hilite;
     ULONG c = hl_rgb[h];
-    return h && gfx_mode == GFX_RTG && ((c >> 16 & 255) + (c >> 8 & 255) + (c & 255)) < 384;
+    return h && GFX_RICH && ((c >> 16 & 255) + (c >> 8 & 255) + (c & 255)) < 384;
 }
 
 static LONG scol(LONG s, LONG a)
@@ -528,7 +528,7 @@ static LONG fn_line_h(Para *p, LONG l)
 static LONG fn_area(LONG pg) { return pg >= 0 && pg < FNP && fnh[pg] ? fnh[pg] + fn_sep() : 0; }
 
 static LONG cm_w(Font *f) { return f->ascent / 2 + 3; }
-static LONG cm_col(void) { return gfx_mode == GFX_RTG ? GFX_RGB(0xE8A317) : C_ACCENT; }
+static LONG cm_col(void) { return GFX_RICH ? GFX_RGB(0xE8A317) : C_ACCENT; }
 
 /* Breite des Textes ab Zeichen i bis zum naechsten Tabulator/Umbruch; dec: nur bis zum
    letzten Komma oder Punkt darin (Dezimaltabulator) */
@@ -1503,10 +1503,10 @@ static void draw_marker(LONG pi, LONG base)
         x64 += font_char(f, x64, base, (UBYTE)*s++, col, mid);
 }
 
-/* Papier: Seitenfarbe nur auf dem RTG-Bildschirm (Word druckt sie auch nicht) */
+/* Papier: Seitenfarbe nur auf dem Bildschirm, nicht bei 4 Farben (Word druckt sie auch nicht) */
 static LONG paper(void)
 {
-    return D->pagecolor && gfx_mode == GFX_RTG && !printing && !pdf_on ? GFX_RGB(D->pagecolor & 0xFFFFFF) : C_PAPER;
+    return D->pagecolor && GFX_RICH && !printing && !pdf_on ? GFX_RGB(D->pagecolor & 0xFFFFFF) : C_PAPER;
 }
 
 /* Rahmen/Schattierung: gleiche Nachbarn bilden einen Kasten (wie Word) */
@@ -1523,8 +1523,8 @@ static LONG shd_col(const Para *p)
 {
     if (!p->shd)
         return paper();
-    return gfx_mode == GFX_RTG || pdf_on || printing ? GFX_RGB(p->shd & 0xFFFFFF) :
-           (p->shd & 0xFFFFFF) >= 0xE0E0E0 ? C_PAPER : C_CHROME;
+    return GFX_RICH || pdf_on || printing ? GFX_RGB(p->shd & 0xFFFFFF) :
+           (p->shd >> 16 & 255) + (p->shd >> 8 & 255) + (p->shd & 255) >= 3 * 0xE0 ? C_PAPER : C_CHROME;
 }
 
 static void draw_box(LONG pi, LONG l, LONG y, LONG lh)
@@ -1557,7 +1557,7 @@ static void draw_box(LONG pi, LONG l, LONG y, LONG lh)
 static LONG rev_col(UWORD at)
 {
     static const ULONG pal[8] = { 0xC00000, 0x2E75B6, 0x00A050, 0x7030A0, 0xC55A11, 0x0070C0, 0x806000, 0xD6006F };
-    if (gfx_mode != GFX_RTG && !pdf_on && !printing)
+    if (!GFX_RICH && !pdf_on && !printing)
         return C_ACCENT;
     return GFX_RGB(pal[(fmt_get(at)->rau + 7) & 7]);
 }
@@ -1656,7 +1656,7 @@ static void draw_line(LONG pi, LONG l)
         LONG w = step(p, i, x, &g, &k), h = fmt_get(p->a[i])->hilite;
         if (h && !(i >= s0 && i < s1) && (i < g.end || p->t[i] != ' '))
             gfx_fill(textx + (x >> 6), y, ((x + w) >> 6) - (x >> 6), lh,
-                     gfx_mode == GFX_RTG ? GFX_RGB(hl_rgb[h]) : C_CHROME);
+                     GFX_RICH ? GFX_RGB(hl_rgb[h]) : C_CHROME);
         x += w;
     }
     /* 1. Auswahl-Hintergrund */
@@ -1822,7 +1822,7 @@ static void draw_line(LONG pi, LONG l)
         proof_para(p);
         for (k2 = 0; k2 + 1 < p->nsp; k2 += 2) {
             LONG s = p->sp[k2], e = p->sp[k2 + 1], x0, x1, px, wy = base + (hl > 1 ? 3 : 2);
-            LONG wc = gfx_mode == GFX_RTG ? GFX_RGB(0xE81123) : C_ACCENT;
+            LONG wc = GFX_RICH ? GFX_RGB(0xE81123) : C_ACCENT;
             if (wy + 2 * hl > y + lh)
                 wy = y + lh - 2 * hl;
             if (e <= ls0 || s >= ls1)
@@ -1887,7 +1887,7 @@ static void draw_wmark(LONG pg, LONG y0, LONG y1)
     top = cy - fo->lineh / 2;
     if (top >= y1 || top + fo->lineh <= y0)
         return;
-    col = gfx_mode == GFX_RTG || printing || pdf_on ? GFX_RGB(0xE4E4E4) : C_CHROME;
+    col = gfx_mode == GFX_RTG || gfx_planes > 3 || printing || pdf_on ? GFX_RGB(0xE4E4E4) : C_CHROME;
     if (pdf_on && view_pt_px(msz) > fo->px && fo->px > 0) {
         /* PDF: Schrift ist auf 250 px begrenzt; Vektortext einfach groesser setzen */
         LONG want = view_pt_px(msz), x64;

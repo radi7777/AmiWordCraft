@@ -185,7 +185,7 @@ static BOOL timed_key(struct IntuiMessage *m)
 }
 
 /* ---------- Maus ---------- */
-static enum { DR_NONE, DR_TEXT, DR_THUMB, DR_RULER } drag;
+static enum { DR_NONE, DR_TEXT, DR_THUMB, DR_RULER, DR_BTN } drag;
 static LONG drag_y0, drag_s0, mx, my;
 static ULONG last_s, last_m;
 static LONG clicks;
@@ -241,6 +241,10 @@ static void mouse_down(struct IntuiMessage *m)
         drag = DR_RULER;
         return;
     }
+    if (ui_press(x, y)) {
+        drag = DR_BTN;
+        return;
+    }
     {
         const char *cmd = ui_btn_at(x, y);
         if (cmd)
@@ -254,6 +258,8 @@ static void mouse_drag(void)
         view_scroll_to(drag_s0 + view_thumb_drag(my - drag_y0));
     else if (drag == DR_RULER)
         ui_ruler_drag(mx, my);
+    else if (drag == DR_BTN)
+        ui_press_move(mx, my);
     else if (drag == DR_TEXT && clicks == 1) {
         LONG y = my;
         if (y < vtop) { view_scroll_by(y - vtop); y = vtop; }
@@ -413,9 +419,20 @@ static void bench(void)
     printf("mode %s %ldx%ld\n", gfx_name(), (long)SW, (long)SH);
 }
 
+/* Farbzahl (4, 8 .. 256) als Bitplanes; 0: ungueltig */
+static LONG col_planes(const char *s)
+{
+    LONG n = s ? atol(s) : 0, p = 0;
+    while (n > 1) {
+        n >>= 1;
+        p++;
+    }
+    return p >= 2 && p <= 8 ? p : 0;
+}
+
 /* Vom Icon gestartet: Tooltypes des eigenen Icons wie Shell-Argumente lesen.
    Die mitgelieferten Icons haben keine; wer will, traegt z.B. WINDOW selbst ein. */
-static void wb_tooltypes(struct WBStartup *wm, LONG *want, LONG *lang, BOOL *askmode)
+static void wb_tooltypes(struct WBStartup *wm, LONG *want, LONG *lang, BOOL *askmode, LONG *cols)
 {
     struct Library *IconBase;
     struct DiskObject *dob;
@@ -432,6 +449,7 @@ static void wb_tooltypes(struct WBStartup *wm, LONG *want, LONG *lang, BOOL *ask
             if (FindToolType(tt, (STRPTR)"RTG")) *want = GFX_RTG;
             if (FindToolType(tt, (STRPTR)"WINDOW")) *want = GFX_WB;
             if (FindToolType(tt, (STRPTR)"SCREENMODE")) *askmode = TRUE;
+            *cols = col_planes((const char *)FindToolType(tt, (STRPTR)"COLORS"));
             if (FindToolType(tt, (STRPTR)"DE")) *lang = 1;
             if (FindToolType(tt, (STRPTR)"EN")) *lang = 0;
         }
@@ -443,7 +461,7 @@ static void wb_tooltypes(struct WBStartup *wm, LONG *want, LONG *lang, BOOL *ask
 /* ---------- Start ---------- */
 static int app_main(int argc, char **argv)
 {
-    LONG want = -1, lang = -1, i;
+    LONG want = -1, lang = -1, cols = 0, i;
     BOOL bm = FALSE, run = TRUE, status_dirty = FALSE, askmode = FALSE;
     ULONG modeid = INVALID_ID;
     const char *file = NULL, *pdftest = NULL;
@@ -451,7 +469,7 @@ static int app_main(int argc, char **argv)
     ULONG t_start;
     char args[300];                     /* Kommandozeile fuer den Neustart */
     if (argc == 0)                      /* libnix: argv ist dann die WBStartup-Nachricht */
-        wb_tooltypes((struct WBStartup *)argv, &want, &lang, &askmode);
+        wb_tooltypes((struct WBStartup *)argv, &want, &lang, &askmode, &cols);
     for (i = 1; i < argc; i++) {
         if (!stricmp(argv[i], "ECS")) want = GFX_ECS;
         else if (!stricmp(argv[i], "RTG")) want = GFX_RTG;
@@ -459,6 +477,7 @@ static int app_main(int argc, char **argv)
         else if (!stricmp(argv[i], "BENCH")) bm = TRUE;
         else if (!stricmp(argv[i], "PDFTEST") && i + 1 < argc) pdftest = argv[++i], bm = TRUE;
         else if (!stricmp(argv[i], "SCREENMODE")) askmode = TRUE;
+        else if (!strnicmp(argv[i], "COLORS=", 7)) cols = col_planes(argv[i] + 7);
         else if (!stricmp(argv[i], "DE")) lang = 1;
         else if (!stricmp(argv[i], "EN")) lang = 0;
         else if ((!stricmp(argv[i], "UPDVERIFY") || !stricmp(argv[i], "UPDINSTALL")) && i + 1 < argc) {
@@ -492,6 +511,12 @@ static int app_main(int argc, char **argv)
         if (modeid == 0)
             modeid = INVALID_ID;        /* "0" = automatisch */
     }
+    if (!cols) {                        /* Farbzahl des Chipsatz-Bildschirms (Ansicht > Farben) */
+        char b[8];
+        if (GetVar((STRPTR)"AmiWordCraft/colors", (STRPTR)b, sizeof(b), GVF_GLOBAL_ONLY) > 0)
+            cols = col_planes(b);
+    }
+    gfx_planes = cols ? cols : 2;
     if (!tmr_open() || !gfx_open(want, modeid)) {
         printf("AmiWordCraft: cannot open screen\n");
         tmr_close();
@@ -584,6 +609,10 @@ static int app_main(int argc, char **argv)
                         ui_ruler_up();
                     if (drag == DR_TEXT)
                         ui_mouse_up();
+                    if (drag == DR_BTN) {
+                        drag = DR_NONE;         /* der Befehl kann ein Fenster oeffnen */
+                        ui_press_up(m.MouseX, m.MouseY);
+                    }
                     drag = DR_NONE;
                 }
                 break;

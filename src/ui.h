@@ -21,6 +21,9 @@ void ui_title(void);
 void ui_status(void);
 void ui_update(void);
 const char *ui_btn_at(LONG x, LONG y);
+BOOL ui_press(LONG x, LONG y);          /* Knopf im Menueband gedrueckt: hervorheben */
+void ui_press_move(LONG x, LONG y);
+void ui_press_up(LONG x, LONG y);       /* loslassen: ausfuehren, wenn noch darueber */
 BOOL ui_run(const char *id);
 void ui_resize(void);       /* Workbench-Fenster: neue Groesse */
 void ui_type(UWORD c);

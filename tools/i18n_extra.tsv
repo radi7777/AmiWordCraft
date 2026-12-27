@@ -165,3 +165,10 @@
 	Heading 6	Überschrift 6
 	List Paragraph	Listenabsatz
 	Quote	Zitat
+	Copied to the clipboard	In die Zwischenablage kopiert
+	Cut to the clipboard	In die Zwischenablage ausgeschnitten
+	There is no text on the clipboard	In der Zwischenablage ist kein Text
+	{n} Colors	{n} Farben
+	{n} Colors (fastest)	{n} Farben (am schnellsten)
+	Number of Colors...	Anzahl der Farben...
+	The new number of colors is used after a restart.\nMore colors look better, but AmiWordCraft gets slower.\nRestart AmiWordCraft now?	Die neue Farbzahl gilt nach einem Neustart.\nMehr Farben sehen besser aus, machen AmiWordCraft aber langsamer.\nAmiWordCraft jetzt neu starten?

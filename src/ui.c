@@ -316,6 +316,7 @@ static void radd(LONG x, LONG y, LONG w, LONG h, const char *cmd)
 /* ---------- Symbole (icons_tab.h, erzeugt von tools/mkicons.py) ---------- */
 #include "icons_tab.h"
 enum { NICONS = sizeof(icons) / sizeof(icons[0]) };
+static LONG colr_x = 80;                /* Ansicht: Knopf fuer die Farbzahl */
 static BOOL ic_meas;                    /* nur messen: alles mitzaehlen */
 static BOOL ic_on;                      /* Symbol links neben dem Text: nur wenn der Reiter damit ganz passt */
 #define IC_W ((LONG)(gfx_mode == GFX_ECS ? IC_PX_ECS : IC_PX))
@@ -398,7 +399,9 @@ static LONG text_btn(Font *f, LONG x, LONG y, const char *s, const char *cmd, BO
     if (ic >= 0)
         draw_icon(ic, x + 3, y + (h - IC_W) / 2, dis);
     rtext(f, x + 4 + iw, y + 1, s, dis ? C_UIDIM : C_UITEXT, on ? C_CHROME : -1);
-    if (cmd && !dis)
+    /* Start wird beim Markieren nur teilweise neu gezeichnet, ohne neue Klickflaechen: auch
+       graue Knoepfe (Ausschneiden, Kopieren) anmelden, die Befehle pruefen die Markierung selbst */
+    if (cmd && (!dis || cur_tab == TAB_HOME))
         radd(x, y, w, h, cmd);
     return x + w;
 }
@@ -422,7 +425,7 @@ static LONG clear_btn(LONG x, LONG y)
 {
     LONG i = text_btn(fui, x, y, "A ", "format.clear", FALSE, FALSE), u = fui->lineh;
     rfill(i - 10, y + u - 6, 7, 5, C_UITEXT);
-    rfill(i - 9, y + u - 5, 5, 3, gfx_mode == GFX_ECS ? C_PAPER : GFX_RGB(0xF4A6C0));
+    rfill(i - 9, y + u - 5, 5, 3, !GFX_RICH ? C_PAPER : GFX_RGB(0xF4A6C0));
     return i;
 }
 
@@ -761,6 +764,12 @@ static void draw_other_tab(State *st, LONG x, LONG r1, LONG r2, LONG rl)
             if (gw > w) w = gw;
             gw = text_btn(fui, gw + 4, r2, T("Dark Mode"), "view.darkMode", gfx_dark, FALSE);
             if (gw > w) w = gw;
+        } else {
+            char t[40];
+            fmt1(t, T("{n} Colors"), "{n}", 1L << gfx_planes);
+            colr_x = x;
+            gw = text_btn(fui, x, r2, t, "view.colors", FALSE, FALSE);
+            if (gw > w) w = gw;
         }
         x = w;
         grp_end(&x, N_("Display"));
@@ -977,7 +986,7 @@ static void draw_ribbon_(LONG mask)
     /* Textmarker: "ab" mit Farbbalken und Pfeil */
     i = gw + 4;
     gw = text_btn(fui, i, r2, "ab", "format.highlight", FALSE, FALSE);
-    rfill(i + 3, r2 + u - 2, gw - i - 6, 3, ecs ? C_CHROME : GFX_RGB(hl_rgb[last_hilite]));
+    rfill(i + 3, r2 + u - 2, gw - i - 6, 3, !GFX_RICH ? C_CHROME : GFX_RGB(hl_rgb[last_hilite]));
     rfill(gw + 1, r2 + u / 2 - 1, 5, 1, C_UITEXT);
     rfill(gw + 2, r2 + u / 2, 3, 1, C_UITEXT);
     rfill(gw + 3, r2 + u / 2 + 1, 1, 1, C_UITEXT);
@@ -1372,14 +1381,21 @@ void ui_ruler_up(void)
 /* Meldung statt Seiten/Woerter links in der Statusleiste (NULL: aus) */
 static char smsg[120];
 static BOOL ar_old;                     /* Kopie eines nicht sauber beendeten Laufs da */
+static LONG smsg_t;                     /* Ticks, bis die Meldung verschwindet; 0 = bleibt */
 void ui_status_msg(const char *s)
 {
+    smsg_t = 0;
     if (s)
         strncpy(smsg, s, sizeof(smsg) - 1);
     else
         smsg[0] = 0;
     if (win)
         ui_status();
+}
+static void ui_status_brief(const char *s)      /* fuer etwa 3 Sekunden */
+{
+    ui_status_msg(s);
+    smsg_t = 30;
 }
 
 void ui_status(void)
@@ -1525,6 +1541,57 @@ const char *ui_btn_at(LONG x, LONG y)
         if (x >= btn[i].x && x < btn[i].x + btn[i].w && y >= btn[i].y && y < btn[i].y + btn[i].h)
             return btn[i].cmd;
     return NULL;
+}
+
+/* Knopf im Menueband: beim Druecken hervorheben, beim Loslassen ausfuehren;
+   daneben losgelassen: nichts */
+static Btn pbtn;
+static BOOL p_on;
+static ULONG p_t0;
+static BOOL press_in(LONG x, LONG y)
+{
+    return x >= pbtn.x && x < pbtn.x + pbtn.w && y >= pbtn.y && y < pbtn.y + pbtn.h;
+}
+static void press_show(BOOL on)
+{
+    if (on == p_on)
+        return;
+    p_on = on;
+    if (on) {
+        gfx_press(pbtn.x, pbtn.y, pbtn.w, pbtn.h);
+        p_t0 = tmr_us();
+    } else
+        gfx_flush(pbtn.x, pbtn.y, pbtn.w, pbtn.h);
+}
+BOOL ui_press(LONG x, LONG y)
+{
+    LONG i;
+    if (ui_focus || y < y_rib || y >= y_rib1)
+        return FALSE;
+    for (i = 0; i < nbtn; i++) {
+        pbtn = btn[i];
+        if (press_in(x, y)) {
+            if (cur_tab == TAB_HOME && !doc_has_sel(D) && (!strcmp(pbtn.cmd, "edit.cut") || !strcmp(pbtn.cmd, "edit.copy")))
+                return FALSE;           /* grau */
+            p_on = FALSE;
+            press_show(TRUE);
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+void ui_press_move(LONG x, LONG y)
+{
+    press_show(press_in(x, y));
+}
+void ui_press_up(LONG x, LONG y)
+{
+    const char *cmd = press_in(x, y) ? pbtn.cmd : NULL;
+    if (cmd && p_on && tmr_us() - p_t0 < 80000)
+        Delay(4);                       /* kurzer Klick: trotzdem sichtbar */
+    press_show(FALSE);
+    if (cmd)
+        ui_run(cmd);
 }
 
 /* ---------- Befehle ---------- */
@@ -1693,8 +1760,21 @@ static void copy_sel(void)
         clip_write(iclip_txt, iclip_len);
 }
 
-static void cmd_copy(void) { copy_sel(); }
-static void cmd_cut(void)  { if (doc_has_sel(D)) { copy_sel(); edit(doc_delete_sel); } }
+static void cmd_copy(void)
+{
+    if (doc_has_sel(D)) {
+        copy_sel();
+        ui_status_brief(T("Copied to the clipboard"));
+    }
+}
+static void cmd_cut(void)
+{
+    if (doc_has_sel(D)) {
+        copy_sel();
+        edit(doc_delete_sel);
+        ui_status_brief(T("Cut to the clipboard"));
+    }
+}
 
 static void cmd_paste(void)
 {
@@ -1714,6 +1794,8 @@ static void cmd_paste(void)
         iclip_restyle();
     if (f)
         after_edit(oc, oa, doc_insert_frag(D, f));
+    else
+        ui_status_brief(T("There is no text on the clipboard"));
     if (!own)
         frag_free(f);
     free(s);
@@ -2836,7 +2918,7 @@ static void hil_item(LONG i, LONG x, LONG y, LONG w, LONG h, BOOL hot)
 
 static void cmd_hilitepick(void)
 {
-    LONG i, w = 0, r, n = gfx_mode == GFX_ECS ? 2 : HL_NUM;   /* ECS: nur ein Grau */
+    LONG i, w = 0, r, n = !GFX_RICH ? 2 : HL_NUM;   /* 4 Farben: nur ein Grau */
     for (i = 0; i < n; i++)
         if (font_textw(fui, T(hl_label[i])) > w)
             w = font_textw(fui, T(hl_label[i]));
@@ -4869,6 +4951,31 @@ static void cmd_screenmode(void)
     }
 }
 
+/* Farbzahl des Chipsatz-Bildschirms: ENVARC:AmiWordCraft/colors, nach Neustart */
+static void cmd_colors(void)
+{
+    static char nm[7][48];
+    char b[16];
+    LONG i, r, n = gfx_max_planes() - 1;
+    if (gfx_mode != GFX_ECS)
+        return;
+    if (n > 7) n = 7;
+    for (i = 0; i < n; i++) {
+        fmt1(nm[i], i ? T("{n} Colors") : T("{n} Colors (fastest)"), "{n}", 4L << i);
+        ptxt[i] = nm[i];
+    }
+    r = popup_text(cur_tab == TAB_VIEW && !ui_focus ? colr_x : 80, y_rib1 - 4, n, gfx_planes - 2);
+    if (r < 0 || r == gfx_planes - 2)
+        return;
+    sprintf(b, "%ld", (long)(4L << r));
+    SetVar((STRPTR)"AmiWordCraft/colors", (STRPTR)b, -1, GVF_GLOBAL_ONLY | GVF_SAVE_VAR);
+    if (sys_ask(T("The new number of colors is used after a restart.\nMore colors look better, but AmiWordCraft gets slower.\nRestart AmiWordCraft now?"),
+                T("Restart"), T("Later"), NULL) == 1 && ask_save()) {
+        upd_restart = TRUE;
+        ui_quit_req = TRUE;
+    }
+}
+
 static void cmd_nothing(void) { }
 
 /* ---------- Dateien ---------- */
@@ -4917,6 +5024,8 @@ void ui_tick(void)
     UBYTE *s;
     LONG len;
     ar_ticks++;
+    if (smsg_t && !--smsg_t)
+        ui_status_msg(NULL);
     if (!ar_dirty || !D->modified || ar_ticks - ar_edit < 30 || (ar_saved && ar_ticks - ar_saved < AR_EVERY))
         return;
     ar_dirty = FALSE;
@@ -5541,7 +5650,7 @@ static const struct { const char *id; void (*fn)(void); } cmds[] = {
     { "layout.orientation", cmd_orientation }, { "layout.size", cmd_pagesize },
     { "para.dialog", cmd_paradlg }, { "para.keep", cmd_keep },
     { "para.indents", cmd_indents }, { "para.spacing", cmd_spacing }, { "para.lineSpacing", cmd_linesp },
-    { "view.ruler", cmd_ruler }, { "view.screenMode", cmd_screenmode }, { "view.wbWindow", cmd_wbwin }, { "view.contrast", cmd_contrast }, { "view.darkMode", cmd_dark }, { "view.printLayout", cmd_nothing },
+    { "view.ruler", cmd_ruler }, { "view.screenMode", cmd_screenmode }, { "view.colors", cmd_colors }, { "view.wbWindow", cmd_wbwin }, { "view.contrast", cmd_contrast }, { "view.darkMode", cmd_dark }, { "view.printLayout", cmd_nothing },
     { "view.navigationPane", cmd_navpane }, { "nav.find", nav_find }, { "edit.findNext", nav_next }, { "nav.replace", nav_replace },
 };
 
@@ -5765,6 +5874,8 @@ BOOL ui_menus(struct Screen *scr)
         nmadd(NM_ITEM, L1(T("Dark Mode")), 0, "view.darkMode");
     }
     nmadd(NM_ITEM, L1(T("Screen Mode...")), 0, "view.screenMode");
+    if (gfx_mode == GFX_ECS)
+        nmadd(NM_ITEM, L1(T("Number of Colors...")), 0, "view.colors");
     if (gfx_inwin || (gfx_mode == GFX_RTG && gfx_wb_ok()))
         nmadd(NM_ITEM, L1(T("Workbench Window")), 0, "view.wbWindow");
     nmadd(NM_TITLE, L1(T("Help")), 0, 0);
